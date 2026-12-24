@@ -120,6 +120,27 @@ describe('world layout', () => {
     expect(depth(busy)).toBeGreaterThan(depth(idle));
   });
 
+  test('the test site is one island with the test room and acceptance, outside the gate and off the belts with no test step (REQ-688)', () => {
+    const plain = steps.filter((s) => s.kind !== 'deploy');
+    const all = [{ id: 'web' }, { id: 'phone', stations: plain }, { id: 'app' }, { id: 'factory', stations: plain }];
+    const L = multiLineLayout({ lines: all, stations: steps });
+    const island = L.zones!.find((z) => z.id === 'staging')!;
+    const [x0, z0, x1, z1] = island.box;
+    expect([island.label, island.sign !== undefined, L.zones!.some((z) => z.id === 'accept')]).toEqual(['VPS 测试站', true, false]);
+    for (const id of ['site:staging', 'accept']) {
+      const [a, b, c, d] = L.lots!.find((l) => l.id === id)!.box;
+      expect(a >= x0 && c <= x1 && b >= z0 && d <= z1, id).toBe(true);
+    }
+    expect(L.release![0]).toBeGreaterThan(x1);
+    // every stretch of a belt is axis-parallel: its box must miss the island
+    const crosses = (p: number[][]) => p.slice(1).some((b, i) => { const a = p[i]!; return Math.max(a[0]!, b[0]!) > x0 && Math.min(a[0]!, b[0]!) < x1 && Math.max(a[2]!, b[2]!) >= z0 && Math.min(a[2]!, b[2]!) <= z1; });
+    const through = L.lines.filter((l) => !l.road).map((l) => [l.id, crosses(resolveLine(l).pts)]);
+    expect(through).toEqual([['phone', false], ['factory', false], ['web', true], ['app', true]]);
+    // a line keeps its colour whatever row it stands in
+    const before = multiLineLayout({ lines: all, stations: plain });
+    for (const l of before.lines) expect(L.lines.find((x) => x.id === l.id)!.css).toBe(l.css);
+  });
+
   test('release steps stand big on the road past the belts, and the finished ones leave from the yard at its end', () => {
     const L = multiLineLayout({ lines, stations: steps });
     const road = L.lines.find((l) => l.road);
@@ -210,6 +231,6 @@ describe('running tests are watched in a test room only by a line that has one (
   test('a line without a deploy step is marked', () => {
     const stations = [{ id: 'work', kind: 'work' }, { id: 'room', kind: 'deploy' }];
     const L = multiLineLayout({ lines: [{ id: 'web' }, { id: 'tool', stations: [{ id: 'work', kind: 'work' }] }], stations });
-    expect(L.lines.map((l) => l.testRoom)).toEqual([true, false]);
+    expect(Object.fromEntries(L.lines.map((l) => [l.id, l.testRoom]))).toEqual({ web: true, tool: false });
   });
 });

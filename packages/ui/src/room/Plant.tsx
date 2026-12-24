@@ -163,8 +163,12 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     staging: dep && `${dep.workflow} · ${since(dep.at, now, t)}`,
   };
   const zones = Object.fromEntries((layout.zones ?? []).map((z) => [z.id, { label: t(z.label), ...(sub[z.id] === undefined ? {} : { sub: sub[z.id] as string }) }]));
-  const deploys = multi && stations[`${layout.lines[0]?.id}/${main?.stations.find((x) => x.kind === 'deploy')?.id}`];
-  if (deploys && zones.staging?.sub) Object.assign(deploys, { sub: zones.staging.sub });
+  const deploys = multi && stations[`${main?.id}/${main?.stations.find((x) => x.kind === 'deploy')?.id}`];
+  if (deploys && zones.staging?.sub) {
+    // the step says it; the island's sign is its name alone
+    Object.assign(deploys, { sub: zones.staging.sub });
+    delete zones.staging.sub;
+  }
 
   // where each open item stands: the cockpit view's place (line and station) when there is one
   const lamps = ck?.alerts?.lamps ?? {};
@@ -200,7 +204,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     // nothing at the gate: the last release took it, and the next one has nothing to carry yet
     if (release && (toRelease === 0 || (auto && !stuck))) return [];
     const done = main?.stations.find((x) => x.kind === 'done')?.id ?? 'done';
-    const station = release && layout.release ? 'release' : (placeOf.get(keyOf(d)) ?? (release && multi && layout.lines[0] ? `${layout.lines[0].id}/${done}` : undefined));
+    const station = release && layout.release ? 'release' : (placeOf.get(keyOf(d)) ?? (release && multi && main ? `${main.id}/${done}` : undefined));
     return station ? [{ key: d.id, station, n: no.get(d.id) ?? 0, text: release && toRelease !== undefined ? `${toRelease} ${t('项等你放行')}` : `${keyOf(d)} ${t(BEACON[d.kind])}` }] : [];
   });
   // each lamp is the number of the list it opens; an item not started has no lamp; 等你 opens the queue

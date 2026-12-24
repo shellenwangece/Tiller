@@ -23,8 +23,8 @@ export const spriteOf = (kind: string) => SPRITE[kind] ?? 'scan';
 /** Floor zone of a station kind after the machine room: id, label, colour, lift. */
 const ZONE_OF: Record<string, [string, string, string, number]> = {
   merge: ['merged', '合并', '#a98fe0', 0.6],
-  build: ['staging', '测试站', '#7fb6e8', 0.7],
-  deploy: ['staging', '测试站', '#7fb6e8', 0.7],
+  build: ['staging', 'VPS 测试站', '#7fb6e8', 0.7],
+  deploy: ['staging', 'VPS 测试站', '#7fb6e8', 0.7],
   accept: ['accept', '验收台', '#f0be55', 0.5],
   gate: ['release', '放行门', '#f59a23', 0.3],
   main: ['ship', '云端', '#e7a3c4', 0.55],
@@ -90,6 +90,12 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const mainAll = main ? allOf(main) : [];
   const mainIds = mainAll.map((s) => s.id);
   const roadSteps = main ? mainAll.filter((s) => shared(main, s)) : [];
+  // the test site is an island: the test room and acceptance stand on it. A line with no test-site step stands in a
+  // row north of it, so its belt never crosses the island
+  const onSite = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => !s.release && (s.kind === 'deploy' || s.kind === 'build'));
+  const site = !!main && onSite(main);
+  const rows = site ? [...o.lines].sort((a, b) => Number(onSite(a)) - Number(onSite(b))) : o.lines;
+  const firstOnSite = site ? rows.findIndex(onSite) : -1;
   const colsOf = (l: MultiLineInput['lines'][number]) => {
     let prev = -1;
     return stOf(l).map((s) => {
@@ -98,7 +104,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       return prev;
     });
   };
-  const cols = o.lines.map(colsOf);
+  const cols = rows.map(colsOf);
   const reviewCol = mainAll.findIndex((s) => s.kind === 'review' || s.kind === 'check');
   const gateCol = mainAll.findIndex((s) => s.kind === 'gate');
   // the machine room is its own district across the lines: platforms one behind the other, a rail on each side
@@ -125,8 +131,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const gateX = gateCol >= 0 ? xOf(gateCol) + STEP / 2 : end + 3;
   // the campus of the release stands east of the gate, beside the belts that end there: rows free of longer belts, else south of all of them
   const campus = roadSteps.length > 0 && gateCol >= 0;
-  const longOnes = o.lines.map((l, li) => !gated(l) && xOf(Math.max(0, ...(cols[li] ?? []))) > gateX - 4);
-  const first = Math.max(0, o.lines.findIndex(gated));
+  const longOnes = rows.map((l, li) => !gated(l) && xOf(Math.max(0, ...(cols[li] ?? []))) > gateX - 4);
+  const first = Math.max(0, rows.findIndex(gated));
   const wall = longOnes.findIndex((x, li) => x && li >= first);
   const rowsFree = (wall < 0 ? n : wall) - first;
   const inRows = campus && !longOnes.slice(0, first).some(Boolean) && (wall < 0 || rowsFree >= 3);
@@ -136,8 +142,9 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const joinX = gateX + 5;
   /** z of each belt that goes through the machine room. */
   const through: number[] = [];
-  const lines: LinePlace[] = o.lines.map((l, li) => {
-    const c = LINE_COLORS[li % LINE_COLORS.length] as (typeof LINE_COLORS)[number];
+  const lines: LinePlace[] = rows.map((l, li) => {
+    // a line keeps its colour whatever row it stands in
+    const c = LINE_COLORS[o.lines.indexOf(l) % LINE_COLORS.length] as (typeof LINE_COLORS)[number];
     const z = zOf(li);
     const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, -5], ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
     const path: (number | Vec3)[] = [[-6, 0, z] as Vec3];
@@ -247,7 +254,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   if (main && gx !== null) mainAll.forEach((s, i) => (xOf(i) > gx && !(campus && roadSteps.includes(s)) ? after.push({ kind: s.kind, x: xOf(i) }) : undefined));
   const runs: { id: string; label: string; color: string; lift: number; x0: number; x1: number }[] = [];
   for (const p of after) {
-    const z = ZONE_OF[p.kind];
+    const z = ZONE_OF[site && p.kind === 'accept' ? 'deploy' : p.kind];
     if (!z || z[0] === 'prod') continue;
     const prev = runs[runs.length - 1];
     if (prev && prev.id === z[0]) prev.x1 = p.x + STEP / 2;
@@ -261,11 +268,11 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // one building per group, spread over the strip; nothing when no fact stands there
   const zA = (x0: number) => (x0 >= gateX - 1 ? southZ : zMax) + 7;
   const lotA: { id: string; box: [number, number, number, number] }[] = [];
-  for (const r of runs) {
-    const id = r.id === 'staging' ? 'site:staging' : r.id === 'accept' ? 'accept' : '';
+  for (const p of after) {
+    const id = p.kind === 'deploy' || p.kind === 'build' ? 'site:staging' : p.kind === 'accept' ? 'accept' : '';
     if (!id || lotA.some((l) => l.id === id)) continue;
-    const w = Math.min(12, r.x1 - r.x0);
-    lotA.push({ id, box: [r.x0 + 1.2, zA(r.x0), r.x0 + w - 1.2, zA(r.x0) + 10] });
+    const x0 = p.x - STEP / 2;
+    lotA.push({ id, box: [x0 + 1.2, zA(x0), x0 + 10.8, zA(x0) + 10] });
   }
   // a test site with no test room on the floor takes a service lot
   const svcN = Math.max(0, o.services ?? 0) + (lotA.some((l) => l.id === 'site:staging') ? 0 : 1);
@@ -309,7 +316,19 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   } else if (lastRun) lastRun.x1 = hallBox ? Math.max(lastRun.x1, cx0) : Math.max(lastRun.x1, end + 1.5, gateX + 2);
   // the platforms after the room are named by their stations' chips (no sign of their own: less to read)
   // the gate's own platform ends with the campus, so a close-up of the release frames the release
-  for (const r of runs) zones.push({ id: r.id, label: r.label, box: cut && r === lastRun ? [r.x0, z0 - 8, r.x1, campusEnd] : zBox(r.x0, r.x1), color: r.color, lift: r.lift });
+  for (const r of runs) {
+    const box: [number, number, number, number] = cut && r === lastRun ? [r.x0, z0 - 8, r.x1, campusEnd] : zBox(r.x0, r.x1);
+    const zone: ZonePlace = { id: r.id, label: r.label, box, color: r.color, lift: r.lift };
+    if (site && r.id === 'staging') {
+      zone.sign = [(r.x0 + r.x1) / 2, 0, yZ - 0.6];
+      // the rows north of the island have a platform of their own under their belts, with floor between the two
+      if (firstOnSite > 0) {
+        box[1] = zOf(firstOnSite) - 11;
+        zones.push({ id: 'pass', label: '', box: [r.x0, z0 - 8, r.x1, box[1] - 1.5], color: '#b9c3d8', lift: 0.4 });
+      }
+    }
+    zones.push(zone);
+  }
   const prodZ = ZONE_OF.prod as [string, string, string, number];
   zones.push(...side);
   if (rowB) zones.push({ id: 'yard', label: '外部服务', box: [hx0, yZ, campus ? cx1 : lastRun ? lastRun.x1 : cx0, deep], color: '#aab6cc', lift: 0.35 });
@@ -323,7 +342,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const sc: Scenery[] = [];
   if (room) sc.push({ k: 'tank', x: room.x1 - 2, z: roomBottom + 1,r: 1.6, h: 4.2, top: '#eef1f8', band: '#46d6f0' });
   // the barrier stands across the belts that run through the gate; with no gate step, across all of them
-  const barred = o.lines.map((_, li) => li).filter((li) => !campus || gated(o.lines[li] as MultiLineInput['lines'][number]));
+  const barred = rows.map((_, li) => li).filter((li) => !campus || gated(rows[li] as MultiLineInput['lines'][number]));
   const gz0 = zOf(barred[0] ?? 0) - 5.5;
   const gz1 = zOf(barred[barred.length - 1] ?? n - 1) + 5.5;
   const gateStep = gateCol >= 0;
@@ -359,13 +378,13 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     scenery: sc,
     branches,
     ...(crossed.length ? { shared: crossed } : {}),
-    ...(gateStep ? { release: [xOf(gateCol), 0, zOf(0)] as Vec3 } : {}),
+    ...(gateStep ? { release: [xOf(gateCol), 0, zOf(barred[0] ?? 0)] as Vec3 } : {}),
     // the batch tray stands at the gatehouse, beside the start of the release road
     ...(campus ? { cage: [joinX + 2.4, roadZ - 14, joinX + 13, roadZ - 4.4] as [number, number, number, number] } : gateStep ? { tray: [gateX - 30, 0, deep + 4] as Vec3 } : {}),
     // the entrance sign stands in front of the plant, below its near edge
     legend: [gateX - 40, 0, deep + (campus ? 104 : 88)],
     ...(gateStep ? { gatehouse: (campus ? [joinX + 2.6, campusZ + 0.6, joinX + 9.4, campusZ + 6.2] : [gateX - 7, zMax + 4, gateX - 1.8, zMax + 8.6]) as [number, number, number, number] } : {}),
-    lineSigns: o.lines.map((l, li) => [l.id, -10.5, 0, zOf(li)] as [string, number, number, number]),
+    lineSigns: rows.map((l, li) => [l.id, -10.5, 0, zOf(li)] as [string, number, number, number]),
     lots,
     roads,
     aisleZ: zMax + 5,

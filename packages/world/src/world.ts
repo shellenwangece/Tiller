@@ -1467,7 +1467,7 @@ export class World {
       let k = take(q.zone === 'release' ? 'site:prod' : 'site:staging');
       if (k < 0) k = take('svc');
       if (k < 0) continue;
-      want.set(q.id, { kind: 'site', units: [q.state], lot: k, cls: `mtag ${q.state}${q.details?.length ? ' det' : ''}`, html: eqHtml(q) });
+      want.set(q.id, { kind: 'site', units: [q.state], lot: k, cls: `mtag ${q.state}${q.details?.length ? ' det' : ''}${q.zone === 'release' ? '' : ' read'}`, html: eqHtml(q) });
     }
     const ka = take('accept');
     if (ka >= 0) want.set('accept', { kind: 'accept', units: [], lot: ka, cls: '', html: '' });

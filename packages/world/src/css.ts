@@ -66,8 +66,8 @@ export const WORLD_CSS = `
 .tw-far .tw-labels .mtag.bay{font-size:12px}.tw-far .tw-labels .mtag.bay b,.tw-far .tw-labels .mtag.bay p,.tw-far .tw-labels .rn{display:none}
 .tw-labels .rn{position:absolute;background:rgba(255,255,255,.95);color:#1c2233;border-radius:5px;padding:0 5px;font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 1px 0 #c5cddd}.tw-labels .rn.busy{background:#2f62e0;color:#fff}.tw-labels .rn.off{color:#8892a8;text-decoration:line-through}.tw-labels .rn[role=button]{pointer-events:auto;cursor:pointer}
 .tw-labels .mtag[role=button]{pointer-events:auto;cursor:pointer}.tw-labels .mtag.heavy i{background:#2f62e0}
-/* a sign is its name alone; its readings open under the pointer */
-.tw-labels .mtag{pointer-events:auto}.tw-labels .mtag:not(:hover):not(:focus-visible) :is(p,ol),.tw-labels .mtag:not(.heavy):not(:hover):not(:focus-visible) b{display:none}.tw-labels .mtag:hover{z-index:5}
+/* a sign is its name alone; its readings open under the pointer. The test site's sign keeps them on its island (REQ-688) */
+.tw-labels .mtag{pointer-events:auto}.tw-labels .mtag:not(.read):not(:hover):not(:focus-visible) :is(p,ol),.tw-labels .mtag:not(.heavy):not(.read):not(:hover):not(:focus-visible) b{display:none}.tw-labels .mtag:hover{z-index:5}
 /* a group of services on its building: name, one state dot per service (its name on hover), the count */
 .tw-labels .tw-svc{position:absolute;display:flex;gap:6px;align-items:center;background:rgba(28,34,51,.92);color:#fff;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 4px 10px rgba(20,30,60,.25);pointer-events:auto}
 .tw-labels .tw-svc span{display:flex;gap:3px}.tw-labels .tw-svc b{font-weight:500;color:#aebbd6}

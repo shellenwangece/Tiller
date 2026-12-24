@@ -554,6 +554,7 @@ const EN: Record<string, string> = {
   验收: 'Accept',
   完成: 'Done',
   测试站: 'Staging',
+  'VPS 测试站': 'VPS test site',
   接上后开: 'opens when connected',
   等你决定: 'Needs you',
   要你验收: 'needs your acceptance',
