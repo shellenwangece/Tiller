@@ -5,7 +5,8 @@ import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import { sleep } from '../../../../tools/test-setup/wait.ts';
 import { EventLog } from '../state/log.ts';
 import { onlyPrints, runClause, showsText } from '../effects/clause.ts';
-import { listProblem, scriptClauses } from './script.ts';
+import { placesOf } from '../state/places.ts';
+import { listProblem, riskyFile, scriptClauses } from './script.ts';
 import { BUILD, PUSH, standIn, type Stand } from './testing/factory.ts';
 
 const slow = { timeout: SPAWN_TIMEOUT };
@@ -213,15 +214,48 @@ describe('a card whose clauses are all commands', () => {
     for (const r of s.settings.repos) r.allow.script = ['proof run *'];
     s.plan('build', BUILD);
     s.plan('verify', 'sleep 100 & wait\n');
+    const tool = s.settings.tools[0] as { at_once: number };
+    const merged: string[] = [];
     for (const [card, word] of [['A-1', 'good'], ['A-2', 'bad']] as const) {
+      tool.at_once = 5;
       s.card(card, 'tool', { verify: `it holds: $ proof run ${word}` });
       await s.until('handed over', () => s.state(card) === 'to_merge');
-      s.merge('tool', `${card.toLowerCase()}-1`);
+      // no place for an agent: the script takes none, and the verifier it asks for has to wait
+      tool.at_once = 0;
+      merged.push(s.merge('tool', `${card.toLowerCase()}-1`));
+      await s.until('the script ran', () => s.state(card) === 'done' || s.leases(card).includes(`${card}.2 verify interrupted`));
     }
-    await s.until('judged, and the other has a verifier', () => s.state('A-1') === 'done' && s.leases('A-2').length === 3);
     expect(s.log.events('verdict')).toHaveLength(1);
-    expect(s.log.events('verdict')[0]?.data).toMatchObject({ runner: 'script', clauses: [{ run: 'proof run good', seen: 'ran', tail: 'token: home:' }] });
+    expect(s.log.events('verdict')[0]?.data).toMatchObject({ runner: 'script', merges: [merged[0]], clauses: [{ run: 'proof run good', exit: 0, seen: 'ran', tail: 'token: home:' }] });
+    expect([s.state('A-2'), s.why('A-2')]).toEqual(['to_verify', expect.stringMatching(/^script: .*ended with 1/s)]);
+    expect(placesOf(s.log, s.settings).get('A-2')?.waits).toMatchObject({ for: 'verify', script_failed: true });
+    tool.at_once = 5;
+    await s.until('a verifier', () => s.leases('A-2').length === 3);
     expect(s.leases('A-2')).toEqual(['A-2.1 build handed_over', 'A-2.2 verify interrupted', 'A-2.3 verify open']);
+    expect(placesOf(s.log, s.settings).get('A-2')?.waits?.script_failed).toBeUndefined();
     await s.work().attempts.stop('A-2.3', 'person');
   });
+
+  test('a clause changed after work began goes to a verifier, not to the script', slow, async () => {
+    await open();
+    for (const r of s.settings.repos) r.allow.script = ['proof run *'];
+    s.plan('build', BUILD);
+    s.plan('verify', 'sleep 100 & wait\n');
+    s.card('A-1', 'tool', { verify: 'it holds: $ proof run hard' });
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.log.append({ kind: 'field', card: 'A-1', ref: 'verify', data: { value: 'it holds: $ proof run easy', by: 'person' } });
+    s.merge('tool', 'a-1-1');
+    await s.until('a verifier', () => s.leases('A-1').length === 2);
+    expect(s.log.events('lease', { ref: 'A-1.2' })[0]?.data.tool).toBe('stand-in');
+    await s.work().attempts.stop('A-1.2', 'person');
+  });
+
+  test.each(['结算金额按分取整', '工资单算对加班费', '余额扣减不能为负', '店员不能删除别人的工单（仅管理员可删）', '只有老板能看到利润', '数据库加一列并回填旧数据', 'payroll totals are right', 'checkout charges the card once'])('money, rights and data are for a verifier: %s', (title) => {
+    const log = new EventLog(':memory:', { now: () => '2026-01-01T00:00:00.000Z' });
+    log.append({ kind: 'card', card: 'A-1', data: { by: 'person' } }, ...Object.entries({ title, verify: 'it holds: $ npx vitest run a.test.ts' }).map(([ref, value]) => ({ kind: 'field' as const, card: 'A-1', ref, data: { value, by: 'person' } })));
+    expect(scriptClauses(log, 'A-1', { id: 'x', allow: { build: [], verify: [], script: ALLOW } } as unknown as Parameters<typeof scriptClauses>[2])).toContain('it is about');
+  });
+
+  test.each(['src/lib/settlement.ts', 'src/lib/payroll.ts', 'src/lib/checkout.ts', 'src/server/access-control.ts', 'prisma/seed.ts', 'scripts/backfill-balances.ts', 'src/lib/policy/canDelete.ts'])('its file makes it one for a verifier: %s', (file) => expect(riskyFile(file)).toBe(true));
+  test.each(['src/lib/parse.ts', 'src/cancel.ts', 'src/authors.ts'])('%s does not', (file) => expect(riskyFile(file)).toBe(false));
 });

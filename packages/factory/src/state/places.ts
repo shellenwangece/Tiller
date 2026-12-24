@@ -86,6 +86,10 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   // jobs/review.ts stores how its run of each head ended
   const unpassed = new Set(log.all(`SELECT p.card FROM now_pull p JOIN event e ON e.kind = 'reading' AND e.ref = 'review:' || p.ref || '@' || p.head
     WHERE p.state = 'open' AND coalesce(p.review_ok, 0) = 0 AND e.data ->> '$.value.state' IN ('not_ok', 'failed')`).map((r) => r.card));
+  // the newest lease of the card is a script that ran its commands and did not pass: the page says a verifier is needed
+  const scriptFailed = new Set(log.all(`SELECT l.card FROM event l JOIN event e ON e.kind = 'lease_end' AND e.card = l.card AND e.ref = l.ref AND e.pos > l.pos
+    WHERE l.kind = 'lease' AND l.data ->> 'tool' = 'script' AND e.data ->> 'why' LIKE 'script:%'
+    AND l.pos = (SELECT max(pos) FROM event WHERE kind = 'lease' AND card = l.card)`).map((r) => r.card));
   const out = new Map<string, Place>();
   for (const c of log.all('SELECT * FROM card ORDER BY card') as (CardRow & { closed_before: number })[]) {
     const f = fields.get(c.card) ?? {};
@@ -106,7 +110,9 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
     // a build that holds the card moves it on, never back: the test site comes after the build it runs
     const far = (s: string | undefined): number => line.stations.findIndex((x) => x.id === s);
     const station = (far(built) > far(now) ? built : now) ?? line.stations[0]?.id ?? '';
-    const { holder, waits } = heldBy(c, l, pull, q, begun, still.has(c.card), yours.has(c.card), { judging: judging.has(c.card), taken: taken.has(c.card), onEvent: onEvent.has(c.card) });
+    const held = heldBy(c, l, pull, q, begun, still.has(c.card), yours.has(c.card), { judging: judging.has(c.card), taken: taken.has(c.card), onEvent: onEvent.has(c.card) });
+    const { holder } = held;
+    const waits: Waits | undefined = held.waits?.for === 'verify' && scriptFailed.has(c.card) ? { ...held.waits, script_failed: true } : held.waits;
     const type = listOf(f.labels?.value)[0];
     out.set(c.card, {
       key: c.card, title: f.title?.value ?? c.card, state: c.state, line: line.id, station, since: mine.findLast((s) => s.station === station)?.at ?? mine.at(-1)?.at ?? c.created, holder, ...(waits ? { waits } : {}),

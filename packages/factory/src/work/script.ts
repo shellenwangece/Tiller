@@ -73,18 +73,21 @@ function commandProblem(argv: string[], allow: string[]): string {
 }
 
 const RISK_LABELS = new Set(['money', 'permissions', 'permission', 'migration', 'data', 'security', 'ui', 'ux', 'design']);
+// a word too many only costs a verifier; a word too few lets a script close a card about money or rights
 const RISK_WORDS = [
-  /钱|付款|收款|退款|支付|发票|账单|定金|税|价格|报价|费用|\b(money|payments?|invoices?|refunds?|tax(es)?|billing|pric(e|es|ing)|deposits?)\b/i,
-  /权限|角色|登录|密码|\b(permissions?|roles?|log-?in|passwords?|auth|authori[sz]ation|rbac)\b/i,
-  /迁移|\bmigrat(e|es|ion|ions)\b/i,
+  /钱|付款|收款|退款|支付|扣款|扣减|结算|结账|金额|余额|工资|薪|加班费|利润|收入|发票|账单|定金|税|价格|报价|费用|\b(money|payments?|invoices?|refunds?|tax(es)?|billing|pric(e|es|ing)|deposits?|payroll|salar(y|ies)|wages?|balances?|settlements?|check-?out|charg(e|es|ed|ing)|profits?|revenue|amounts?|fees?)\b/i,
+  /权限|角色|登录|密码|管理员|老板|店员|不能删除|访问控制|\b(permissions?|roles?|log-?in|passwords?|auth|authori[sz]ation|rbac|admins?|owners?|access|allowed|forbidden)\b/i,
+  /迁移|数据库|回填|\b(migrat(e|es|ion|ions)|backfill(s|ed|ing)?|database|schema)\b/i,
   /界面|页面|按钮|样式|布局|弹窗|屏幕|截图|\b(ui|ux|pages?|buttons?|screens?|screenshots?|css|layout|dialogs?)\b/i,
 ];
 /** Files that make a card one of those, whatever it says of itself. */
 const RISK_PATHS = [
-  /(^|\/)migrations?\/|(^|\/)schema\.prisma$|(^|\/)prisma\/schema\/|\.sql$/i,
+  /(^|\/)migrations?\/|(^|\/)schema\.prisma$|(^|\/)prisma\/|\.sql$|backfill/i,
   /\.(tsx|jsx|css|scss|less|html|vue|svelte)$|(^|\/)packages\/ui\/|(^|\/)(messages|locales|i18n)\//i,
-  /money|payment|invoice|refund|billing|pricing|deposit|ledger|stripe|(^|[/._-])(tax|price)/i,
-  /permission|authori[sz]ation|rbac|(^|[/._-])(auth|roles?)([/._-]|$)/i,
+  /money|payment|invoice|refund|billing|pricing|deposit|ledger|stripe|payroll|salary|wage|balance|settlement|checkout|charge|(^|[/._-])(tax|price)/i,
+  /permission|authori[sz]ation|rbac|access[-_]?control|polic(y|ies)\/|(^|[/._-])(auth|acl|admin|roles?)([/._-]|$)/i,
+  // canDelete.ts; no `i`, so that cancel.ts is not one
+  /(^|\/)can[A-Z]\w*\.[cm]?[jt]s$/,
 ];
 
 export type ScriptClause = { cmd: string; argv: string[] };
@@ -114,6 +117,8 @@ export function scriptClauses(log: Log, card: string, repo: RepoSettings): Scrip
   return word ? `it is about "${word}"` : out;
 }
 
+export const riskyFile = (file: string): boolean => RISK_PATHS.some((re) => re.test(file));
+
 /** Why the files of its merge need a verifier; '' when they do not. */
 export async function mergeProblem(run: Run, repo: RepoSettings, merge: string): Promise<string> {
   const parents = (await git(run, repo.path, 'rev-list', '--parents', '-n', '1', merge)).split(' ').length - 1;
@@ -121,6 +126,6 @@ export async function mergeProblem(run: Run, repo: RepoSettings, merge: string):
   if (repo.local && parents < 2) return 'what its merge changed cannot be told';
   const files = (await git(run, repo.path, 'diff', '--name-only', '--no-renames', `${merge}^1`, merge)).split('\n').filter(Boolean);
   if (!files.length) return 'its merge changed no file';
-  const hit = files.find((f) => RISK_PATHS.some((re) => re.test(f)));
+  const hit = files.find(riskyFile);
   return hit ? `its merge touches ${hit}` : '';
 }
