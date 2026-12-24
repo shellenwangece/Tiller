@@ -70,6 +70,41 @@ pnpm tiller login                        # opens your browser, signed in
 
 A new install does not start agents or change anything outside yet. See [Status](#status).
 
+The `settings.json` that `factory create` writes lists no repository (`"repos": []`). An `id` alone is not enough: `up` stops with `a repo setting names local, production and test_site`. This is the shortest entry to start from, for a repository without a remote:
+
+```json
+"repos": [
+  {
+    "id": "web",
+    "aliases": [],
+    "path": "/home/you/web",
+    "base": "main",
+    "local": true,
+    "production": null,
+    "test_site": null,
+    "gate": "npm test",
+    "node_bin": "/usr/local/bin",
+    "env": {},
+    "allow": {
+      "build": ["Read", "Edit", "Write", "Bash(git status)", "Bash(git add -A)", "Bash(git commit *)", "Bash(npm test)"],
+      "verify": ["Read"],
+      "script": []
+    }
+  }
+]
+```
+
+| Key | What to put there |
+| --- | --- |
+| `id`, `aliases` | The name of the repository, and other names a card may call it by. |
+| `path`, `base` | Its checkout, and the branch that work starts from. |
+| `local` | `true` without a remote. With `false`, `allow.build` must also cover `git fetch`, `git merge`, `git push` and `gh pr create`. |
+| `production`, `test_site` | The environment that shows a merge, or `null`. |
+| `gate` | The command that checks a change. `allow.build` must cover it. |
+| `node_bin` | The folder that holds `node` (`dirname "$(which node)"`). |
+| `env` | More environment variables for its agents and checks. |
+| `allow` | What a builder (`build`) and a verifier (`verify`) may do ([worker permissions](docs/worker-permissions.md)); `script` lists commands a check may run without an agent. |
+
 Add a first card (`web` is the id of a repository in your `settings.json`):
 
 ```sh
