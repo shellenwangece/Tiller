@@ -73,10 +73,8 @@ export type Layout = {
   /** One meeting room per line: [line id, x, y, z, scale]. */
   meetings?: [string, number, number, number, number][];
   /** Machine room: one platform per physical machine; its unit and one rack per CI runner of it stand on it. */
-  bays?: { id: string; box: [number, number, number, number]; machine: Vec3; racks: Vec3[] }[];
+  bays?: { id: string; box: [number, number, number, number]; machine: Vec3; racks: Vec3[]; /** Where on the belt the machine works on a parcel; the next ones stand after it. */ dock: Vec3 }[];
   scenery?: Scenery[];
-  /** Short feeder belts (not carrying parcels): from a main belt to a rack or machine. */
-  branches?: Vec3[][];
   /** Accepted work goes on by itself: the gate's barrier is not the amber one that waits for a person. */
   auto?: boolean;
   /** Belt stretches that several lines share: drawn over them with no line's colour. */
@@ -141,6 +139,17 @@ export function along(L: ResolvedLine, d: number): Vec3 {
   const a = pts[k - 1] as Vec3;
   const b = pts[k] as Vec3;
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+/** How far along a route a floor point lies; undefined: the route does not pass it. */
+export function distAt(L: ResolvedLine, p: Vec3): number | undefined {
+  for (let i = 1; i < L.pts.length; i++) {
+    const a = L.pts[i - 1] as Vec3;
+    const b = L.pts[i] as Vec3;
+    const before = Math.hypot(p[0] - a[0], p[2] - a[2]);
+    if (Math.abs(before + Math.hypot(b[0] - p[0], b[2] - p[2]) - Math.hypot(b[0] - a[0], b[2] - a[2])) < 1e-6) return (L.cum[i - 1] as number) + before;
+  }
+  return undefined;
 }
 
 /** Where a station's building stands (its position plus its slot offset). */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { altitude, Campus, type BigKind, type Pen } from './campus.ts';
 import { frameAt, planReplay } from './replay.ts';
-import { ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, along, isSolo, multiLineLayout, oneMachineWithBays, resolveLine, spot } from './index.ts';
+import { ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, along, distAt, isSolo, multiLineLayout, oneMachineWithBays, resolveLine, spot } from './index.ts';
 
 describe('a factory with no release gate (REQ-648)', () => {
   test('no barrier, gatehouse, tray or release view', () => {
@@ -33,7 +33,7 @@ describe('capacity follows concurrency (REQ-243)', () => {
 describe('each machine has its own platform (REQ-657)', () => {
   const st = [{ id: 'work', kind: 'work' }, { id: 'pr', kind: 'review' }, { id: 'gate', kind: 'gate' }];
   const machines = [{ id: 'pc', runners: 5, heavy: 8 }, { id: 'vps', runners: 0 }, { id: 'ci-1', runners: 2 }, { id: 'ci-2', runners: 2 }, { id: 'a', runners: 1 }, { id: 'b', runners: 1 }, { id: 'c', runners: 1 }];
-  test('no platform overlaps another or lies under a belt, and what belongs to a machine stands on its own', () => {
+  test('every belt runs through every platform, no platform overlaps another, and what belongs to a machine stands on its own (REQ-679)', () => {
     for (const lines of [[{ id: 'x' }], [{ id: 'x' }, { id: 'y' }, { id: 'z' }]]) {
       const L = multiLineLayout({ lines, stations: st, machines });
       const bays = L.bays!;
@@ -44,13 +44,15 @@ describe('each machine has its own platform (REQ-657)', () => {
       for (const [i, a] of bays.entries()) {
         for (const at of [a.machine, ...a.racks]) expect(at[0] > a.box[0] && at[0] < a.box[2] && at[2] > a.box[1] && at[2] < a.box[3], a.id).toBe(true);
         for (const b of bays.slice(i + 1)) expect(a.box[2] <= b.box[0] || b.box[2] <= a.box[0] || a.box[3] <= b.box[1] || b.box[3] <= a.box[1], `${a.id} ${b.id}`).toBe(true);
-        for (const l of L.lines.filter((x) => !x.road)) {
-          const z = l.path.flatMap((p) => (Array.isArray(p) && p[0] > a.box[0] && p[0] < a.box[2] ? [p[2]] : []));
-          const room = L.zones!.find((q) => q.id === 'room')!.box;
-          expect(a.box[0]).toBeGreaterThanOrEqual(room[0]);
-          for (const v of z) expect(v < a.box[1] || v > a.box[3]).toBe(true);
+        const room = L.zones!.find((q) => q.id === 'room')!.box;
+        expect(a.box[0] >= room[0] && a.box[1] >= room[1] && a.box[2] <= room[2] && a.box[3] <= room[3], a.id).toBe(true);
+        for (const l of L.lines.filter((x) => !x.road).map(resolveLine)) {
+          const [d0, d1] = [distAt(l, [a.box[0], 0, a.dock[2]]), distAt(l, [a.box[2], 0, a.dock[2]])];
+          expect(d1! - d0!, a.id).toBeCloseTo(a.box[2] - a.box[0]);
         }
       }
+      // nothing tall of a machine and no heavy bay stands on the belt
+      for (const at of [...bays.flatMap((b) => [b.machine, ...b.racks]), ...L.heavySlots!]) expect(Math.abs(at[2] - bays[0]!.dock[2])).toBeGreaterThan(3);
     }
   });
   test('the waiting plot lies on the platform of the machine with the heavy slots, clear of its machine, racks and bays', () => {

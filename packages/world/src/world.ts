@@ -7,11 +7,11 @@
 // the smallest baked level that has the pixels the screen needs; crews above a threshold collapse to one
 // counted sprite per station. Frame and draw-call counters are exposed for the perf script.
 import { GROW, houseFoot, slab, SLOT, spread } from './footprint.ts';
-import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
+import { along, distAt, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
 import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
 import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
-import { drawStation, MODEL_TOP, type Look } from './stations.ts';
+import { drawStation, KEEPS_SPRITE, MODEL_TOP, type Look } from './stations.ts';
 import { WORLD_CSS } from './css.ts';
 import { MachineRoom, type Job } from './machine-room.ts';
 import { FX_COLOR, type FxKind, type JobKind, PARCEL } from './jobfx.ts';
@@ -139,6 +139,9 @@ export type WorldInput = {
   waiting?: number;
 };
 
+/** A point of the floor. */
+type Spot = { x: number; y: number; z: number };
+
 /** A rectangle in stage pixels. */
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -205,9 +208,10 @@ const TAG_SCALE = 0.4;
 const TAG_MAX = 1.2;
 /** A worker's tag is as wide as the worker stands, boot to boot, in heights of the figure (user, 2026-12-24). */
 const FEET_W = 0.3;
+/** Parcels that one machine works on stand this far apart on the belt, at most this many in a row. */
+const DOCK_GAP = 2.1;
+const DOCK_ROW = 7;
 const FIGURE_PX = 30;
-/** This much floor in front of a platform's cabinets holds its sign. */
-const BARE = 10;
 /** The edge colour of a machine's platform and of its sign, by its place. */
 const HOST_COL = ['#2aa5b8', '#7a8bd6', '#b68a5c', '#5aa66a', '#c0739a', '#8892a8'];
 /** A mark inside the state dot, so a state is never told by colour alone. */
@@ -293,6 +297,10 @@ export class World {
   /** The bays in use by slot number, when the slots are known. */
   private baySlots = new Set<number>();
   private readonly room = new MachineRoom(this);
+  /** Each machine's dock on the belt, and the colour of the job it works on now. */
+  private readonly docks = new Map<string, { e: Ent; col: string | undefined }>();
+  /** Where the parcel of a card stands while a machine works on it. */
+  private readonly onDock = new Map<string, Spot>();
   private readonly tip: HTMLDivElement;
   private heavyPin: Pin | null = null;
   private trayPin: Pin | null = null;
@@ -517,6 +525,7 @@ export class World {
         } else if (s.model) {
           const look = (e: Ent): Look => ({ col: L.css, live: !e.still, ...(this.o.layout.auto ? { hot: false } : {}) });
           this.stationEnts.set(`${li}:${si}`, this.standing(p[0], p[2], s.model, look, !!s.ghost));
+          if (KEEPS_SPRITE.has(s.model)) this.stationEnts.set(`${li}:${si}:sprite`, this.ent((s.ghost ? 'g-' : 'k-') + s.kind, p[0] + (s.model === 'intake' ? 10 : 2), p[1], p[2] - 8, L.sc, { still: true })); // intake's desk stands clear of the chimneys
         } else this.stationEnts.set(`${li}:${si}`, this.ent((s.ghost ? 'g-' : 'k-') + s.kind, p[0], p[1], p[2], L.sc, { still: true }));
         const top = big ? BIG_TOP[big.k] : s.model ? MODEL_TOP[s.model] + 0.6 : (TOPH[s.kind.split('-')[0] as string] ?? 8) * L.sc + 0.6;
         // the release road's chips are placed before the belts' (they stand south, under the belts' labels)
@@ -529,6 +538,11 @@ export class World {
         this.chips.set(`${L.id}/${s.id}`, chip);
       }),
     );
+    (o.layout.bays ?? []).forEach((b, i) => {
+      const host = HOST_COL[i % HOST_COL.length] as string;
+      const dock: { e: Ent; col: string | undefined } = { col: undefined, e: this.standing(b.dock[0], b.dock[2], 'dock', () => ({ col: dock.col ?? host, live: !!dock.col })) };
+      this.docks.set(b.id, dock);
+    });
     for (const [n, x, y, z, sc] of o.layout.props) this.ent(n, x, y, z, sc);
     const gh = o.layout.gatehouse;
     const cage = o.layout.cage;
@@ -588,11 +602,11 @@ export class World {
     if (o.layout.heavySlots?.length) {
       const h = o.layout.heavySlots;
       const mid = h[Math.floor((h.length - 1) / 2)] as Vec3;
-      // on a platform it lists what runs in the bays, so it stands beside the platform and covers nothing on it
+      // on a platform it lists what runs in the bays, so it hangs in front of the platform and covers nothing on it
       const bay = o.layout.bays?.find((b) => mid[0] > b.box[0] && mid[0] < b.box[2] && mid[2] > b.box[1] && mid[2] < b.box[3]);
-      this.heavyPin = bay ? this.pin('mtag heavy list', '', bay.box[0], 0.9, h.reduce((a, v) => a + v[2], 0) / h.length, 4) : this.pin('mtag heavy', '', mid[0], 6.5, mid[2], 4);
+      this.heavyPin = bay ? this.pin('mtag heavy list', '', (bay.box[0] + bay.box[2]) / 2, 0.9, bay.box[3], 4) : this.pin('mtag heavy', '', mid[0], 6.5, mid[2], 4);
       if (bay) {
-        this.heavyPin.left = this.heavyPin.centred = true;
+        this.heavyPin.below = true;
         this.heavyPin.d.style.borderTopColor = HOST_COL[(o.layout.bays ?? []).indexOf(bay) % HOST_COL.length] as string;
       }
       this.heavyPin.d.style.display = 'none';
@@ -1080,6 +1094,29 @@ export class World {
     return this.stationKey.get(station) ?? this.stationKey.get(`release/${station.slice(station.indexOf('/') + 1)}`);
   }
 
+  /**
+   * The cards a machine of the room works on now: which machine, what kind of job, and which in its row. The heavy bays
+   * say it first, then the runners' racks, then the machine's own jobs.
+   */
+  private atMachines(input: WorldInput): Map<string, { host: string; kind: JobKind; k: number }> {
+    const out = new Map<string, { host: string; kind: JobKind; k: number }>();
+    const row = new Map<string, number>();
+    const add = (card: string | undefined, host: string | undefined, kind: JobKind) => {
+      if (!card || !host || out.has(card) || !this.docks.has(host)) return;
+      const k = row.get(host) ?? 0;
+      row.set(host, k + 1);
+      out.set(card, { host, kind, k: Math.min(k, DOCK_ROW - 1) });
+    };
+    const hostOfSlot = (slot: number) => {
+      const at = this.bays[slot - 1]?.at;
+      return at && this.o.layout.bays?.find((b) => at[0] > b.box[0] && at[0] < b.box[2])?.id;
+    };
+    for (const j of input.heavy?.jobs ?? []) add(j.card, hostOfSlot(j.slot), j.kind);
+    for (const r of input.racks ?? []) if (r.state === 'busy') add(r.card, r.host, r.job ?? 'unknown');
+    for (const m of input.machines ?? []) for (const j of m.jobs ?? []) add(j.card, m.id, j.kind);
+    return out;
+  }
+
   /** New views arrived. Only what changed moves; a parcel that changed station rides the belt there. */
   update(input: WorldInput): void {
     // stations that wait for a decision: their chip gets the amber outline
@@ -1144,9 +1181,25 @@ export class World {
     const keep = new Set<string>();
     const busy = new Set<string>();
     this.lineAct = this.lines.map((L) => (L.road ? L.stations.filter((st) => input.stations[`${L.id}/${st.id}`]?.state === 'running').length : 0));
+    const running = this.atMachines(input);
+    const docked = this.onDock;
+    docked.clear();
+    for (const [id, d] of this.docks) {
+      const first = [...running.values()].find((r) => r.host === id);
+      d.col = first && FX_COLOR[first.kind];
+    }
     for (const it of input.items) {
       const at = this.stationOf(it.station);
       if (!at) continue;
+      // a card whose tests or build run now: its parcel rides the belt to that machine and waits there
+      const job = running.get(it.id);
+      const dock = job && this.o.layout.bays?.find((b) => b.id === job.host)?.dock;
+      const L = this.lines[at[0]] as ResolvedLine;
+      const onDock = dock ? distAt(L, [dock[0] + (job as { k: number }).k * DOCK_GAP, 0, dock[2]]) : undefined;
+      if (onDock !== undefined) {
+        const p = along(L, onDock);
+        docked.set(it.id, { x: p[0], y: p[1] + 0.9, z: p[2] });
+      }
       if (it.holder === 'ai' || it.holder === 'machine') {
         this.lineAct[at[0]] = (this.lineAct[at[0]] ?? 0) + 1;
         busy.add(`${at[0]}:${at[1]}`);
@@ -1154,10 +1207,11 @@ export class World {
       const key = `${at[0]}:${at[1]}`;
       const k = per.get(key) ?? 0;
       // the parcel an AI waits beside is drawn also where the station has more than it shows
-      if (k >= max && !input.workers?.some((w) => w.waiting && cardOf(w) === it.id)) continue;
-      per.set(key, k + 1);
+      if (onDock === undefined && k >= max && !input.workers?.some((w) => w.waiting && cardOf(w) === it.id)) continue;
+      // one at a machine leaves no gap in its station's row
+      if (onDock === undefined) per.set(key, k + 1);
       keep.add(it.id);
-      const d = this.slotD(at[0], at[1], k);
+      const d = onDock ?? this.slotD(at[0], at[1], k);
       const dot = it.idle || !it.holder ? undefined : HOLDER_COLOR[it.holder];
       let c = this.crates.get(it.id);
       if (!c) {
@@ -1170,7 +1224,7 @@ export class World {
           c.e.n = (this.lines[at[0]] as ResolvedLine).crate ?? 'crate0';
           this.setD(c, d);
         }
-        else Object.assign(c, { from: c.d, to: d, t: 0 });
+        else if (c.to !== d) Object.assign(c, { from: c.d, to: d, t: 0 });
         c.li = at[0];
         c.s = at[1];
       }
@@ -1183,7 +1237,7 @@ export class World {
     for (const [k, e] of this.stationEnts) {
       const [li, si] = k.split(':').map(Number) as [number, number];
       const L = this.lines[li] as ResolvedLine;
-      e.still = !busy.has(k) && input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`]?.state !== 'running';
+      e.still = !busy.has(`${li}:${si}`) &&input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`]?.state !== 'running';
     }
     for (const [id, c] of this.crates) {
       if (keep.has(id)) {
@@ -1329,12 +1383,8 @@ export class World {
     want.forEach((m, i) => {
       const bay = bays?.find((b) => b.id === m.id);
       const at = bay ? bay.machine : (slots[i] as Vec3);
-      // a platform with bare floor in front of its cabinets carries its sign there; else the back row's signs stand behind
-      // it and those of the rows in front hang below them: no sign over a machine
-      const front = bay ? Math.max(bay.machine[2], ...bay.racks.map((r) => r[2])) : 0;
-      const bare = !!bay && bay.box[3] - front >= BARE && !this.bays.some((h) => h.at[0] > bay.box[0] && h.at[0] < bay.box[2] && h.at[2] > bay.box[1] && h.at[2] < bay.box[3]);
-      const below = !!bay && !bare && bay.box[1] > Math.min(...(bays ?? []).map((b) => b.box[1])) + 4;
-      const sign: Vec3 = !bay ? [at[0], at[1] + 7.5 * sc, at[2]] : [(bay.box[0] + bay.box[2]) / 2, below || bare ? 0.9 : 6 * GROW, bare ? (front + bay.box[3]) / 2 + 2 : below ? bay.box[3] : bay.box[1] + 0.6];
+      // a platform's sign stands along its back edge: behind the machines, clear of the belt
+      const sign: Vec3 = !bay ? [at[0], at[1] + 7.5 * sc, at[2]] : [(bay.box[0] + bay.box[2]) / 2, 6 * GROW, bay.box[1] + 0.6];
       keepM.add(m.id);
       let have = this.machines.get(m.id);
       if (!have) {
@@ -1344,7 +1394,7 @@ export class World {
         this.machines.set(m.id, have);
       }
       Object.assign(have.e, { x: at[0], y: at[1], z: at[2], n: m.state === 'bad' ? 'machine0' : 'machine' });
-      Object.assign(have.pin, { x: sign[0], y: sign[1], z: sign[2], below, centred: bare });
+      Object.assign(have.pin, { x: sign[0], y: sign[1], z: sign[2] });
       have.pin.d.className = `mtag ${bay ? 'bay ' : ''}${m.state}${m.alert ? ` al-${m.alert}` : ''}`;
       if (bay) have.pin.d.style.borderTopColor = HOST_COL[bays!.indexOf(bay) % HOST_COL.length] as string;
       if (m.alert) have.e.alert = ALERT_COLOR[m.alert];
@@ -1396,13 +1446,13 @@ export class World {
     }
     this.updateWest(input);
     if (this.waitPin) this.setPin(this.waitPin, esc(input.waitBay ?? ''));
-    this.updateFigures(input);
+    this.updateFigures(input, running);
     this.room.update(
       input,
       new Map([...this.machines].map(([id, m]) => [id, m.e])),
       new Map([...this.racks].map(([id, r]) => [id, r.e])),
       this.bays.map((b) => b.at),
-      (card) => this.crates.get(card)?.e,
+      (card) => docked.get(card) ?? this.crates.get(card)?.e,
       !!this.o.layout.bays,
       this.o.layout.waitBay,
     );
@@ -1433,9 +1483,9 @@ export class World {
     this.bayUsed = h ? h.used : 0;
     this.baySlots = new Set((h?.jobs ?? []).map((j) => j.slot));
     if (this.heavyPin) {
-      this.heavyPin.d.className = `mtag heavy${this.heavyPin.left ? ' list' : ''}${h && h.queued ? ' warn' : ''}`;
+      this.heavyPin.d.className = `mtag heavy${this.heavyPin.below ? ' list' : ''}${h && h.queued ? ' warn' : ''}`;
       // the jobs one by one, in words: under the pictures on the floor there is room for their cards only
-      const jobs = this.heavyPin.left && h?.jobs?.length ? `<ol>${[...h.jobs].sort((a, b) => a.slot - b.slot).map((j) => `<li><s style="background:${FX_COLOR[j.kind]}"></s>${esc([input.fxWords?.[j.kind] ?? j.kind, j.card].filter(Boolean).join(' '))}</li>`).join('')}</ol>` : '';
+      const jobs = this.heavyPin.below &&h?.jobs?.length ? `<ol>${[...h.jobs].sort((a, b) => a.slot - b.slot).map((j) => `<li><s style="background:${FX_COLOR[j.kind]}"></s>${esc([input.fxWords?.[j.kind] ?? j.kind, j.card].filter(Boolean).join(' '))}</li>`).join('')}</ol>` : '';
       this.setPin(this.heavyPin, h ? `<i></i>${esc(h.label)}<b>${h.used} / ${h.total}</b>${h.queued ? `<u>${esc(h.queue)}</u>` : ''}${jobs}` : '');
     }
     this.gateHot = input.beacons.some((b) => b.station === 'release');
@@ -1775,7 +1825,8 @@ export class World {
     const c = this.ctx;
     const h = this.o.layout.heavySlots ?? [];
     // the cell of the grid, from the spacing of the slots; a single row has no depth to measure
-    const w = (h.length > 1 ? Math.abs((h[1] as Vec3)[0] - (h[0] as Vec3)[0]) : 4) * 0.82;
+    // capped: with one slot to a platform the next slot is a whole platform away
+    const w = Math.min(7.5, h.length > 1 ? Math.abs((h[1] as Vec3)[0] - (h[0] as Vec3)[0]) : 4) * 0.82;
     const next = h.find((p) => p[2] !== (h[0] as Vec3)[2]);
     const d = (next ? Math.abs(next[2] - (h[0] as Vec3)[2]) : 5) * 0.82;
     // on a platform every bay is one size; the plate's small plant takes it from the spacing of its slots
@@ -2481,20 +2532,8 @@ export class World {
       c.setLineDash([]);
     };
     for (const r of this.o.layout.roads ?? []) road(r, '#e9eef8');
-    for (const b of this.o.layout.branches ?? []) belt(b, 0.95, '#8d9ab8', '#232c46', null);
     this.lines.forEach((L, li) => (L.road ? road(L.pts, L.css) : belt(L.pts, 1.75, L.css, '#1b2338', this.lineT[li] ?? 0)));
     for (const b of this.o.layout.shared ?? []) belt(b, 1.75, '#8d9ab8', '#1b2338', null);
-    // junctions where a feeder leaves a belt
-    for (const b of this.o.layout.branches ?? []) {
-      const p = b[0] as Vec3;
-      c.fillStyle = '#2d3858';
-      c.strokeStyle = '#8d9ab8';
-      c.lineWidth = Math.max(1, 0.1 * K);
-      c.beginPath();
-      c.ellipse(this.SX(p[0], 1.05, p[2]), this.SY(p[0], 1.05, p[2]), 0.95 * K * 0.9, 0.95 * K * 0.5, 0, 0, 6.2832);
-      c.fill();
-      c.stroke();
-    }
     for (const r of this.racks.values()) if (r.busy) this.ring(r.e.x, 0.95, r.e.z, 1.6 + 0.2 * Math.sin(this.t * 3), '#2f62e0', 1.5, 0.55);
   }
 
@@ -2570,7 +2609,7 @@ export class World {
   }
 
   /** Where each AI stands: by its card's station, else at its desk (or, without desks, at the start of the first line). */
-  private updateFigures(input: WorldInput): void {
+  private updateFigures(input: WorldInput, running: ReadonlyMap<string, unknown>): void {
     const slots = this.o.layout.benchSlots ?? [];
     const at = new Map<string, number>();
     const keep = new Set<string>();
@@ -2633,7 +2672,9 @@ export class World {
       // that holds a heavy slot is watched at that bay instead
       const card = cardOf(w);
       const crate = card ? this.crates.get(card) : undefined;
-      const test = !bay && w.testing && crate ? this.testSpot(crate) : undefined;
+      // and unless a machine of the room has that parcel on the belt now
+      const atMachine = !!card && !!crate && running.has(card);
+      const test = !bay && w.testing && crate && !atMachine ? this.testSpot(crate) : undefined;
       if (test) to = [test[0] + (tests++ % 4) * 3, 0, test[2]];
       // its card is done and it still runs: it stays where it worked, its parcel beside it until it ends
       const over = !!crate?.gone && handles(w);
@@ -2643,15 +2684,15 @@ export class World {
       const waits = !!w.waiting && !!plot && !room && !bay;
       if (waits) to = waitSpots[waiting++] as Vec3;
       // a builder takes the parcel of its card to its own desk and works on it there: the parcel's colour says which line
-      const desking = w.kind === 'build' && !!slot && !!crate && !crate.gone && !bay && !test && !waits && !over;
+      const desking = w.kind === 'build' && !!slot && !!crate && !crate.gone && !bay && !atMachine && !test && !waits && !over;
       if (desking) to = home;
       const f = was ?? this.figure(w, first ? to : desking ? [crate.e.x, 0, crate.e.z] : home);
       f.desking = desking;
       f.w = w;
       delete f.bye;
       if (post && !waits && !desking) f.post = to;
-      if ((test || over || desking || (waits && crate)) && !watched.has(card as string)) f.carry = card;
-      else if (f.carry && (w.testing || w.waiting || f.carry !== card)) this.putBack(f);
+      if ((test || over || desking || (waits && crate && !atMachine)) && !watched.has(card as string)) f.carry = card;
+      else if (f.carry && (w.testing || w.waiting || atMachine || f.carry !== card)) this.putBack(f);
       if (f.carry) watched.add(f.carry);
       if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
       if (slot && i < slots.length) {
@@ -3109,7 +3150,14 @@ export class World {
       this.drawEnt(e);
       ctx.restore();
     }
-    this.room.draw(this.pins.flatMap((p) => (p.w && !p.gone && p.cx !== undefined && p.ty !== undefined ? [{ x: p.cx - p.w / 2, y: p.ty - p.h, w: p.w, h: p.h }] : [])));
+    const fh = this.figureH();
+    this.room.draw([
+      // nor over a parcel a machine works on
+      ...[...this.crates.values()].filter((c) => this.onDock.has(c.id)).map((c) => ({ x: this.SX(c.e.x, c.e.y, c.e.z) - K, y: this.SY(c.e.x, c.e.y, c.e.z) - 1.8 * K, w: 2 * K, h: 2.4 * K })),
+      ...this.pins.flatMap((p) => (p.w && !p.gone && p.cx !== undefined && p.ty !== undefined ? [{ x: p.cx - p.w / 2, y: p.ty - p.h, w: p.w, h: p.h }] : [])),
+      // no badge over a person either
+      ...[...this.figures.values()].map((f) => ({ x: this.SX(f.e.x, f.e.y, f.e.z) - fh / 4, y: this.SY(f.e.x, f.e.y, f.e.z) - fh, w: fh / 2, h: fh })),
+    ]);
     const pa = 0.13 + 0.07 * Math.sin(this.t * 3);
     for (const b of this.beaconPins.values()) {
       const X = this.SX(b.x, b.y, b.z);

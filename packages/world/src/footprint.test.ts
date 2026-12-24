@@ -113,11 +113,13 @@ describe('what stands in an island is spread evenly over it (REQ-691)', () => {
         const slots = L.heavySlots!.filter((h) => h[0] > b.box[0] && h[0] < b.box[2] && h[2] > b.box[1] && h[2] < b.box[3]);
         const w = L.waitBay!;
         const plot: Item[] = w[1] > b.box[1] && w[3] < b.box[3] ? [{ at: [(w[0] + w[2]) / 2, (w[1] + w[3]) / 2], size: sizeOf(w) }] : [];
-        expect(lean(b.box, [of(b.machine, MACHINE), ...b.racks.map((r) => of(r, RACK)), ...slots.map((h) => of(h, SLOT)), ...plot]), b.id).toBeLessThan(0.01);
+        // the belt runs through the platform (REQ-679): it is one of the things on it
+        const belt: Item = { at: [(b.box[0] + b.box[2]) / 2, b.dock![2]], size: [b.box[2] - b.box[0], 1.8] };
+        expect(lean(b.box, [of(b.machine, MACHINE), ...b.racks.map((r) => of(r, RACK)), belt, ...slots.map((h) => of(h, SLOT)), ...plot]), b.id).toBeLessThan(0.01);
       }
-      // the platforms stand in the middle of the machine room
+      // the platforms, one after another on the belt, stand together in the middle of the machine room
       const room = zone('room');
-      for (const b of L.bays!) expect(Math.abs(b.box[0] - room[0] - (room[2] - b.box[2])), b.id).toBeLessThan(0.01);
+      expect(Math.abs(Math.min(...L.bays!.map((b) => b.box[0])) - room[0] - (room[2] - Math.max(...L.bays!.map((b) => b.box[2]))))).toBeLessThan(0.01);
       expect(lean(zone('bench'), L.benchSlots!.map((v) => { const b = benchBox(v[0], v[2]); return { at: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], size: sizeOf(b) }; }))).toBeLessThan(0.01);
       expect(lean(zone('meet'), L.meetings!.map((m) => ({ at: [m[1], m[3]], size: sizeOf(roomBox(m[1], m[3], m[4])) })))).toBeLessThan(0.01);
       expect(lean(zone('yard'), L.lots!.filter((l) => l.id === 'svc').map((l) => lot(l.box)))).toBeLessThan(0.01);

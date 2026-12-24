@@ -45,7 +45,8 @@ export class MachineRoom {
       bayed.add(j.slot);
       const what = { kind: j.kind, ...(j.card ? { card: j.card } : {}), ...(j.tip ? { tip: j.tip } : {}) };
       units.push({ at: { x: at[0], y: platforms ? 1.2 : 2.6, z: at[2] }, kinds: [what], ...(platforms ? { bay: true, listed: true } : {}) });
-      parcels.set(`bay:${j.slot}`, { ...what, to: { x: at[0], y: 0.9, z: at[2] + 1.4 } });
+      // on the floor in front of the bay, under its number
+      parcels.set(`bay:${j.slot}`, { ...what, to: { x: at[0], y: 0.9, z: at[2] + 2.2 } });
     }
     this.slots = bays;
     this.bays = bays.flatMap((at, i) => (input.heavy?.tips?.[i] ? [{ at, tip: input.heavy.tips[i] as string }] : []));
@@ -116,22 +117,6 @@ export class MachineRoom {
       if (tip) this.hits.push({ x: w.SX(x, y, z) - (wide * K) / 2, y: w.SY(x, y, z) - (high * K) / 2, w: wide * K, h: high * K, tip });
     };
     for (const b of this.bays) hit(b.at[0], 0.6, b.at[2], 2.4, 2.4, b.tip);
-    // every bay has its slot's number painted in its middle, taken or empty
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    this.slots.forEach((at, i) => {
-      const x = w.SX(at[0], 0.7, at[2]);
-      const y = w.SY(at[0], 0.7, at[2]);
-      const fs = Math.max(8, 0.65 * K);
-      c.fillStyle = 'rgba(255,255,255,.94)';
-      c.beginPath();
-      c.roundRect(x - fs * 0.6, y - fs * 0.65, fs * 1.2, fs * 1.3, fs * 0.3);
-      c.fill();
-      c.font = `800 ${fs}px Geist, sans-serif`;
-      c.fillStyle = '#3a4662';
-      c.fillText(String(i + 1), x, y + 0.5);
-    });
-    c.textAlign = 'start';
     for (const [key, p] of this.parcels) {
       const f = w.reduce ? 1 : Math.min(1, (t - p.t0) / SLIDE);
       if (p.back && f >= 1) {
@@ -156,6 +141,25 @@ export class MachineRoom {
         hit(x, 0.9, z, 1.3, 1.4, one?.tip ?? tip);
       }
     }
+    // every bay has its slot's number painted in its middle, taken or empty: over the parcels, and no badge over it
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const numbers: Box[] = [];
+    this.slots.forEach((at, i) => {
+      const x = w.SX(at[0], 0.7, at[2]);
+      const y = w.SY(at[0], 0.7, at[2]);
+      const fs = Math.max(8, 0.65 * K);
+      const box = { x: x - fs * 0.6, y: y - fs * 0.65, w: fs * 1.2, h: fs * 1.3 };
+      numbers.push(box);
+      c.fillStyle = 'rgba(255,255,255,.94)';
+      c.beginPath();
+      c.roundRect(box.x, box.y, box.w, box.h, fs * 0.3);
+      c.fill();
+      c.font = `800 ${fs}px Geist, sans-serif`;
+      c.fillStyle = '#3a4662';
+      c.fillText(String(i + 1), x, y + 0.5);
+    });
+    c.textAlign = 'start';
     const badges: { k: Kind; x: number; y: number; size: number; wide: number; high: number; text: string }[] = [];
     for (const u of this.units) {
       const { x, y, z } = u.at;
@@ -201,7 +205,7 @@ export class MachineRoom {
     }
     // the ones in front keep their places; one that would cover another moves aside, on a line to where it belongs
     badges.sort((a, b) => b.y - a.y || a.x - b.x);
-    const at = settle(badges.map((b) => ({ x: b.x - b.wide / 2, y: b.y - b.size, w: b.wide, h: b.high })), taken);
+    const at = settle(badges.map((b) => ({ x: b.x - b.wide / 2, y: b.y - b.size, w: b.wide, h: b.high })), [...taken, ...numbers]);
     badges.forEach((b, i) => {
       const box = at[i] as Box;
       const x = box.x + box.w / 2;

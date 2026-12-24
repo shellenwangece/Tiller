@@ -5,10 +5,13 @@
 import type { Vec3 } from './layout.ts';
 import type { Pen } from './campus.ts';
 
-export type Model = 'intake' | 'ready' | 'work' | 'rig' | 'probe' | 'merge' | 'press' | 'kiln' | 'testroom' | 'inspect' | 'phone' | 'review' | 'gate' | 'depot' | 'ship' | 'servers' | 'yard';
+export type Model = 'intake' | 'ready' | 'work' | 'rig' | 'probe' | 'merge' | 'press' | 'kiln' | 'testroom' | 'inspect' | 'phone' | 'review' | 'gate' | 'depot' | 'ship' | 'servers' | 'yard' | 'dock';
 
 /** How high each model stands (its name tag goes above), in world units. */
-export const MODEL_TOP: Record<Model, number> = { intake: 8, ready: 7.6, work: 8.4, rig: 7.6, probe: 7, merge: 8.2, press: 10.4, kiln: 9.8, testroom: 7, inspect: 9.2, phone: 10.2, review: 8.6, gate: 7.4, depot: 7.8, ship: 9.2, servers: 7.8, yard: 10 };
+export const MODEL_TOP: Record<Model, number> = { intake: 8, ready: 7.6, work: 8.4, rig: 7.6, probe: 7, merge: 8.2, press: 10.4, kiln: 9.8, testroom: 7, inspect: 9.2, phone: 10.2, review: 8.6, gate: 7.4, depot: 7.8, ship: 9.2, servers: 7.8, yard: 10, dock: 4.6 };
+
+/** These buildings keep their station's sprite behind them: the desk with its screen, lamp and paper, the arm at its screens. */
+export const KEEPS_SPRITE: ReadonlySet<Model> = new Set(['intake', 'ready', 'work']);
 
 /** The building of a step: by its kind, and for an acceptance step by what it is called (emulator, store review). */
 export function modelOf(kind: string, words: string): Model {
@@ -78,6 +81,25 @@ export function drawStation(p: Pen, m: Model, front: boolean, x: number, z: numb
         box(-0.46, i * 1.1 + 0.1, 0.46, i * 1.1 + 0.6, 6.4, 6.45, '#fff');
       }
       dot(0, 7, 0, 0.42, bar);
+    }
+    return;
+  }
+  if (m === 'dock') {
+    // where a machine works on a parcel: no house and no barrier, an arm from the machine's side holds a head over the
+    // belt. Its light falls on the parcel only while a job runs.
+    if (!front) {
+      box(-1.3, -1.6, 1.3, -1.15, 0.4, 0.95, col);
+      box(-0.3, -2.5, 0.3, -1.9, 0.4, 4.4, STEEL);
+    } else {
+      box(-1.3, 1.15, 1.3, 1.6, 0.4, 0.95, col);
+      if (look.live) {
+        c.globalAlpha *= 0.3;
+        quad(col, [-0.45, 3.5, 0], [0.45, 3.5, 0], [1.1, 1, 0], [-1.1, 1, 0]);
+        c.globalAlpha /= 0.3;
+      }
+      line(0.35, '#8d9ab8', [0, 4.3, -2.2], [0, 4.5, -0.9], [0, 3.9, 0]);
+      box(-0.6, -0.45, 0.6, 0.45, 3.4, 3.9, DARK);
+      dot(0, 4.15, 0, 0.3, look.live ? col : STEEL);
     }
     return;
   }

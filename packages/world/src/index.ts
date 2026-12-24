@@ -1,5 +1,6 @@
 export const PACKAGE = 'world';
 export * from './world.ts';
+export { KEEPS_SPRITE } from './stations.ts';
 export * from './figure.ts';
 export { FX_COLOR, type FxKind, type JobKind } from './jobfx.ts';
 export * from './layout.ts';

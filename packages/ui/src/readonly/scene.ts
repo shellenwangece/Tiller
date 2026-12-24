@@ -1,6 +1,6 @@
 // The factory drawing of the read-only page (REQ-550): Tiller's own plant (packages/world), fed from the read-only view.
 // What stands where comes from the same facts as on the cockpit; this file only puts the page's words on it. Pure.
-import { BENCH_CAP, HOLDER_COLOR, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
+import { BENCH_CAP, HOLDER_COLOR, KEEPS_SPRITE, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
 import { bayIds, pooled } from '../room/bays.ts';
 import { deskOf } from '../room/desk.ts';
 import { bayTips, fanTip, fxWords, jobTip, queueTip, rackState, rackTip, slotHead, unreadWord, waitTips } from '../room/jobs.ts';
@@ -51,7 +51,7 @@ export const roleOf = (w: RoWorker): string => (w.lead ? '协调员' : w.review 
 export function spritesOf(layout: Layout): string[] {
   const out = new Set(['crate0', 'crate1', 'crate2', 'machine', 'machine0', 'rk-on', 'rk-idle', 'rk-off', 'k-desk',...layout.props.map((p) => p[0])]);
   if (layout.meetings?.length) out.add('meeting0');
-  for (const l of layout.lines) for (const s of l.stations) if (!s.model) out.add(`${s.ghost ? 'g' : 'k'}-${s.kind}`);
+  for (const l of layout.lines) for (const s of l.stations) if (!s.model || KEEPS_SPRITE.has(s.model)) out.add(`${s.ghost ? 'g' : 'k'}-${s.kind}`);
   return [...out];
 }
 
