@@ -11,7 +11,22 @@ import { GithubWrites } from '../effects/github.ts';
 import{ liveRoad, runsOf } from './release-road.ts';
 import { PASS, stand } from './testing/release.ts';
 
-describe('the gate', { timeout: SPAWN_TIMEOUT }, () => {
+/** The reference model of an approval (REQ-696), from the events alone: a live run is of the version a person last approved before it. */
+function strayRuns(log: Awaited<ReturnType<typeof stand>>['log']): string[] {
+  let asked = '';
+  let approved = '';
+  const stray = new Set<string>();
+  const rows = log.all(`SELECT kind, ref, data FROM event WHERE kind IN ('question', 'answer', 'release') ORDER BY seq`);
+  for (const r of rows) {
+    const d = JSON.parse(String(r.data)) as { about?: { version: string }; outcome?: string; candidate?: string; live?: boolean };
+    if (r.kind === 'question' && r.ref === 'release:production') asked = d.about?.version ?? '';
+    else if (r.kind === 'answer' && r.ref === 'release:production' && d.outcome === 'approve') approved = asked;
+    else if (r.kind === 'release' && d.live && d.candidate !== approved) stray.add(`${String(r.ref)} ran ${d.candidate}, approved ${approved}`);
+  }
+  return [...stray];
+}
+
+describe('the gate',{ timeout: SPAWN_TIMEOUT }, () => {
   test('a hotfix is no part of the release of the main line: not its main step, not its batch, not the test site', async () => {
     const s = await stand();
     s.put({ kind: 'setting', ref: 'repo:me/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging', hotfix: { base: 'dev', branch: 'main' } } } });
@@ -324,6 +339,7 @@ describe('a release, with a stand-in for GitHub', { timeout: SPAWN_TIMEOUT }, ()
     expect((await s.start({ mode: 'live', passphrase: PASS })).status).toBe(200);
     await waitFor(() => s.runs()[0]?.outcome === 'done', 'the release of the new version');
     expect(s.runs()[0]).toMatchObject({ candidate: next });
+    expect(strayRuns(s.log)).toEqual([]);
   });
 
   test('a request sent a second time under its key does not stand for the approval of another version', async () => {

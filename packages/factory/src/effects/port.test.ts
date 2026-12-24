@@ -32,6 +32,53 @@ test('what was asked is on the disk before it is done; when it cannot get there,
   log.close();
 });
 
+/**
+ * The reference model of a restart (REQ-696), said anew and not taken from port.ts: what the log holds of an effect, and
+ * what the outside says of one without an end, give how asking for it again ends and how often it is then done.
+ */
+const HARMLESS_TWICE = ['agent.stop', 'self.update', 'phone.push', 'phone.page'];
+const HISTORIES = [[], ['asked'], ['asked', 'unsure'], ['asked', 'done'], ['asked', 'failed'], ['asked', 'unsure', 'not_done'], ['withheld']] as const;
+const SAYS = { done: ['done', 0], failed: ['failed', 0], not_done: ['not_done', 0], running: ['unsure', 0], unknown: ['unsure', 0], carry_on: ['done', 1] } as const;
+function again(kind: EffectKind, had: readonly string[], mode: 'live' | 'withheld', outside: keyof typeof SAYS): readonly [phase: string, done: number] {
+  const last = had.at(-1);
+  const unfinished = last === 'asked' || last === 'unsure';
+  if (last && !unfinished) return [last, 0];
+  if (mode === 'withheld') return [unfinished ? 'unsure' : 'withheld', 0];
+  if (!unfinished || HARMLESS_TWICE.includes(kind)) return ['done', 1];
+  return SAYS[outside];
+}
+
+test('after a restart every unfinished or finished effect of every kind ends as the reference model says', async () => {
+  for (const mode of ['live', 'withheld'] as const) {
+    const log = new EventLog(':memory:', clock);
+    const port = new EffectPort(log, mode);
+    let done = 0;
+    let outside: keyof typeof SAYS = 'done';
+    const run = async (): Promise<Record<string, unknown>> => (done++, {});
+    const seen = (): Observed => {
+      if (outside === 'done') return { is: 'done', result: {} };
+      if (outside === 'failed') return { is: 'failed', error: 'no' };
+      if (outside === 'unknown') return { is: 'unknown', why: 'no answer' };
+      return outside === 'carry_on' ? { is: 'carry_on', run } : { is: outside };
+    };
+    port.register(all<Doer>(() => run), all<Observer>(() => async () => seen()));
+    for (const kind of EFFECTS) {
+      for (const had of HISTORIES) {
+        for (outside of Object.keys(SAYS) as (keyof typeof SAYS)[]) {
+          const id = `${kind} ${had.join(' ')} ${outside}`;
+          log.append(...had.map((phase) => ({ kind: 'effect' as const, ref: id, data: { kind, phase } })));
+          done = 0;
+          const first = await port.ask(kind, id, {});
+          const second = await port.ask(kind, id, {});
+          const [phase, times] = again(kind, had, mode, outside);
+          expect([mode, id, first.phase, second.phase, done]).toEqual([mode, id, phase, phase, times]);
+        }
+      }
+    }
+    await log.close();
+  }
+});
+
 test('every kind, killed between asked and the result: looked up and done once; only what does no harm twice is done again', { timeout: SPAWN_TIMEOUT }, async () => {
   const dir = makeTemp('factory-port-');
   const file = (f: string): string => new URL(f, import.meta.url).href;

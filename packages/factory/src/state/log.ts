@@ -26,6 +26,16 @@ const OF_CARD: ReadonlySet<Kind> = new Set<Kind>(['card', 'field', 'carried', 's
 const OF_COPY: ReadonlySet<Kind> = new Set<Kind>(['pull', 'link', 'review', 'branch', 'arrived', 'build', 'setting']);
 const COPIED = /\b(FROM|JOIN)\s+(card|label|still_held|queue|merged|now_\w+)\b/i;
 
+/** Every event of a log file, in the order it was stored. The file is only read. */
+export function recorded(file: string): EventRow[] {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return db.prepare('SELECT seq, pos, at, kind, card, ref, data, src FROM event ORDER BY seq').all().map((r) => Object.values(r) as EventRow);
+  } finally {
+    db.close();
+  }
+}
+
 /**
  * The event log. It appends and reads; every state is a view (states.sql). One process writes to it. The service opens it with
  * `EventLog.open`: then it is in memory, and a thread of its own writes the file (writer.ts). With the constructor it is the file
@@ -87,14 +97,29 @@ export class EventLog implements Log {
     this.looks.clear();
   }
 
-  constructor(path: string, private readonly clock: Clock) {
+  /** `rules`: states.sql, or for a test of the self-check the same with a rule changed. */
+  constructor(path: string, private readonly clock: Clock, rules = sql('states.sql')) {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
     this.db.function('now', () => this.due());
     this.db.exec(sql('log.sql'));
     upgrade(this.db);
-    this.db.exec(sql('states.sql'));
+    this.db.exec(rules);
     this.begin();
+  }
+  /** Rows of another log, as they are there, for a replay (replay.ts): nothing is checked anew and no time is made up. */
+  restore(rows: readonly EventRow[]): void {
+    this.alone(() => {
+      const put = this.db.prepare(EVENT_IN);
+      for (const row of rows) {
+        put.run(...row);
+        const [, , at, kind, card] = row;
+        if (at > this.last) this.last = at;
+        if (OF_CARD.has(kind as Kind)) this.touched?.add(card);
+        if (OF_CARD.has(kind as Kind) || OF_COPY.has(kind as Kind)) this.stale = true;
+        this.fresh.add(kind as Kind);
+      }
+    });
   }
   private begin(): void {
     [this.stale, this.touched] = [true, undefined];

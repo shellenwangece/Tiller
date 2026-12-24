@@ -22,6 +22,7 @@
 - Time limits: `tools/test-setup/timeouts.ts` is the only place. A test that starts a process gets `{ timeout: SPAWN_TIMEOUT }`, any other test keeps the default; the run fails a test that has the wrong one or a limit of its own, under any name. A limit only catches a hang: wait with `waitFor` (`tools/test-setup/wait.ts`), never with a fixed sleep, and measure speed in work done, not in seconds.
 - External commands: a test uses a fake for docker, systemctl, gh, ssh and the agent CLIs, and git only on local repositories. `tools/test-setup/guard.ts` refuses the real ones and fails the test.
 - New projection or rule: add a shuffled-order test (same facts, any arrival order, same view).
+- A changed card rule in `state/states.sql` is changed in `state/reference.ts` too, written anew and not copied. `pnpm replay <copy of a log.db>` holds the two against each other on a record.
 
 ## UI work: read DESIGN.md first
 
