@@ -18,6 +18,7 @@
 
 ### Added
 
+- `npm run waiting` shows what share of their tokens workers and verifiers spend on waiting and looking again, by kind of command, and the brief of a verifier says to make no call that only waits (`docs/waiting.md`, REQ-677).
 - The machine room has one named platform per physical machine, with its CI runners, readings and what runs on it; what holds a heavy slot is listed by name and card beside that machine's platform (REQ-657).
 - `card-stuck` also names a card under `等条件` that waited 4 h for the test site or 24 h for other cards. It says nothing of the card that waits when the awaited card is with you or an outside person: that one is already asked for. Every reason to wait names its limit or what watches it; a new one without does not compile (REQ-653).
 - The project switch shows up to four projects side by side and becomes a drop-down list from five on, on the desk and the phone page (REQ-659).

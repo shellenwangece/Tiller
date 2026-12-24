@@ -77,6 +77,7 @@ const forVerifier = (o: BriefInput, what: string[], clauses: string[], place: st
   'Fix nothing: no commit or push. Check every clause yourself.',
   'The worktree is your own copy. To prove that a check can fail, you may change its code (Edit, Write, or `git revert --no-commit SHA`, with `-m 1` for a merge commit) and run the check again.',
   'Before the verdict you must put the copy back with `git restore --source=HEAD --staged --worktree .`, then `git clean -fd` for files you added and `git revert --quit` after a revert. `git status --porcelain` must print nothing: `tiller verify pass` is refused from a changed copy.',
+  'Never make a call that only waits or looks whether something ended: no `sleep` call, wait loop, `tail -f` or reading of an output file. Run a long command in the foreground: the call returns when it ends (up to 25 minutes). A server or a screen that needs a moment: start or act, wait and use it in the same one command.',
   'A clause needs a phone: `emu up`, then `emu install`, `emu adb`, `emu shot FILE`; `emu down` at the end. A clause about the nightly tests: `gh run list`, `gh run view`; to start them, `nightly-dispatch -f NAME=VALUE ...` where it exists (`gh workflow run` is refused).',
   'Then record your verdict in one foreground call, one check per clause, in the order of the clauses. This is the whole usage, there is no other help:',
   `\`${passLine(o)} CHECK CHECK ...\``,

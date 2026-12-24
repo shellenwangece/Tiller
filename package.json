@@ -10,6 +10,7 @@
   "scripts": {
     "check": "node tools/gate/cli.ts",
     "overhead": "node --import ./tools/ts.mjs packages/factory/src/outside/overhead-report.ts",
+    "waiting": "node --import ./tools/ts.mjs packages/factory/src/outside/waiting-report.ts",
     "check:all": "pnpm lint && pnpm typecheck && pnpm check:zero && pnpm build && pnpm test",
     "lint": "pnpm lint:boundaries && pnpm knip:check && pnpm design && oxlint .",
     "lint:boundaries": "node --import ./tools/ts.mjs tools/lint-boundaries/src/cli.ts",
