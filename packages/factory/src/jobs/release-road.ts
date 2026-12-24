@@ -63,7 +63,9 @@ export async function walk(log: Log, w: Walk): Promise<{ ok: boolean; stage?: St
     try {
       put(stage, 'ok', (left[stage] = await w.runner(stage, left)));
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
+      // not known how the stage ended: the run stays open until that was looked up
+      if (e instanceof Unsure) throw e;
+      const error =e instanceof Error ? e.message : String(e);
       put(stage, 'failed', error);
       put('end', 'failed', stage);
       return { ok: false, stage, error };
@@ -73,12 +75,12 @@ export async function walk(log: Log, w: Walk): Promise<{ ok: boolean; stage?: St
   return { ok: true };
 }
 
-/** A run whose Tiller ended on the way, with nothing left to look up (`walking`): it did not get through, so a person tries again. */
+/** A run nobody walks and with nothing left to look up (`walking`), after its Tiller ended or an answer did not come: it did not get through, so a person tries again. */
 export function closeLeft(log: Log, walking: (run: string) => boolean): void {
   for (const r of runsOf(log).filter((x) => x.outcome === 'running' && !walking(x.id))) {
     const at = r.stages.find((s) => s.state === 'running')?.stage;
     const data = { candidate: r.candidate, live: r.mode === 'live', by: 'tiller', state: 'failed' as const };
-    log.append(...(at ? [{ kind: 'release' as const, ref: r.id, data: { ...data, stage: at, detail: 'Tiller ended on the way' } }] : []), { kind: 'release', ref: r.id, data: { ...data, stage: 'end' } });
+    log.append(...(at ? [{ kind: 'release' as const, ref: r.id, data: { ...data, stage: at, detail: 'it was cut off on the way and did not happen' } }] : []), { kind: 'release', ref: r.id, data: { ...data, stage: 'end' } });
   }
 }
 

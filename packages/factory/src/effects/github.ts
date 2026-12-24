@@ -27,8 +27,10 @@ export class GithubWrites {
   }
   private async done(what: string, method: Method,repo: string, path: string, body?: object): Promise<Record<string, unknown>> {
     const r = await this.ask(method, repo, path, body);
-    if (r.status >= 300) throw new Error(`${what}: GitHub answered ${r.status}${typeof r.body.message === 'string' ? `, ${r.body.message.slice(0, 200)}` : ''}`);
-    return r.body;
+    if (r.status < 300) return r.body;
+    const said = `${what}: GitHub answered ${r.status}${typeof r.body.message === 'string' ? `, ${r.body.message.slice(0, 200)}` : ''}`;
+    // a server error may come after the change was applied: only a refusal is a no
+    throw method !== 'GET' && r.status >= 500 ? new Unsure(said) : new Error(said);
   }
 
   /** Never on `main`: a push to it deploys production by itself, and nothing here may deploy it a second time. */

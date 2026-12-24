@@ -227,10 +227,10 @@ export class Releases {
       JOIN event a ON a.kind = 'effect' AND a.ref = l.ref AND a.data ->> 'phase' = 'asked' WHERE l.phase IN ('asked', 'unsure') AND a.data ->> '$.args.run' = ?`, run) !== undefined;
   }
 
-  /** A start that was sent has a run within a few minutes; one that has none then did not get through. */
+  /** A start that was sent has a run within a few minutes; where GitHub shows none then, nothing was started. That is no failed run. */
   private started(found: boolean, at: string, result: Record<string, unknown>): Observed {
     if (found) return { is: 'done', result };
-    return this.now - Date.parse(at) < SEEN_MS ? { is: 'running' } : { is: 'failed', error: `no run was seen within ${SEEN_MS / 60_000} min of the start` };
+    return this.now - Date.parse(at) < SEEN_MS ? { is: 'running' } : { is: 'not_done' };
   }
 
   readonly observers = {
@@ -263,7 +263,8 @@ export class Releases {
         const seen = await this.d.outside.ask(`runs:${repo}`, 60_000);
         if (!seen.ok) return { is: 'unknown', why: `GitHub did not answer: ${seen.error ?? 'no answer'}` };
       }
-      const again = refs.filter((ref) => this.d.log.one(`SELECT 1 AS x FROM event WHERE kind = 'run' AND ref = ? AND at >= ? AND data ->> 'state' <> 'red'`, ref, at) !== undefined);
+      // red again counts too: a red run from before the start ended before it, so it is not newer
+      const again = refs.filter((ref) => this.d.log.one(`SELECT 1 AS x FROM event WHERE kind = 'run' AND ref = ? AND at >= ?`, ref, at) !== undefined);
       return this.started(again.length > 0, at, { runs: again });
     }) as Observer,
   };
