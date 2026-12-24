@@ -37,7 +37,7 @@ The cockpit and the phone page draw `release_journey.versions`: four versions an
 | 验收中 | not accepted, merged, on the test site |
 | 排队中 | not accepted, merged, not yet on the test site |
 
-With `release.live` and `release.auto` the pages draw no gate a person opens (REQ-660): the gate step reads `自动进 main`, the barrier is not amber, nobody is beckoned to release (unless a live release failed), and production says `每天 03:00`. The hour is `release.production_at` (default `03:00`, the deploy workflow's schedule, REQ-649); Tiller only says it. Without the switches the gate is drawn as before.
+With `release.live` and `release.auto` the pages draw no gate a person opens (REQ-660): the gate step reads `自动进 main`, the barrier is not amber, nobody is beckoned to release and the release is not listed under `等你` (unless a live release failed; it can still be started from the release page), and production says `每天 03:00`. The hour is `release.production_at` (default `03:00`, the deploy workflow's schedule, REQ-649); Tiller only says it. Without the switches the gate is drawn as before.
 
 ## What the steps read
 

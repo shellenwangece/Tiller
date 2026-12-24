@@ -18,7 +18,7 @@ import { cardCommands, isText, listOf, no, ok, waitsThatEnd, type Body } from '.
 import { Files, whereIs } from './files.ts';
 import { pageLang, setPageLang, tillerLine, type Factory } from './home.ts';
 import { roView, type Known } from './phone.ts';
-import { questionPart, type Asked } from './questions.ts';
+import { questionPart, releaseIsYours, type Asked } from './questions.ts';
 import { grant } from './rights.ts';
 import { rulingCommands, rulingsView } from './rulings.ts';
 import { talkCommands, talkView } from './talk.ts';
@@ -51,7 +51,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
   const places = new Cards(env);
   const holders = (): Map<string, Shown> => new Map([...standsOf(places)].map(([key, b]) => [key, b.list]));
   const files = new Files({ log, settings, now, dir: d.factory.dir, factory: d.factory.key ?? d.factory.name, look: d.look, holders, mode, ceiling });
-  const q = questionPart({ log, clock, effects, asked: env.questions as Asked, factory: () => shownName(settings), releasable: () => d.look('cockpit.release_pipeline')?.gate?.blockers?.length === 0 });
+  const q = questionPart({ log, clock, effects, asked: env.questions as Asked, factory: () => shownName(settings), releasable: () => releaseIsYours(d.look('cockpit.release_pipeline'), d.look('cockpit.release_journey')) });
   const waker = new Waker({ log, clock, settings, effects, turns: new Turns(join(d.factory.dir, 'coordinator'), d.tillerHome, systemd(live() ? run : lookOnly(run))), line: (args) => tillerLine(d.tillerHome, shownName(settings))(args) });
   const beat = new Beat(live() && d.restart ? process.env.TILLER_HEARTBEAT_URL : undefined);
   const updater = new SelfUpdate(d.root, join(d.factory.dir, 'self-update'));

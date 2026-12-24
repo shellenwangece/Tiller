@@ -58,7 +58,13 @@ const CARD_QUESTION = 'ask:';
 /** A first choice that says the card passed: 通过, or 三项都通过. Not 不通过. */
 export const PASSES = /^(\S{0,4}都)?通过$/;
 
-export type AskDeps = { log: Log; clock: Clock; effects: Effects; asked: Asked; factory: () => string; /** Would a release from here go through now? */ releasable: () => boolean };
+/** Is the release the person's to start: nothing shuts it, and it does not go by itself or one that did has failed. */
+export function releaseIsYours(pipeline: Shapes['cockpit.release_pipeline'], journey: Shapes['cockpit.release_journey']): boolean {
+  if (pipeline?.gate?.blockers?.length !== 0) return false;
+  return !journey?.versions?.auto || pipeline.runs.find((r) => r.mode === 'live')?.outcome === 'failed';
+}
+
+export type AskDeps = { log: Log; clock: Clock; effects: Effects; asked: Asked; factory: () => string; /** See `releaseIsYours`. */ releasable: () => boolean };
 
 export function questionPart({ log, clock, effects, asked, factory, releasable }: AskDeps) {
   const mode = (): 'live' | 'shadow' => (effects.mode === 'live' ? 'live' : 'shadow');
@@ -81,7 +87,7 @@ export function questionPart({ log, clock, effects, asked, factory, releasable }
   const alive = (s: State): boolean => !s.card || !['done', 'dropped'].includes(cardOf(log, s.card)?.state ?? 'done');
   function decisions(): Shapes['decisions'] {
     const all = asked.open().filter(alive).map(decision).sort((a, b) => (a.raised_at < b.raised_at ? -1 : a.raised_at > b.raised_at ? 1 : a.id < b.id ? -1 : 1));
-    // a release that cannot go is nothing the person can do now: the page of the release says why
+    // a release that cannot go, or that goes by itself, asks nothing of the person now: the page of the release says why
     const can = all.some((d) => d.kind === 'release') && releasable();
     const held = all.filter((d) => d.kind === 'release' && !can);
     const rest = all.filter((d) => !held.includes(d));
