@@ -1,41 +1,106 @@
-# Tiller
+<h1 align="center">Tiller</h1>
 
-[![CI](https://github.com/OWNER/tiller/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/tiller/actions/workflows/ci.yml)
+<p align="center">
+  <strong>The zero-token orchestration layer.</strong><br>
+  <strong>A gamified software factory experience.</strong>
+</p>
 
-A local-first board for software built by AI agents.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-How it is built: see [ARCHITECTURE.md](ARCHITECTURE.md).
+<p align="center">
+  <a href="https://github.com/shellenwangece/Tiller/actions/workflows/ci.yml"><img src="https://github.com/shellenwangece/Tiller/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D24.11-brightgreen" alt="Node 24.11 or later">
+</p>
 
-## What exists today
+<p align="center">
+  <img src="docs/req-655/test-room.png" alt="The factory view: agents at their desks, pull request checks, the machine room and the done area" width="900">
+</p>
 
-- `packages/factory`: the server and the `tiller` command.
-- `packages/ui`, `packages/world`: the page.
-- `packages/protocol`: what the server and the page share.
-- `tools/gate`: the landing gate; `tools/land`: the only way into `main`.
+Tiller runs your coding agents like a factory. You write cards. Agents build them, other agents check them, and you watch the work move across the floor. You step in when a card needs a decision from you.
+
+The orchestration itself is plain code. It records what happens, derives every state from those records and decides what to start next without asking a language model. Tokens go into the work, not into managing it.
+
+## Features
+
+- **Zero tokens on the control path.** Dispatch, states, alerts and waiting are rules. `pnpm check:zero` fails the build if a model call gets in.
+- **States are derived, never set.** Nobody drags a card to "done". It follows from the branch, the pull request, the checks, the deploy and the acceptance.
+- **Builders and verifiers.** One agent builds a card. Another checks it against the card's "done when" lines and has to show what it ran.
+- **A factory you can read at a glance.** Desks, checks, test rooms and machines, plus a list of what waits for you and why.
+- **Unknown stays unknown.** A number that cannot be read is shown as `unknown` with the reason, never as `0`.
+- **Local first.** One server, one SQLite log, one browser page on your machine.
+- **Several repositories and machines.** Group repositories into projects, and run builders on other computers over ssh.
+
+## Works with
+
+[Claude Code](https://claude.com/claude-code) agents, git and GitHub. Codex usage is metered next to Claude's.
+
+An optional coordinator model can handle what rules cannot. A script decides when to wake it.
 
 ## Quick start
 
-Requires Node 24.11 or later (Node 26 LTS recommended) and pnpm.
+You need Node 24.11 or later (Node 26 LTS recommended), pnpm, git and, for agents, Claude Code.
 
 ```sh
+git clone https://github.com/shellenwangece/Tiller.git
+cd Tiller
 pnpm i
-pnpm check                    # the landing gate, seconds
-pnpm check:all                # lint, typecheck, build, every test
-pnpm tiller up                # prints a one-time URL; open it in a browser
-pnpm tiller login             # opens your browser on the page
+pnpm tiller factory create --name demo   # then fill in the settings.json it names
+pnpm tiller up                           # starts the server, prints a one-time URL
+pnpm tiller login                        # opens your browser on the page
 ```
 
-State lives in `~/.tiller` (override with `TILLER_HOME`).
+`pnpm tiller doctor` tells you what is missing. State lives in `~/.tiller` (override with `TILLER_HOME`).
 
-## Design rules
+Add a first card:
 
-Facts are append-only; state is derived; the core makes no network or model calls; only `gateway` makes outbound calls. See [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+```sh
+pnpm tiller card new --text "What to build" --verify "How you know it is done" --repo web
+```
 
-## Limits today
+## How it works
 
-- No UI beyond `/debug/facts`, no gateway, no drive mode. The git adapter is not yet started by the daemon.
-- Uses Node's built-in `node:sqlite`, which Node marks experimental.
+```
+card ──▶ builder ──▶ pull request ──▶ checks ──▶ merge ──▶ verifier ──▶ done
+                              every step is a recorded fact
+```
+
+1. Readers watch git, GitHub, deploys and machines, and append facts to the log.
+2. States and numbers are derived from the log.
+3. Rules decide what may start, what waits and what needs a person.
+4. Only one part of the code changes anything outside, and it records what it did.
+
+Details in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Status
+
+Early and moving fast. Tiller is used daily to build real software, and its settings and commands still change. The page is available in Chinese and English. It uses Node's built-in `node:sqlite`, which Node marks experimental.
+
+## Documentation
+
+| Topic | Page |
+| --- | --- |
+| Landing and merging | [landing](docs/landing.md), [merging](docs/merging.md) |
+| What a worker may do | [worker permissions](docs/worker-permissions.md) |
+| Waking the coordinator | [coordinator](docs/coordinator.md) |
+| Builders on other computers | [machines](docs/machines.md) |
+| Projects | [projects](docs/projects.md) |
+| Measuring overhead | [overhead](docs/overhead.md) |
+| Read-only copy | [read-only copy](docs/readonly-copy.md) |
+
+## Development
+
+```sh
+pnpm check       # the landing gate, seconds
+pnpm check:all   # lint, typecheck, build, every test
+```
 
 ## Contributing, security, licence
 
-[CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md). Licensed under Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Name and logo: [TRADEMARKS.md](TRADEMARKS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) for AI contributors, and [SECURITY.md](SECURITY.md). Licensed under Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Name and logo: [TRADEMARKS.md](TRADEMARKS.md).
