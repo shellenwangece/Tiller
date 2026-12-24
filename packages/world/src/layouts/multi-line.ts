@@ -5,6 +5,7 @@
 // and a west block with one bench per live AI session and one room per open meeting. Built from data (lines,
 // stations, runners, sessions, meetings), so nothing here names a real project. Floors and belts are vectors (no
 // baked plate), so the plant can take any number of lines, benches and rooms: the floor grows with them.
+import { bigFoot, blockFoot, meetingFoot, PAD, push, stationFoot, tankFoot, type Foot } from '../footprint.ts';
 import type { Layout, LinePlace, Scenery, StationPlace, Vec3, ZonePlace } from '../layout.ts';
 import { modelOf } from '../stations.ts';
 
@@ -51,6 +52,11 @@ const AISLE = 15;
 const BENCH_DX = 13;
 const BENCH_DZ = 13;
 const MEET_DZ = 18;
+const MEET_SC = 0.7;
+const TANK_R = 1.6;
+/** From one service building to the next: its ground (10 by 10, drawn larger) and clear floor. */
+const SVC_PITCH = 21;
+const blockOf = ([x0, z0, x1, z1]: Foot): Foot => [x0 - PAD, z0 - PAD, x1 + PAD, z1 + PAD];
 /** Capacity follows real concurrency (D-U50): an idle plant keeps this many seats, a busy one grows to the cap; more shows as an overflow chip. */
 export const BENCH_MIN = 3;
 export const BENCH_CAP = 30;
@@ -176,42 +182,6 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     for (const x of [room.x0, room.x1]) crossed.push([[x, 0, a], [x, 0, b]]);
     crossed.push([[room.x0, 0, trunkZ], [room.x1, 0, trunkZ]]);
   }
-  // the release road runs east from the gate; its steps stand big behind it, each on its own stretch
-  const BIG: Record<string, [NonNullable<StationPlace['big']>['k'], number, number]> = { main: ['depot', 18, 14], merge: ['depot', 18, 14], cloud: ['hangar', 20, 15], build: ['hangar', 20, 15], launch: ['pad', 18, 18], prod: ['hall', 25, 17], done: ['yard', 20, 18] };
-  const places: { s: MultiLineStation; x: number; w: number }[] = [];
-  let run = joinX + 16;
-  if (campus) for (const s of roadSteps) {
-    const w = BIG[s.kind]?.[1] ?? 10;
-    places.push({ s, x: run + w / 2, w });
-    run += w + 5;
-  }
-  // the launch corner east of the belts: a production hall with no road to it stands there
-  const cx0 = Math.max(end, campus ? run : gateX) + 2;
-  const cx = cx0 + 11;
-  const cx1 = campus ? cx0 : cx0 + 22;
-  let hallBox: [number, number, number, number] | null = null;
-  if (campus) {
-    const stations: StationPlace[] = places.map(({ s, x, w }) => {
-      const b = BIG[s.kind];
-      const d = b?.[2] ?? 0;
-      // the road runs through the middle of each: the body behind it, the doorway and front over it (campus.through)
-      const box: [number, number, number, number] = [x - w / 2, roadZ - 4 - d, x + w / 2, roadZ - 2.3];
-      if (b?.[0] === 'hall') hallBox = box;
-      return { id: s.id, kind: spriteOf(s.kind), at: [x, 0, roadZ] as Vec3, slot: [0, b ? -4 - d / 2 : -5], n: mainIds.indexOf(s.id) + 1, ...(b ? { big: { k: b[0], box } } : {}) };
-    });
-    const last = places[places.length - 1] as (typeof places)[number];
-    const path: (number | Vec3)[] = [[joinX, 0, roadZ] as Vec3, ...stations.map((_, i) => i), [last.x + last.w / 2 + 2, 0, roadZ] as Vec3];
-    lines.push({ id: 'release', css: '#ff6a1f', crate: 'crate0', sc: 1.25, stations, path, road: true });
-  }
-  const southZ = campus && !inRows ? roadZ + 6 : zMax;
-  // no production step on a road: the production hall stands alone in the corner, a plain road leads there from the gate
-  const roads: Vec3[][] = [];
-  if (!hallBox && o.prod) {
-    const zm = (zOf(0) + zMax) / 2;
-    hallBox = [cx - 7.5, zm - 8, cx + 7.5, zm + 4];
-    roads.push([[gateX, 0, zMax + 5], [cx, 0, zMax + 5], [cx, 0, zm + 6.5]]);
-  }
-
   // the hall: belts in the north; AI benches (one per live session) on the floor south of the belts, so the
   // middle of the plant is busy when the factory is; meeting rooms (one per open meeting) in a west block
   const benches = seats(o.benches ?? 0, BENCH_MIN, BENCH_CAP);
@@ -255,6 +225,64 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       if (north) waitBay = [x0 + 0.8, zTop + d - WAIT_DEEP, x1 - 0.8, zTop + d - 0.6];
     }
   }
+  // from here on every building takes its ground (footprint.ts): each new one is pushed on until it is clear of all
+  // that stand already. The stations on the belts and the machines' platforms stand first and do not move
+  const taken: Foot[] = [
+    ...lines.flatMap((l) => l.stations.map(stationFoot)),
+    ...bays.map((b) => blockOf(b.box)),
+    ...meetSlots.map((at) => meetingFoot(at[0], at[2], MEET_SC)),
+  ];
+  const place = (box: Foot, axis: 0 | 1, foot: Foot = blockFoot(box)): Foot => {
+    const d = push(foot, taken, axis);
+    const to = (f: Foot): Foot => (axis ? [f[0], f[1] + d, f[2], f[3] + d] : [f[0] + d, f[1], f[2] + d, f[3]]);
+    taken.push(to(foot));
+    return to(box);
+  };
+  const gatehouse = gateCol >= 0 ? place(campus ? [joinX + 2.6, campusZ + 0.6, joinX + 9.4, campusZ + 6.2] : [gateX - 7, zMax + 4, gateX - 1.8, zMax + 8.6], campus ? 0 : 1) : undefined;
+  const cage = campus ? place([joinX + 2.4, roadZ - 14, joinX + 13, roadZ - 4.4], 0) : undefined;
+  // the release road runs east from the gate; its steps stand big behind it, each on its own stretch
+  const BIG: Record<string, [NonNullable<StationPlace['big']>['k'], number, number]> = { main: ['depot', 18, 14], merge: ['depot', 18, 14], cloud: ['hangar', 20, 15], build: ['hangar', 20, 15], launch: ['pad', 18, 18], prod: ['hall', 25, 17], done: ['yard', 20, 18] };
+  const places: { s: MultiLineStation; x: number; w: number }[] = [];
+  let run = joinX + 16;
+  let hallBox: Foot | null = null;
+  if (campus) {
+    const stations: StationPlace[] = roadSteps.map((s) => {
+      const b = BIG[s.kind];
+      const w = b?.[1] ?? 10;
+      const d = b?.[2] ?? 0;
+      const make = (x: number): StationPlace => {
+        // the road runs through the middle of each: the body behind it, the doorway and front over it (campus.through)
+        const box: Foot = [x - w / 2, roadZ - 4 - d, x + w / 2, roadZ - 2.3];
+        return { id: s.id, kind: spriteOf(s.kind), at: [x, 0, roadZ] as Vec3, slot: [0, b ? -4 - d / 2 : -5], n: mainIds.indexOf(s.id) + 1, ...(b ? { big: { k: b[0], box } } : {}) };
+      };
+      const first = make(run + w / 2);
+      const foot = first.big ? bigFoot(first.big.k, first.big.box, roadZ) : stationFoot(first);
+      const x = run + w / 2 + push(foot, taken, 0);
+      const st = make(x);
+      taken.push(st.big ? bigFoot(st.big.k, st.big.box, roadZ) : stationFoot(st));
+      if (st.big?.k === 'hall') hallBox = st.big.box;
+      places.push({ s, x, w });
+      run = x + w / 2 + 5;
+      return st;
+    });
+    const last = places[places.length - 1] as (typeof places)[number];
+    const path: (number | Vec3)[] = [[joinX, 0, roadZ] as Vec3, ...stations.map((_, i) => i), [last.x + last.w / 2 + 2, 0, roadZ] as Vec3];
+    lines.push({ id: 'release', css: '#ff6a1f', crate: 'crate0', sc: 1.25, stations, path, road: true });
+  }
+  // the launch corner east of the belts (and of all that stands on the road): a production hall with no road to it stands there
+  const cx0 = Math.max(end, campus ? Math.max(run, ...taken.map((f) => f[2])) : gateX) + 2;
+  const cx1 = campus ? cx0 : cx0 + 22;
+  const southZ = campus && !inRows ? roadZ + 6 : zMax;
+  const tank = room ? place([room.x1 - 3.6, roomBottom - 0.6, room.x1 - 0.4, roomBottom + 2.6], 1, tankFoot(room.x1 - 2, roomBottom + 1, TANK_R)) : undefined;
+  // no production step on a road: the production hall stands alone in the corner, a plain road leads there from the gate
+  const roads: Vec3[][] = [];
+  if (!hallBox && o.prod) {
+    const zm = (zOf(0) + zMax) / 2;
+    hallBox = place([cx0 + 3.5, zm - 8, cx0 + 18.5, zm + 4], 0);
+    const cx = (hallBox[0] + hallBox[2]) / 2;
+    roads.push([[gateX, 0, zMax + 5], [cx, 0, zMax + 5], [cx, 0, zm + 6.5]]);
+  }
+
   // zones after the room: one per run of columns of the same zone (main line's kinds); the production step
   // moved into the launch corner, so its column joins the run before it
   const after: { kind: string; x: number }[] = [];
@@ -279,19 +307,24 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const id = p.kind === 'deploy' || p.kind === 'build' ? 'site:staging' : p.kind === 'accept' ? 'accept' : '';
     if (!id || lotA.some((l) => l.id === id)) continue;
     const x0 = p.x - STEP / 2;
-    lotA.push({ id, box: [x0 + 1.2, zA(x0), x0 + 10.8, zA(x0) + 10] });
+    lotA.push({ id, box: place([x0 + 1.2, zA(x0), x0 + 10.8, zA(x0) + 10], 1) });
   }
   // a test site with no test room on the floor takes a service lot
   const svcN = Math.max(0, o.services ?? 0) + (lotA.some((l) => l.id === 'site:staging') ? 0 : 1);
   const rowB = (o.services ?? 0) > 0;
   const zB0 = Math.max(lotA.length ? Math.max(...lotA.map((l) => l.box[3])) + 2 : zMax + 5, roomBottom + 1, benchZ0 + benchRows * BENCH_DZ - 2.5);
   const yX1 = cx0 - 1;
-  const m = Math.max(1, Math.floor((yX1 - hx0) / 13));
-  const k = Math.min(m, svcN);
-  const lotB = rowB ? Array.from({ length: k }, (_, j) => ({ id: 'svc', box: [hx0 + j * ((yX1 - hx0) / m) + 1.2, zB0, hx0 + (j + 1) * ((yX1 - hx0) / m) - 1.2, zB0 + 10] as [number, number, number, number] })) : [];
-  const deep = Math.max(rowB ? zB0 + 12 : lotA.length ? Math.max(...lotA.map((l) => l.box[3])) + 2 : southZ + 6, roomBottom + 2, westDeep + 3, (hallBox?.[3] ?? 0) + 3);
+  // every group has its building: a strip too short for them takes another row
+  const perRow = Math.max(1, Math.floor((yX1 - hx0) / SVC_PITCH));
+  const lotB = rowB ? Array.from({ length: svcN }, (_, j) => {
+    const [x, z] = [hx0 + (j % perRow) * SVC_PITCH + (SVC_PITCH - 10) / 2, zB0 + Math.floor(j / perRow) * SVC_PITCH];
+    return { id: 'svc', box: place([x, z, x + 10, z + 10], 1) };
+  }) : [];
+  // the floor reaches under everything that stands on it
+  const south = Math.max(...taken.map((f) => f[3]));
+  const deep = Math.max(rowB || lotA.length ? south + 1 : southZ + 6, south + 1, roomBottom + 2, westDeep + 3, (hallBox?.[3] ?? 0) + 3);
   // with a second row the lots stand on their own strip along the south edge (external services)
-  const yZ = rowB ? zB0 - 1.5 : deep;
+  const yZ = lotB.length ? Math.min(...lotB.map((l) => blockFoot(l.box)[1])) : deep;
   const zBox = (x0: number, x1: number, full = false): [number, number, number, number] => [x0, z0 - 8, x1, full ? deep : yZ];
   const zones: ZonePlace[] = [];
   if (meets) zones.push({ id: 'meet', label: '会议室', box: zBox(mx0, mx1, true), sign: [(mx0 + mx1) / 2, 0, deep - 0.6], color: '#b99cf2', lift: 0.6 });
@@ -347,7 +380,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
 
   // scenery: utilities in the south yard, the release barrier (no wall round the whole: each zone is an island)
   const sc: Scenery[] = [];
-  if (room) sc.push({ k: 'tank', x: room.x1 - 2, z: roomBottom + 1,r: 1.6, h: 4.2, top: '#eef1f8', band: '#46d6f0' });
+  if (tank) sc.push({ k: 'tank', x: (tank[0] + tank[2]) / 2, z: (tank[1] + tank[3]) / 2, r: TANK_R, h: 4.2, top: '#eef1f8', band: '#46d6f0' });
   // the release gate is the model of the gate step itself (stations.ts): one barrier per belt that runs through it
   const barred = rows.map((_, li) => li).filter((li) => !campus || gated(rows[li] as MultiLineInput['lines'][number]));
   const gateStep = gateCol >= 0;
@@ -366,7 +399,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       ...(campus ? [{ id: 'test', label: '测试站', zones: runs.map((r) => r.id) }] : []),
       ...(gateStep || hallBox ? [{ id: 'back', label: '发布', zones: campus ? ['release', ...side.map((z) => z.id)] : [...runs.map((r) => r.id), 'prod'], ...(cut ? { keep: ['south'] } : {}) }] : []),
     ],
-    meetings: meetSlots.map((at, i) => [`m${i}`, at[0], 0, at[2], 0.7] as [string, number, number, number, number]),
+    meetings: meetSlots.map((at, i) => [`m${i}`, at[0], 0, at[2], MEET_SC] as [string, number, number, number, number]),
     benchSlots,
     bays,
     heavySlots,
@@ -378,10 +411,10 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     ...(crossed.length ? { shared: crossed } : {}),
     ...(gateStep ? { release: [xOf(gateCol), 0, zOf(barred[0] ?? 0)] as Vec3 } : {}),
     // the batch tray stands at the gatehouse, beside the start of the release road
-    ...(campus ? { cage: [joinX + 2.4, roadZ - 14, joinX + 13, roadZ - 4.4] as [number, number, number, number] } : gateStep ? { tray: [gateX - 30, 0, deep + 4] as Vec3 } : {}),
+    ...(cage ? { cage } : gateStep ? { tray: [gateX - 30, 0, deep + 4] as Vec3 } : {}),
     // the entrance sign stands in front of the plant, below its near edge
     legend: [gateX - 40, 0, deep + (campus ? 104 : 88)],
-    ...(gateStep ? { gatehouse: (campus ? [joinX + 2.6, campusZ + 0.6, joinX + 9.4, campusZ + 6.2] : [gateX - 7, zMax + 4, gateX - 1.8, zMax + 8.6]) as [number, number, number, number] } : {}),
+    ...(gatehouse ? { gatehouse } : {}),
     lineSigns: rows.map((l, li) => [l.id, -10.5, 0, zOf(li)] as [string, number, number, number]),
     lots,
     roads,

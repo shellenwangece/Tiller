@@ -9,6 +9,8 @@
 import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
 import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
+// buildings and machines are drawn GROW times their ground measures; people, their desks and the parcels are not
+import { GROW } from './footprint.ts';
 import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
 import { drawStation, MODEL_TOP, type Look } from './stations.ts';
 import { WORLD_CSS } from './css.ts';
@@ -198,9 +200,6 @@ const cardOf = (w: WorkerInput): string | undefined => w.card?.split(' ')[0];
 /** Its hands are on its card's parcel: the coordinator and an AI in a meeting carry none. */
 const handles = (w: WorkerInput): boolean => w.kind !== 'lead' && !w.meeting;
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
-/** Buildings and machines are drawn this much larger than their ground measures, about their own foot; people, their
- * desks and the parcels are not. */
-const GROW = 1.7;
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
 const TAG_SCALE = 0.4;
