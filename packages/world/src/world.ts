@@ -2031,63 +2031,6 @@ export class World {
     c.globalAlpha = 1;
   }
 
-  /** The ground round the slab (REQ-305): a pale paved apron (c34 tones) with lane marks and bays. */
-  private outerGround(x0: number, z0: number, x1: number, z1: number): void {
-    const c = this.ctx;
-    const K = this.K;
-    const gy = -1.8;
-    const quad = (a: number, b: number, d: number, e: number, col: string, al = 1) => {
-      c.globalAlpha = al;
-      c.fillStyle = col;
-      this.poly([[a, gy, b], [d, gy, b], [d, gy, e], [a, gy, e]]);
-      c.fill();
-      c.globalAlpha = 1;
-    };
-    const ln = (a: number, b: number, d: number, e: number, col: string, al: number, w: number, dash?: [number, number]) => {
-      c.globalAlpha = al;
-      c.strokeStyle = col;
-      c.lineWidth = Math.max(0.7, w * K);
-      if (dash) c.setLineDash([dash[0] * K, dash[1] * K]);
-      c.beginPath();
-      c.moveTo(this.SX(a, gy, b), this.SY(a, gy, b));
-      c.lineTo(this.SX(d, gy, e), this.SY(d, gy, e));
-      c.stroke();
-      c.setLineDash([]);
-      c.globalAlpha = 1;
-    };
-    const rnd = (n: number) => {
-      let v = (n * 2654435761) >>> 0;
-      v = ((v ^ (v >>> 15)) * 2246822519) >>> 0;
-      return (v % 10000) / 10000;
-    };
-    const A = 10;
-    {
-      // the paved apron
-      quad(x0 - A, z0 - A, x1 + A, z1 + A, '#cdd5e6');
-      this.texFill([[x0 - A, gy, z0 - A], [x1 + A, gy, z0 - A], [x1 + A, gy, z1 + A], [x0 - A, gy, z1 + A]], tileTexture(), [x0 - A, gy, z0 - A], [1, 0, 0], [0, 0, 1], 0.8);
-      this.texFill([[x0 - A, gy, z0 - A], [x1 + A, gy, z0 - A], [x1 + A, gy, z1 + A], [x0 - A, gy, z1 + A]], wearTexture(), [x0 - A + 5, gy, z0 - A + 3], [1, 0, 0], [0, 0, 1], 0.8);
-      // lane marks round the slab and bays on the south apron
-      const lm = A - 3.5;
-      for (const [a, b, d, e] of [[x0 - lm, z0 - lm, x1 + lm, z0 - lm], [x0 - lm, z1 + lm, x1 + lm, z1 + lm], [x0 - lm, z0 - lm, x0 - lm, z1 + lm], [x1 + lm, z0 - lm, x1 + lm, z1 + lm]] as const) ln(a, b, d, e, '#f2c94c', 0.7, 0.2, [2.2, 1.6]);
-      for (let xx = x0 - 2; xx < x1 + 2; xx += 3.6) ln(xx, z1 + 3, xx, z1 + 7.4, '#ffffff', 0.65, 0.16);
-      for (let zz = z0 + 3; zz < z1 - 2; zz += 3.6) ln(x0 - 7.4, zz, x0 - 3, zz, '#ffffff', 0.6, 0.16);
-      ln(x0 - 2, z1 + 3, x1 + 2, z1 + 3, '#ffffff', 0.65, 0.16);
-      // soft wet patches and tyre marks
-      for (let i = 0; i < 26; i++) {
-        const side = i % 4;
-        const t = rnd(i + 3);
-        const px = side < 2 ? x0 - A + t * (x1 - x0 + 2 * A) : side === 2 ? x0 - A + rnd(i) * 5 : x1 + 4 + rnd(i) * 5;
-        const pz = side === 0 ? z0 - A + rnd(i + 8) * 5 : side === 1 ? z1 + 4 + rnd(i + 8) * 5 : z0 + t * (z1 - z0);
-        c.globalAlpha = 0.07 + rnd(i + 40) * 0.08;
-        c.fillStyle = '#2a3350';
-        c.beginPath();
-        c.ellipse(this.SX(px, gy, pz), this.SY(px, gy, pz), (0.9 + rnd(i + 5) * 2.4) * K * 0.9, (0.5 + rnd(i + 6) * 1.2) * K * 0.5, 0, 0, 6.2832);
-        c.fill();
-        c.globalAlpha = 1;
-      }
-    }
-  }
-
   /** Surface of a raised platform: panels with joints and grain, wear, a light pool, occlusion at the rim, a lit bevel, the lines' coloured lanes. */
   private platformSurface(id: string, x0: number, z0: number, x1: number, z1: number, h: number, color: string): void {
     const c = this.ctx;
@@ -2311,26 +2254,18 @@ export class World {
         }
         c.stroke();
       }
-      this.outerGround(x0, z0, x1, z1);
-      // cast shadow of the whole slab, then the slab (navy: it shows as channels between the platforms)
-      for (const [dx, a] of [[3.4, 0.07], [2.2, 0.08], [1.1, 0.09]] as const) {
-        c.fillStyle = `rgba(30,42,78,${a})`;
-        this.poly([[x0 + dx, -1.8, z0 + dx * 0.6], [x1 + dx, -1.8, z0 + dx * 0.6], [x1 + dx, -1.8, z1 + dx * 0.6], [x0 + dx, -1.8, z1 + dx * 0.6]]);
-        c.fill();
-      }
-      this.prism(x0, z0, x1, z1, -1.8, 0, '#2a3452', undefined, '#171e33', '#202943');
       // raised platforms, back to front
       for (const z of [...zones].sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1])) {
-        if (!z.color) continue;
-        const [bx0, bz0, bx1, bz1] = [z.box[0] + 0.45, z.box[1] + 0.45, z.box[2] - 0.45, z.box[3] - 0.45];
+        if (!z.color || z.id === 'south') continue;
+        const [bx0, bz0, bx1, bz1] = [z.box[0] + 2.2, z.box[1] + 0.45, z.box[2] - 2.2, z.box[3] - 0.45];
         const h = z.lift ?? 0.5;
-        this.softShadow(bx0, bz0, bx1, bz1, h * 1.6, 0.01, 0.8, false);
+        this.softShadow(bx0, bz0, bx1, bz1, 3, -1.79, 1, false);
         const g = c.createLinearGradient(this.SX(bx0, h, bz0), this.SY(bx0, h, bz0), this.SX(bx1, h, bz1), this.SY(bx1, h, bz1));
         // pale top (white surfaces carry the machines), the zone's own colour on the edge and the keyline
         g.addColorStop(0, World.mix(z.color, 0.78));
         g.addColorStop(0.5, World.mix(z.color, 0.64));
         g.addColorStop(1, World.mix(z.color, 0.5));
-        this.prism(bx0, bz0, bx1, bz1, 0, h, g, undefined, World.mix(z.color, -0.3), World.mix(z.color, -0.08));
+        this.prism(bx0, bz0, bx1, bz1, -1.8, h, g, undefined, World.mix(z.color, -0.3), World.mix(z.color, -0.08));
         this.platformSurface(z.id, bx0, bz0, bx1, bz1, h, z.color);
         c.strokeStyle = World.mix(z.color, 0.2);
         c.lineWidth = Math.max(1, 0.1 * K);

@@ -312,16 +312,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const lots: NonNullable<Layout['lots']> = [...lotA, ...lotB];
   if (hallBox) lots.push({ id: 'site:prod', box: hallBox });
 
-  // scenery: back walls, posts along the front edge, utilities in the south yard, the release barrier
+  // scenery: utilities in the south yard, the release barrier (no wall round the whole: each zone is an island)
   const sc: Scenery[] = [];
-  const firstX = meets ? mx0 : hx0;
-  const xEnd = hallBox || campus ? cx1 : Math.max(end + 1.5, gateX + 2);
-  sc.push({ k: 'wall', x0: firstX - 1.4, z0: z0 - 9.6, x1: xEnd + 1, z1: z0 - 8.8, h: 2.4, inset: '#3be0b0' });
-  sc.push({ k: 'wall', x0: firstX - 1.4, z0: z0 - 9.6, x1: firstX - 0.6, z1: deep + 1, h: 2.4, inset: '#3be0b0' });
-  for (let px = firstX + 2; px < xEnd; px += 10.5) {
-    sc.push({ k: 'post', x: px, z: deep + 0.2, h: 2.2, tip: '#46d6f0' });
-    sc.push({ k: 'box', x0: px + 0.3, z0: deep + 0.05, x1: px + 10.2, z1: deep + 0.35, y0: 1.5, h: 0.22, top: '#e9eef8' });
-  }
   if (room) sc.push({ k: 'tank', x: room.x1 - 2, z: roomBottom + 1,r: 1.6, h: 4.2, top: '#eef1f8', band: '#46d6f0' });
   // the barrier stands across the belts that run through the gate; with no gate step, across all of them
   const barred = o.lines.map((_, li) => li).filter((li) => !campus || gated(o.lines[li] as MultiLineInput['lines'][number]));
