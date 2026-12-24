@@ -121,6 +121,12 @@ export async function start(o: StartOptions): Promise<Running> {
     const grew = (): boolean => Number(log?.one('SELECT max(seq) AS n FROM event')?.n ?? 0) > had;
     let a: Awaited<ReturnType<typeof run>> | undefined;
     try {
+      // a question is answered from what is on the disk
+      if (ask && log?.unsaved()) {
+        const why = log.trouble();
+        if (why) return { status: 503, body: { code: 'not_done', error: why } };
+        while (log.unsaved()) await log.stored();
+      }
       a = await run(body, who);
       // the answer says that it is done: so it is on the disk first, also when the same command came before and stores nothing now
       if (log && (grew() || (!ask && a.status === 200))) await log.stored();
@@ -138,6 +144,7 @@ export async function start(o: StartOptions): Promise<Running> {
     beat: () => ({ last_tick: lastTick, ...(log?.trouble() ? { trouble: `记录写不进磁盘：${log.trouble()} · The log is not written` } : {}) }),
     // only the installed service can be started again, and it is given the way to
     ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => void (age = a), onStuck: (key, text) => overdue(key, text),
+    disk: () => (!log?.unsaved() ? 'saved' : log.trouble() ? 'stuck' : 'writing'),
   });
   const timers: ReturnType<typeof setInterval>[] = [];
   /** A start that did not get the home leaves the files of the one that has it. */

@@ -56,6 +56,16 @@ export function makeFront(env: Env, d: FrontDeps): Part {
   const beat = new Beat(live() && d.restart ? process.env.TILLER_HEARTBEAT_URL : undefined);
   const updater = new SelfUpdate(d.root, join(d.factory.dir, 'self-update'));
 
+  /** The files are of what is on the disk. While it cannot be written they stay as they are; `trouble` tells why. */
+  async function onDisk(write: () => void): Promise<void> {
+    try {
+      while (log.unsaved()) await log.stored();
+    } catch {
+      return;
+    }
+    write();
+  }
+
   /** The new card's writer is told at once whether a script will accept it. */
   const outlook = async (card: string): Promise<Body> => {
     const a = await d.ask('verify/outlook', { item: card }, { by: 'tiller', from: 'cli' }).catch(() => undefined);
@@ -187,7 +197,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
       const a = await run(b, who);
       if (Number(log.one('SELECT max(seq) AS n FROM event')?.n ?? 0) > seen) {
         try {
-          files.inbox();
+          await onDisk(() => files.inbox());
         } catch (e) {
           env.fault('inbox file', e);
         }
@@ -206,8 +216,8 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     doers: { 'coordinator.wake': waker.wake, 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
     observers: { 'coordinator.wake': waker.observe },
     rounds: [
-      { name: 'files', every_ms: 15_000, limit_ms: 5 * 60_000, on: WRITES_FILES, run: () => files.write() },
-      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },
+      { name: 'files', every_ms: 15_000, limit_ms: 5 * 60_000, on: WRITES_FILES, run: () => onDisk(() => files.write()) },
+      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => onDisk(() => files.writeCards()) },
       { name: 'waits', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
       { name: 'coordinator', every_ms: 15_000, limit_ms: 10 * 60_000, on: ['message', 'answer', 'alert'], run: () => waker.round() },
       { name: 'heartbeat', every_ms: 60_000, limit_ms: 2 * 60_000, run: () => beat.ping() },

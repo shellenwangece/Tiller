@@ -32,6 +32,8 @@ export interface Log {
    * on trying, so the answer is "in doubt" and never "nothing was done". Only a second writer of the file ends the trying (writer.ts).
    */
   stored(): Promise<void>;
+  /** Is there an event that is not on the disk? Then no page, file or answer is made of the log: it would show it. */
+  unsaved(): boolean;
   /** Why the disk is behind, in words; undefined: it is not. While there is one nobody is started. */
   trouble(): string | undefined;
   /** Called after the events are stored, with their kinds. */

@@ -3,10 +3,12 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { checked, type EventIn, type Kind, type Stored } from '../contract/events.ts';
 import type { Clock, Log, Row, Seen } from '../contract/ports.ts';
 import { HOLD_MS } from './clock.ts';
-import { Keeper } from './keeper.ts';
+import { Keeper, sizeOf, type Limit } from './keeper.ts';
 import { EVENT_IN, SEEN_IN, upgrade, type EventRow, type SeenRow } from './writer.ts';
 
 const LOOKS_MS = 5000;
+/** The events of this alarm (its alert, its push, its question) are taken also when the queue for the disk is full: they tell of it. */
+const DISK_ALARM = 'tiller-sick@daemon:disk';
 const LONG_AGO_MS = 10 * 60_000;
 
 const sql = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
@@ -40,6 +42,10 @@ export function recorded(file: string): EventRow[] {
  * The event log. It appends and reads; every state is a view (states.sql). One process writes to it. The service opens it with
  * `EventLog.open`: then it is in memory, and a thread of its own writes the file (writer.ts). With the constructor it is the file
  * itself, for scripts that do nothing else.
+ *
+ * Memory is ahead of the file by what waits for the disk. So pages, files and answers are made only when nothing does (`unsaved`),
+ * and what waits has a limit. The copy in memory stays: measured with 100 000 events it is 33 MiB and the start reads it in under
+ * a second, and without it every read of the main thread would wait for the disk that this is about.
  */
 export class EventLog implements Log {
   private readonly db: DatabaseSync;
@@ -57,7 +63,7 @@ export class EventLog implements Log {
   private lookTimer: ReturnType<typeof setInterval> | undefined;
 
   /** Resolves when the file is read. The loop runs meanwhile. */
-  static async open(file: string, clock: Clock): Promise<EventLog> {
+  static async open(file: string, clock: Clock, limit?: Limit): Promise<EventLog> {
     const log = new EventLog(':memory:', clock);
     const [event, seen] = [log.db.prepare(EVENT_IN), log.db.prepare(SEEN_IN)];
     log.keeper = await Keeper.open(file, (events, looks) => {
@@ -65,7 +71,7 @@ export class EventLog implements Log {
       for (const e of events) event.run(...e);
       for (const s of looks) seen.run(...s);
       log.db.exec('COMMIT');
-    });
+    }, limit);
     log.begin();
     const at = Date.parse(clock.now());
     if (log.last && at - Date.parse(log.last) > LONG_AGO_MS) log.started = { at, last: Date.parse(log.last) };
@@ -87,12 +93,16 @@ export class EventLog implements Log {
   stored(): Promise<void> {
     return this.keeper?.stored() ?? Promise.resolve();
   }
+  unsaved(): boolean {
+    return this.keeper?.unsaved() ?? false;
+  }
   /** Why the file is behind; undefined: it is not. */
   trouble(): string | undefined {
     return this.keeper?.trouble();
   }
   private sendLooks(): void {
-    if (this.looks.size === 0) return;
+    // behind a disk that stands they wait here, one for a source, and not as ever more batches
+    if (this.looks.size === 0 || !this.keeper?.idle()) return;
     this.keeper?.send([], [...this.looks.values()]);
     this.looks.clear();
   }
@@ -130,6 +140,10 @@ export class EventLog implements Log {
     // all are checked before the first is stored: a bad one also stops those before it inside a longer transaction
     const good = events.map((e) => ({ e, ...checked(e) }));
     return this.alone(() => {
+      if (this.keeper && !good.every((g) => g.ref.includes(DISK_ALARM))) {
+        const bytes = good.reduce((n, g) => n + sizeOf([0, '', '', g.e.kind, g.card, g.ref, JSON.stringify(g.data), g.e.src ?? null]), 0);
+        if (!this.keeper.takes(this.rows, good.length, bytes)) throw new Error(`not stored: ${this.keeper.trouble() ?? 'too much waits for the disk'}`);
+      }
       let n = 0;
       for (const { e, card, ref, data } of good) {
         // what we do ourselves happens after everything we know, whatever the clocks say

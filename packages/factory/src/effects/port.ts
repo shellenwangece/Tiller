@@ -90,11 +90,14 @@ export class EffectPort implements Effects {
     const doer = this.doers.get(kind);
     if (!doer) throw new Error(`nobody does ${kind}`);
     // on the disk first: a Tiller that dies now must find that it was asked
-    // the phone rings all the same: a disk that is full is what it has to tell, and to ring twice does no harm
-    await this.log.stored().catch((e: unknown) => {
-      if (kind !== 'phone.push') throw e;
-    });
+    // the phone does not wait: a disk that is full or stands is what it has to tell, and to ring twice does no harm.
+    // The others wait until nothing does: they read the log and may write files of it.
+    if (kind !== 'phone.push') await this.onDisk();
     return doer(args);
+  }
+
+  private async onDisk(): Promise<void> {
+    do await this.log.stored(); while (this.log.unsaved());
   }
 
   private async perform(kind: EffectKind, id: string, card: string, work: () => Promise<Record<string, unknown>>): Promise<EffectResult> {
@@ -117,6 +120,12 @@ export class EffectPort implements Effects {
     const seen = await this.look(kind, id, () => observer(asked?.data.args ?? args, asked?.at ?? this.now()));
     switch (seen.is) {
       case 'carry_on':
+        // what is left reads the log: not before that is on the disk; while it cannot be, this stays open
+        try {
+          await this.onDisk();
+        } catch {
+          return { id, phase: 'unsure', result: {} };
+        }
         return this.perform(kind, id, card, seen.run);
       case 'running':
         return this.unsure(kind, id, card, 'it is still at work');
@@ -135,8 +144,13 @@ export class EffectPort implements Effects {
     return new Promise((resolve) => {
       const off = loop.limit(this.lookMs, () => {
         const why = `the lookup of ${id} ran over its limit of ${this.lookMs / 1000} s; it was let go`;
-        this.log.append({ kind: 'self', ref: 'stuck', data: { text: `effects/${kind}: ${why}` } });
         resolve({ is: 'unknown', why });
+        // refused by a full queue for the disk it must not end Tiller: this runs in a timer
+        try {
+          this.log.append({ kind: 'self', ref: 'stuck', data: { text: `effects/${kind}: ${why}` } });
+        } catch (e) {
+          console.error(`effects/${kind}: ${why}; not stored: ${said(e)}`);
+        }
       });
       void read()
         .catch((e: unknown): Observed => ({ is: 'unknown', why: said(e) }))

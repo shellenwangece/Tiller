@@ -110,7 +110,11 @@ export class Reader implements Outside {
       if (this.child !== c) return;
       this.child = undefined;
       this.drop('the reader ended');
-      this.o.log.append({ kind: 'self', ref: 'reader', data: { text: why } });
+      try {
+        this.o.log.append({ kind: 'self', ref: 'reader', data: { text: why } });
+      } catch (e) {
+        this.o.fault('the reader ended', e);
+      }
       this.retry = setTimeout(() => this.launch(), Math.min(60_000, 1000 * 2 ** this.fails++));
     };
     c.once('error', (e) => gone(e.message));

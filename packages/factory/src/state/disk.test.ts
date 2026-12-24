@@ -87,7 +87,7 @@ test('two writers, one number: what differs is not dropped in silence — writin
   await expect(second.stored()).rejects.toThrow('number 2');
   expect(second.trouble()).toContain('number 2');
   // nothing more is written, not even under a free number, and nothing is said to be stored
-  second.append(card(4));
+  expect(() => second.append(card(4))).toThrow('not stored');
   await expect(second.stored()).rejects.toThrow('number 2');
   await second.close();
   await first.close();

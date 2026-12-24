@@ -82,21 +82,32 @@ export class Alerts {
         const w = await a.witness(e, this.env.outside, this.env.attempts, clock.now()).catch((x: unknown): Witness => (fault(`witness of ${a.code}`, x), { from: 'nobody', at: clock.now(), says: 'unknown' }));
         this.heard.set(ref, { e, w });
         if (w.says !== 'yes') return;
-        log.append({ kind: 'alert', ref, data: { code: a.code, on: e.on, phase: 'lit', text: e.text, evidence: [e.since, ...e.facts], witness: w } });
-        const l = a.phone && this.lit().find((x) => x.ref === ref);
-        if (l) await this.ringAlert(l);
+        await this.apart(`alert ${a.code}`, async () => {
+          log.append({ kind: 'alert', ref, data: { code: a.code, on: e.on, phase: 'lit', text: e.text, evidence: [e.since, ...e.facts], witness: w } });
+          const l = a.phone && this.lit().find((x) => x.ref === ref);
+          if (l) await this.ringAlert(l);
+        });
       }));
     }
     for (const ref of [...this.heard.keys()]) if (!seen.has(ref)) this.heard.delete(ref);
     // a card's alert stays while its wait is open and nobody works on it: a delay or a hold can take its reason off the list, and changes nothing
     const worked = agentHeld(log);
     const owed = new Set(coordinatorWaits(log).filter((w) => !worked.has(w.card)).map((w) => `card-stuck@item:${w.card}`));
-    for (const l of lit.values()) if (!seen.has(l.ref) && !owed.has(l.ref)) this.clear(l);
+    for (const l of lit.values()) if (!seen.has(l.ref) && !owed.has(l.ref)) await this.apart(`alert ${l.code}`, () => this.clear(l));
     // lit and not delivered: sent again, whoever has taken it
-    for (const l of this.lit()) if (this.all.find((a) => a.code === l.code)?.phone) await this.ringAlert(l);
-    await this.ringForBlind();
+    for (const l of this.lit()) if (this.all.find((a) => a.code === l.code)?.phone) await this.apart(`alert ${l.code}`, () => this.ringAlert(l));
+    await this.apart('blind alerts', () => this.ringForBlind());
     await this.handOn();
     this.last = clock.now();
+  }
+
+  /** What cannot be stored (a full queue for the disk) must not keep the others from being told. */
+  private async apart(what: string, run: () => unknown): Promise<void> {
+    try {
+      await run();
+    } catch (x) {
+      this.env.fault(what, x);
+    }
   }
 
   /** Whether or not an alert is lit and whoever took it: after four hours the user hears of it, unless an agent works on the card then. */
@@ -158,7 +169,7 @@ export class Alerts {
    */
   private async handOn(): Promise<void> {
     const now = this.env.clock.now();
-    for (const l of this.lit()) {
+    for (const l of this.lit()) await this.apart(`alert ${l.code}`, async () => {
       const alarm = this.all.find((a) => a.code === l.code);
       const push = `push:nobody:${l.ref}:${l.lit_at}`;
       const due = now >= later(l.phase === 'given' && l.until ? l.until : l.lit_at, TURN_MS);
@@ -169,7 +180,7 @@ export class Alerts {
         this.env.questions.ask({ kind: 'only_you', by: 'tiller', text: alarm?.fix ?? '', options: [], about: { subject: `alert:${l.ref}`, title: l.text } }, id);
       }
       if (!alarm?.phone && (due || tried)) await this.ringOnce(push, `Tiller: nobody took ${l.code}`, l.text);
-    }
+    });
   }
 
   /** `{ id, note, eta }`: the one who answers it says what he does, and by when it is over (`30m`, `2h`, or a time). */

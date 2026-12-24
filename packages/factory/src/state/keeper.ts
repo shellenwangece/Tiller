@@ -7,18 +7,23 @@ type Batch = Exclude<ToWriter, { end: true }>;
 const SLOW_MS = 60_000;
 const AGAIN_MS = 1000;
 const END_MS = 15_000;
+/** How much may wait for the disk before new events are refused. */
+export type Limit = { events: number; bytes: number };
+const LIMIT: Limit = { events: 20_000, bytes: 32e6 };
+export const sizeOf = (e: EventRow): number => e.reduce<number>((n, v) => n + (typeof v === 'string' ? v.length : 8), 0);
 
 export class Keeper {
   private worker: Worker;
   private n = 0;
   /** Sent and not on the disk yet, with when it was sent. They stay here so that a new thread can have them again. */
-  private open: { batch: Batch; at: number }[] = [];
+  private open: { batch: Batch; at: number; bytes: number }[] = [];
   private waiting: { n: number; done: () => void; fail: (e: Error) => void }[] = [];
   private failed: string | undefined;
   /** Writing has ended for good: the file has another writer. */
   private stopped: string | undefined;
   private ending = false;
 
+  private limit = LIMIT;
   private constructor(private readonly file: string, take: (rows: EventRow[], seen: SeenRow[]) => void, ready: () => void, fail: (e: Error) => void) {
     this.worker = this.start(true, (m) => {
       if ('failed' in m) return fail(new Error(m.failed));
@@ -28,10 +33,32 @@ export class Keeper {
     }, fail);
   }
   /** Reads the whole file; `take` gets it in pieces, so that the page is served meanwhile. */
-  static open(file: string, take: (rows: EventRow[], seen: SeenRow[]) => void): Promise<Keeper> {
+  static open(file: string, take: (rows: EventRow[], seen: SeenRow[]) => void, limit: Limit = LIMIT): Promise<Keeper> {
     return new Promise((resolve, reject) => {
       const k: Keeper = new Keeper(file, take, () => setImmediate(() => resolve(k)), reject);
+      k.limit = limit;
     });
+  }
+  private held(): { events: number; bytes: number } {
+    return this.open.reduce((a, o) => ({ events: a.events + o.batch.events.length, bytes: a.bytes + o.bytes }), { events: 0, bytes: 0 });
+  }
+  /** Are there events that the file does not have yet? */
+  unsaved(): boolean {
+    return this.stopped !== undefined || this.open.some((o) => o.batch.events.length > 0);
+  }
+  /** Is nothing at all on its way? */
+  idle(): boolean {
+    return this.open.length === 0;
+  }
+  /**
+   * May `events` more wait for the disk? `already`: those of the running transaction. Into an empty queue one batch goes whole,
+   * however large; with a writer that stopped, nothing does.
+   */
+  takes(already: EventRow[], events: number, bytes: number): boolean {
+    if (this.stopped) return false;
+    const h = this.held();
+    const n = h.events + already.length;
+    return n === 0 || (n + events <= this.limit.events && h.bytes + already.reduce((a, e) => a + sizeOf(e), 0) + bytes <= this.limit.bytes);
   }
 
   private start(read: boolean, first?: (m: FromWriter) => void, fail?: (e: Error) => void): Worker {
@@ -96,7 +123,7 @@ export class Keeper {
   send(events: EventRow[], seen: SeenRow[]): void {
     if (this.stopped) return this.refuse(events);
     const batch = { n: ++this.n, events, seen };
-    this.open.push({ batch, at: Date.now() });
+    this.open.push({ batch, at: Date.now(), bytes: events.reduce((n, e) => n + sizeOf(e), 0) });
     this.worker.ref();
     this.worker.postMessage(batch);
   }
@@ -107,7 +134,10 @@ export class Keeper {
     return new Promise((done, fail) => void this.waiting.push({ n, done, fail }));
   }
   trouble(): string | undefined {
-    if (this.stopped) return `the log is not written: ${this.stopped}`;
+    if (this.stopped) return `the log is not written: ${this.stopped}. New entries are refused`;
+    const h = this.held();
+    const full = h.events >= this.limit.events || h.bytes >= this.limit.bytes;
+    if (full) return `the log is not written and new entries are refused: ${h.events} wait for the disk${this.failed ? ` (${this.failed})` : ''}`;
     if (this.failed) return `the log is not written: ${this.failed}`;
     const s = this.open[0] ? Math.round((Date.now() - this.open[0].at) / 1000) : 0;
     return s * 1000 > SLOW_MS ? `the log waits for the disk for ${s} s` : undefined;
