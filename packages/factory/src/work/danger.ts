@@ -9,7 +9,7 @@ const COMMANDS = [
   'npm publish', 'pnpm publish', 'pnpm deploy', 'npm run deploy*', 'pnpm run deploy*', 'pnpm run release*', 'npm run release*', 'pnpm release*',
   ...['', './', 'bash ', 'sh '].flatMap((w) => [`${w}scripts/deploy*`, `${w}scripts/release*`]),
   'sudo', 'systemctl', 'pkill', 'killall',
-  ...['pr merge', 'pr close', 'pr edit', 'pr comment', 'pr review', 'pr ready', 'issue', 'release', 'secret', 'variable', 'repo', 'auth', 'api', 'run cancel', 'run rerun', 'run delete', 'workflow run', 'workflow enable', 'workflow disable'].map((c) => `gh ${c}`),
+  ...['pr merge', 'pr close', 'pr edit', 'pr comment', 'pr review', 'pr ready', 'issue', 'release', 'secret', 'variable', ...['create', 'delete', 'edit', 'rename', 'archive', 'unarchive', 'fork', 'sync', 'deploy-key', 'set-default'].map((r) => `repo ${r}`), 'auth', 'api', 'run cancel', 'run rerun', 'run delete', 'workflow run', 'workflow enable', 'workflow disable'].map((c) => `gh ${c}`),
   ...['card', 'goal', 'inbox', 'wait', 'ack', 'answer'].map((c) => `tiller ${c}`),
 ];
 /** Refused wherever they stand in a command. */
