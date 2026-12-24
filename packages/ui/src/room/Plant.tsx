@@ -181,6 +181,11 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     ? Object.entries(ck.items).map(([id, w]) => ({ id, station: multi ? at(w.line, w.station) : onPlate(w.station), holder: w.holder, idle: w.holder === 'backlog', ...lit(`item:${id}`) }))
     : Object.values(flow?.items ?? {}).filter((it) => !it.done && !it.dropped && !it.draft).map((it) => ({ id: it.key, station: multi ? it.stage.station : onPlate(it.stage.station), holder: it.holder }));
   const placeOf = new Map(items.map((x) => [x.id, x.station]));
+  // what the pointer is told over a parcel: which card, where it stands, who holds it
+  for (const x of items) {
+    const title = ck?.items[x.id]?.title ?? flow?.items[x.id]?.title;
+    x.tip = [title ? `${x.id} ${ticketTitle(title).slice(0, 48)}` : x.id, [stations[x.station]?.label, x.holder && t(HOLDER_WORD[x.holder as keyof typeof HOLDER_WORD])].filter(Boolean).join(' · ')].join('\n');
+  }
   const shown = demo && stations[demo.station];
   if (shown) {
     const crate = { id: demo.route.key, station: demo.station, holder: 'ai' as const };

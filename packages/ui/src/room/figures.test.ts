@@ -87,3 +87,19 @@ test('a builder takes the parcel of its card to its desk and keeps it there whil
   expect(Math.hypot(parcel.x - e.x, parcel.z - e.z)).toBeLessThan(3);
   world.destroy();
 });
+
+test('a parcel under the pointer says which card it is', () => {
+  const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'done', kind: 'done' }] });
+  const host = document.body.appendChild(document.createElement('div'));
+  const world = new World(host, { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
+  world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai', tip: 'REQ-1 a title' }], beacons: [], workers: [] });
+  walk();
+  const inside = world as unknown as { crates: Map<string, { e: { x: number; y: number; z: number } }>; SX(x: number, y: number, z: number): number; SY(x: number, y: number, z: number): number; scale(): number };
+  const { e } = inside.crates.get('REQ-1')!;
+  const s = inside.scale();
+  const at = { clientX: inside.SX(e.x, e.y, e.z) * s, clientY: inside.SY(e.x, e.y, e.z) * s, bubbles: true };
+  host.querySelector('.tw-root')!.dispatchEvent(new MouseEvent('pointermove', at));
+  const tip = host.querySelector<HTMLElement>('.tw-tip')!;
+  expect([tip.hidden, tip.textContent]).toEqual([false, 'REQ-1 a title']);
+  world.destroy();
+});

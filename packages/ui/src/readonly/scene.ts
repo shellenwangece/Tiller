@@ -7,7 +7,7 @@ import { bayTips, fanTip, fxWords, jobTip, queueTip, rackState, rackTip, slotHea
 import { yardGroup } from '../services/yard.ts';
 import type { T } from './parts.tsx';
 import type { RoView, RoWorker } from './view.ts';
-import { shortNames, span, stationWord } from './words.ts';
+import { HOLDER_WORD, shortNames, span, stationWord } from './words.ts';
 
 /** The number of benches grows in steps, so the plant is not built again for every AI that comes or goes. */
 const seats = (n: number) => Math.min(BENCH_CAP, Math.max(6, Math.ceil(n / 6) * 6));
@@ -95,7 +95,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   const gates = new Set(v.lines.flatMap((l) => l.stations.filter((s) => s.release === 'gate').map((s) => s.id)));
   return {
     stations,
-    items: v.items.map((i) => ({ id: i.key, station: `${i.line}/${i.station}`, holder: (i.holder in HOLDER_COLOR ? i.holder : 'none') as HolderLamp, idle: i.holder === 'backlog',...(lit.has(i.key) ? { alert: lit.get(i.key) } : {}) })),
+    items: v.items.map((i) => ({ id: i.key, station: `${i.line}/${i.station}`, holder: (i.holder in HOLDER_COLOR ? i.holder : 'none') as HolderLamp, idle: i.holder === 'backlog', tip: [`${i.key} ${i.title.slice(0, 48)}`, [stations[`${i.line}/${i.station}`]?.label, HOLDER_WORD[i.holder] && t(HOLDER_WORD[i.holder] as string)].filter(Boolean).join(' · ')].join('\n'),...(lit.has(i.key) ? { alert: lit.get(i.key) } : {}) })),
     beacons: [...waiting].map(([station, n]) => ({ key: station, station, n, text: t('等你') })),
     zones: Object.fromEntries((layout.zones ?? []).map((z) => [z.id, { label: t(zone(z.id)), ...(z.id === 'bench' ? { sub: String(v.workers.length) } : z.id === 'room' && v.runners.rows.length ? { sub: `${v.runners.rows.some((r) => r.unread) ? '—' : v.runners.rows.filter((r) => r.busy).length} / ${v.runners.rows.length}` } : {}) }])),
     machines: baysOf(v).map((id) => {

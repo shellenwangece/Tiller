@@ -65,7 +65,7 @@ export type WorldInput = {
    */
   stations: Record<string, StationInput>;
   /** One crate per item at its station ("before:<id>" waits at the station before <id>). */
-  items: { id: string; station: string; holder?: HolderLamp; /** Not started yet: no lamp. */ idle?: boolean; /** An alert lit on it: a ring round the crate. */ alert?: AlertLamp }[];
+  items: { id: string; station: string; holder?: HolderLamp; /** Not started yet: no lamp. */ idle?: boolean; /** An alert lit on it: a ring round the crate. */ alert?: AlertLamp; /** What the pointer is told over its parcel. */ tip?: string }[];
   /** One person per live AI, and nobody else: each stands where its card is, or at its desk. */
   workers?: WorkerInput[];
   /** Said over a figure whose AI has ended, while it takes its parcel to where the card now stands and leaves. */
@@ -195,7 +195,7 @@ type Truck = { e: Ent; li: number; si: number; bad: boolean; hx?: number; hz?: n
 /** A building on a lot of the yard: a connected site, a group of services, or the acceptance room. */
 type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'; units: string[]; e: Ent; pin: Pin | null };
 const STATE_COL: Record<string, string> = { ok: '#35d0a2', warn: '#f2c94c', bad: '#ff5d62', idle: '#9aa3b5' };
-type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number; /** Its card left the plant: it stays until the figure that takes it away has gone. */ gone?: boolean };
+type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number; /** Its card left the plant: it stays until the figure that takes it away has gone. */ gone?: boolean; tip?: string | undefined };
 /** An AI's person: where it goes (`path` is what is left of the way) and its tag. */
 type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** Where its card's station last had it stand. */ post?: Vec3; /** The card whose parcel it watches or brings back. */ carry?: string | undefined; /** Its parcel is on its desk. */ desking?: boolean; /** Its AI has ended: first it delivers its parcel, then it walks out. */ bye?: { out: boolean; speed: number; until: number } };
 const cardOf = (w: WorkerInput): string | undefined => w.card?.split(' ')[0];
@@ -383,7 +383,7 @@ export class World {
     // a person says who it is and what it does, over the figure as over its tag
     const under = (ev.target as HTMLElement).closest<HTMLElement>('.tw-labels > *');
     const who = under ? this.figures.get(under.dataset.worker ?? '') : this.figureAt(ev.clientX, ev.clientY);
-    const text = this.drag ? undefined : (who?.w.title ?? (under ? undefined : this.room.tipAt(x, y)));
+    const text = this.drag ? undefined : (who?.w.title ?? (under ? undefined : (this.crateAt(x, y)?.tip ?? this.room.tipAt(x, y))));
     this.tip.hidden = !text;
     if (!text) return;
     this.tip.textContent = text;
@@ -1228,6 +1228,7 @@ export class World {
         c.li = at[0];
         c.s = at[1];
       }
+      c.tip = it.tip;
       if (dot) c.e.dot = dot;
       else delete c.e.dot;
       if (it.alert) c.e.alert = ALERT_COLOR[it.alert];
@@ -2885,6 +2886,14 @@ export class World {
   }
 
   /** The figure at a point of the screen (the nearest to the viewer), for a press on the person itself. */
+  /** The parcel under a point of the stage, the front one first. */
+  private crateAt(x: number, y: number): Crate | undefined {
+    const K = this.K;
+    return [...this.crates.values()]
+      .filter((c) => Math.abs(x - this.SX(c.e.x, c.e.y, c.e.z)) < K && y > this.SY(c.e.x, c.e.y, c.e.z) - 1.8 * K && y < this.SY(c.e.x, c.e.y, c.e.z) + 0.6 * K)
+      .sort((a, b) => this.SY(b.e.x, b.e.y, b.e.z) - this.SY(a.e.x, a.e.y, a.e.z))[0];
+  }
+
   private figureAt(clientX: number, clientY: number): Figure | undefined {
     const r = this.root.getBoundingClientRect();
     const s = this.scale();
