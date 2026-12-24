@@ -38,7 +38,7 @@ export function desk(views: Record<string, unknown>, now: number) {
     queueLength: queue?.length,
     top: () => html(<TopBar room={room} sheet={false} />),
     nav: () => html(<ListNav t={t} ck={ck} yours={queue?.length} onYours={nothing} active={undefined} open={nothing} />),
-    list: (list: ListId) => html(<Lists t={t} ck={ck} yours={queue?.length} list={list} setList={nothing} open={nothing} close={nothing} />),
+    list: (list: ListId) => html(<Lists t={t} ck={ck} lines={lines} yours={queue?.length} list={list} setList={nothing} open={nothing} close={nothing} />),
     queue: () => html(<Queue {...every} lang="zh" v={room.decisions} {...(queue ? { queue } : {})} factory="f" tab="open" setTab={nothing} open={nothing} />),
     alerts: (first: 'open' | 'assigned' | 'asked' | 'acked') => html(<Alerts {...every} v={ck?.alerts} ck={ck} open={nothing} first={first} />),
     agents: () => html(<Agents {...every} v={room.agents} mode="drive" open={nothing} openPatterns={nothing} />),

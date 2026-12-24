@@ -4,13 +4,14 @@ import { join } from 'node:path';
 import { branchOf } from '../contract/names.ts';
 import type { Log, RepoSettings, Settings } from '../contract/ports.ts';
 import type { Run } from '../effects/run.ts';
+import type { Refusal } from '../state/decide.ts';
 import { standing } from '../effects/tree.ts';
 import type { Role } from './claude.ts';
 import { freeGb } from './limits.ts';
 
 export type Place = { repo: RepoSettings; path: string; branch?: string; merges: string[]; merge?: string; env?: string };
 /** Why a card did not start: a short code for the page, and what to do about it. */
-export type Refusal = { code: string; step: string };
+export type { Refusal };
 type Deps = { home: string; log: Log; settings: Settings; run: Run };
 
 /** The site a card is checked on: the test site, a hotfix production itself; undefined: the merge is enough. */

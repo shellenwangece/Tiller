@@ -28,10 +28,10 @@ A version that changes a path of a risk marked `"irreversible": true` (a databas
 ### Taking it back (REQ-582)
 
 ```json
-"release": { "live": true, "auto": true, "rollback": { "workflow": "rollback.yml", "ref": "dev" }, "watch_min": 30 }
+"release": { "live": true, "auto": true, "rollback": { "workflow": "rollback.yml", "ref": "main", "inputs": { "target": "production" } }, "watch_min": 30 }
 ```
 
-`rollback` is a workflow of the product. It takes the input `sha` and puts that build into production. Its `ref` is never the release branch. With it:
+`rollback` is a workflow of the product that puts an older build into production. Tiller sends it the input `sha` and whatever `inputs` names; GitHub refuses the start when the workflow declares other inputs. `ref` is the branch the workflow runs on. It may be the release branch: this is the only start Tiller ever makes there. With it:
 
 - nothing goes while production does not say it is well;
 - after a release by itself production is watched for `watch_min` minutes;

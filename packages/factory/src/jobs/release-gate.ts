@@ -17,7 +17,8 @@ type Batch = Build & { range: Range; changes: Change[]; items: string[] };
 export type Proposal = { base?: Build; batches: Batch[]; pick?: Batch; /** A build came to the test site, whatever it holds. */ builds: number };
 
 /** A name that starts with a dot is a name like any other. */
-const fits = (file: string, glob: string): boolean => matchesGlob(file.replace(/(^|\/)\./g, '$1'), glob);
+const undot = (path: string): string => path.replace(/(^|[/{,])\./g, '$1_dot_');
+export const fits = (file: string, glob: string): boolean => matchesGlob(undot(file), undot(glob));
 
 /** The page shows four; more are looked at because the first clean one may stand further back. */
 const BATCHES = 8;

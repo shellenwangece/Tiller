@@ -2,7 +2,7 @@
 // cases; the hours the agents worked, from their leases; the report of a day. A number nobody could take is not known, never 0.
 import type { Shapes } from '../contract/shapes.ts';
 import type { DailyReport } from '@tiller/protocol/views';
-import { ceilingOf } from './idle.ts';
+import { ceilingOf } from './decide.ts';
 import { diskFloor } from './disk-floor.ts';
 import { median, r1, type Day } from './days.ts';
 import type { Cards } from './cards.ts';
@@ -179,7 +179,7 @@ function disksOf(c: Cards): { machine: string; disk: string; free: number; floor
   }).sort((a, b) => a.free / (a.floor || 1) - b.free / (b.floor || 1));
 }
 
-/** The stretches with a free place, ready work and no start, as idle.ts wrote them down. */
+/** The stretches with a free place, ready work and no start, as idleNow (decide.ts) wrote them down. */
 function idleSpans(c: Cards): { first: number; list: { from: number; to: number; free: number; ready: number }[] } | undefined {
   const rows = c.log.events('reading', { ref: 'idle' });
   if (!rows[0]) return undefined;

@@ -2,6 +2,7 @@
 import type { SQLInputValue } from 'node:sqlite';
 import type { ALERTS, Data, EFFECTS, ENDS, EventIn, Kind, Stored } from './events.ts';
 import type { Shapes } from './shapes.ts';
+import type { Board } from '../state/decide.ts';
 
 export interface Clock {
   /** ISO, UTC, with milliseconds. */
@@ -137,6 +138,8 @@ export interface Attempts {
   refusal?(card: string, role: 'build' | 'verify'): string | undefined;
   /** Cards whose start began less than a minute ago and has no lease yet. */
   underWay?(): string[];
+  /** Who may start, as the running dispatcher sees it; without one, read from the log alone (state/decide.ts). */
+  board?: Board;
   stop(attempt: string, by: string): Promise<void>;
   /** Stored at once; given to the worker when its turn ends. */
   tell(card: string, text: string, by: string): void;
@@ -195,8 +198,11 @@ export type Part = {
   reads?: { [K in keyof Shapes]?: readonly Kind[] };
   doers?: Partial<Record<EffectKind, Doer>>;
   observers?: Partial<Record<EffectKind, Observer>>;
-  /** Called every `every_ms`, and after an event of one of `on`. Never twice at the same time; an error goes to `fault`. */
-  rounds?: { name: string; every_ms: number; /** A round that runs longer is told and let go (rounds.ts). */ limit_ms: number; on?: readonly Kind[]; run(): Promise<void> | void }[];
+  /**
+   * Called after an event of one of `on`, when `next` says so, and at the latest `every_ms` after its last run: the sweep
+   * that repairs what a lost notice left (schedule.ts). Never twice at the same time; an error goes to `fault`.
+   */
+  rounds?: { name: string; every_ms: number; /** A round that runs longer is told and let go (rounds.ts). */ limit_ms: number; on?: readonly Kind[]; /** In how many ms something of it is due; undefined: nothing but the sweep. Cheap: asked after every change. */ next?(): number | undefined; run(): Promise<void> | void }[];
   /** The views that differ by project (projects.ts), as they are for one. */
   of?(project: string): Part['views'];
 };

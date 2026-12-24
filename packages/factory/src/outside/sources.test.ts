@@ -3,8 +3,10 @@ import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
+import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import type { EventIn } from '../contract/events.ts';
 import { heavySlots, inodes, mountOf, parseLinux,parseReport, parseWindows, realMounts } from './machines.ts';
+import { askCodexQuota } from './read.ts';
 import { type Ask, NoAnswer, Source } from './net.ts';
 import { serviceJobs } from './services.ts';
 import { OutsideSettings } from './settings.ts';
@@ -240,4 +242,8 @@ describe('what the AI tools used', () => {
 test('the limits codex tells of itself are read by their windows', () => {
   const got = codexQuota({ limitId: 'codex', primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1_800_000_000 }, secondary: { usedPercent: 21, windowDurationMins: 10_080 }, planType: 'plus' }, 1_800_000_000_000);
   expect(got.map((e) => (e.data as { value: { window: string; remaining_pct: number } }).value)).toMatchObject([{ window: '5h', remaining_pct: 100 }, { window: 'week', remaining_pct: 79 }]);
+});
+
+test('a codex that ends without an answer is one refusal, at once', { timeout: SPAWN_TIMEOUT }, async () => {
+  await expect(askCodexQuota('/bin/false')).rejects.toThrow('no answer');
 });

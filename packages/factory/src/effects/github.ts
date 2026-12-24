@@ -33,9 +33,12 @@ export class GithubWrites {
     throw method !== 'GET' && r.status >= 500 ? new Unsure(said) : new Error(said);
   }
 
-  /** Never on `main`: a push to it deploys production by itself, and nothing here may deploy it a second time. */
-  async dispatch(repo: string, workflow: string, ref: string, inputs: Record<string, string>): Promise<void> {
-    if (/^(refs\/heads\/)?(main|master)$/.test(ref)) throw new Error(`nothing is started on ${ref}`);
+  /**
+   * Never on `main`: a push to it deploys production by itself, and nothing here may deploy it a second time. Only the way
+   * back (`back`) may run there: it puts an older build into production, and a product may allow that from `main` alone.
+   */
+  async dispatch(repo: string, workflow: string, ref: string, inputs: Record<string, string>, o: { back?: boolean } = {}): Promise<void> {
+    if (!o.back && /^(refs\/heads\/)?(main|master)$/.test(ref)) throw new Error(`nothing is started on ${ref}`);
     await this.done(`start of ${workflow}`, 'POST', repo, `/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs });
   }
   /** `run`: `owner/name:id`. Only its failed jobs run again. */

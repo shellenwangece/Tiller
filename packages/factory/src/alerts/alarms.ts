@@ -6,7 +6,7 @@ import { LATE_MS, type Alarm, type Env, type Evidence, type Log, type Outside, t
 import { bucketsOf } from '../state/buckets.ts';
 import { Cards } from '../state/cards.ts';
 import { STATES_REF } from '../state/check.ts';
-import { idleNow } from '../state/idle.ts';
+import { boardOf, idleNow } from '../state/decide.ts';
 import type { WaitFor } from '../state/places.ts';
 import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
@@ -246,8 +246,9 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       if (limit !== undefined && since <= ago(now, limit)) row(p.key, since, `is stuck for ${span(since, now)}: ${why}`, '', 'bucket');
     }
     for (const card of refused.keys()) if (env.attempts.refusal?.(card, 'build') === undefined && env.attempts.refusal?.(card, 'verify') === undefined) refused.delete(card);
-    const { idle } = idleNow({ log: env.log, settings: env.settings, effects: env.effects });
-    const next = idle ? l.all('SELECT card, role FROM queue').find((q) => !env.attempts.refusal?.(String(q.card), q.role === 'verify' ? 'verify' : 'build')) : undefined;
+    // goingIsFree: a start that never comes to a lease must not reset how long nobody started
+    const { idle } = idleNow(env, { goingIsFree: true });
+    const next = idle ? boardOf(env).next().find((n) => !env.attempts.refusal?.(n.card, n.role)) : undefined;
     if (!next) freeSince = '';
     else {
       const last = String(l.one(`SELECT max(at) AS at FROM event WHERE kind IN ('lease', 'lease_end')`)?.at ?? '');
@@ -395,7 +396,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       if (update?.at && String(update.text).startsWith('failed')) row('update', String(update.at), 'Tiller could not take its own new version');
       // a free place and ready work, and nobody starts
       // without the starts under way: after two minutes a place that only awaits a lease is alerted too
-      const { idle, ready } = idleNow({ log: env.log, settings: env.settings, effects: env.effects });
+      const { idle, ready } = idleNow(env, { goingIsFree: true });
       if (!idle) idleSince = '';
       else {
         const last = String(l.one(`SELECT max(at) AS at FROM event WHERE kind IN ('lease', 'lease_end')`)?.at ?? '');

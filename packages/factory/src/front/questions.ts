@@ -59,10 +59,10 @@ const CARD_QUESTION = 'ask:';
 /** A first choice that says the card passed: 通过, or 三项都通过. Not 不通过. */
 export const PASSES = /^(\S{0,4}都)?通过$/;
 
-/** Is the release the person's to start: nothing shuts it, and it does not go by itself or one that did has failed. */
+/** Is the release the person's to start: nothing shuts it, and it does not go by itself, or waits for a click, or one that did has failed. */
 export function releaseIsYours(pipeline: Shapes['cockpit.release_pipeline'], journey: Shapes['cockpit.release_journey']): boolean {
   if (pipeline?.gate?.blockers?.length !== 0) return false;
-  return !journey?.versions?.auto || !!pipeline.taken_back || pipeline.runs.find((r) => r.mode === 'live')?.outcome === 'failed';
+  return !journey?.versions?.auto || !!pipeline.taken_back || !!pipeline.waits_click ||pipeline.runs.find((r) => r.mode === 'live')?.outcome === 'failed';
 }
 
 export type AskDeps = { log: Log; clock: Clock; effects: Effects; asked: Asked; factory: () => string; /** See `releaseIsYours`. */ releasable: () => boolean };

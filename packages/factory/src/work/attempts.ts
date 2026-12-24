@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { NEVER_STARTED, type Attempts, type Clock, type Doer, type Effects, type End, type Log, type Observed, type Observer, type Outside, type RepoSettings, type Settings } from '../contract/ports.ts';
 import { browserProblem } from '../effects/browser-check.ts';
+import type { Board } from '../state/decide.ts';
 import { asWork } from '../effects/model-gate.ts';
 import type { Host, RemoteTree } from '../effects/remote.ts';
 import type { Run } from '../effects/run.ts';
@@ -48,6 +49,8 @@ const PASSING = new Set(['not_known', 'not_queued', 'log_behind', 'withheld']);
 export class Workers implements Attempts {
   /** Why each card did not start when it was last tried. */
   readonly refusals = new Map<string, Refusal>();
+  /** The dispatcher's own answer to who may start, for those who have only the workers. */
+  board?: Board;
   /** Starts under way, and since when (uptime). */
   private readonly starting = new Map<string, number>();
   private readonly outputs = new Map<string, RunOutput>();

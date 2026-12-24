@@ -2,7 +2,7 @@
 // session, the scripts that merge, deploy the test site and gate a release, and the commands that must answer at once also
 // while this process is busy or gone. Read only for them; nothing is read back.
 import { join } from 'node:path';
-import { CARD_WORD, type Shown } from '@tiller/protocol';
+import { CARD_WORD, cardWhere, type CardFace, type Shown } from '@tiller/protocol';
 import { STEP_NAMES, type CardRow, type State } from '../contract/states.ts';
 import type { Log, Settings } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
@@ -125,7 +125,7 @@ export class Files {
 
 // ---- `tiller status CARD | #12 | COMMIT`: is it on the base, on the test site, in production ----
 
-export function whereIs(log: Log, words: string, lang: 'zh' | 'en', holders: ReadonlyMap<string, Shown> = new Map()): { known: boolean; text: string } {
+export function whereIs(log: Log, words: string, lang: 'zh' | 'en', faces: ReadonlyMap<string, CardFace> = new Map()): { known: boolean; text: string } {
   const zh = lang === 'zh';
   const s = words.trim();
   const n = /^(?:pr\s*)?(?:[\w.-]+\/[\w.-]+)?#?(\d{1,6})$/i.exec(s)?.[1];
@@ -145,8 +145,9 @@ export function whereIs(log: Log, words: string, lang: 'zh' | 'en', holders: Rea
   };
   const lines = pulls.map((p) => `  ${p.ref} ${p.merge_sha ? String(p.merge_sha).slice(0, 12) : ''} · ${zh ? `合并：${p.state === 'merged' ? '是' : '没有'}，测试站：${said(at(p, 'test_site'))}，生产：${said(at(p, 'production'))}` : `merged: ${p.state === 'merged' ? 'yes' : 'no'}, test site: ${said(at(p, 'test_site'))}, production: ${said(at(p, 'production'))}`}`);
   const read = log.one(`SELECT max(answered_at) AS at FROM seen`)?.at;
-  const holder = card ? holders.get(card) : undefined;
+  const face = card ? faces.get(card) : undefined;
   // one word, that of its list; a dropped card stands in none
-  const word = holder ? CARD_WORD[holder][lang] : state === 'dropped' ? (zh ? STEP_NAMES.dropped : state) : undefined;
-  return { known: true, text: [`${card ?? s}${card ? `  ${field(log, card, 'title')}` : ''}${word ? ` · ${word}` : ''}`,...(lines.length ? lines : [zh ? '  还没有 PR 或提交' : '  no pull request or commit yet']), `${zh ? '数据' : 'data of'} ${read ? String(read) : '?'}`].join('\n') };
+  const word = face ? CARD_WORD[face.holder][lang] : state === 'dropped' ? (zh ? STEP_NAMES.dropped : state) : undefined;
+  const where = face ? [`  ${[face.priority, cardWhere(face)].filter(Boolean).join(' · ')}`] : [];
+  return { known: true, text: [`${card ?? s}${card ? `  ${field(log, card, 'title')}` : ''}${word ? ` · ${word}` : ''}`, ...where, ...(lines.length ? lines : [zh ? '  还没有 PR 或提交' : '  no pull request or commit yet']), `${zh ? '数据' : 'data of'} ${read ? String(read) : '?'}`].join('\n') };
 }

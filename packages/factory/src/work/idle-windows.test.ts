@@ -10,7 +10,7 @@ import { run } from '../effects/run.ts';
 import { start, type Makers } from '../main.ts';
 import { partOf } from '../outside/index.ts';
 import { Reader } from '../outside/outside.ts';
-import { idleNow } from '../state/idle.ts';
+import { idleNow } from '../state/decide.ts';
 import { EventLog } from '../state/log.ts';
 import { makeState } from '../state/part.ts';
 import { makeWork } from './index.ts';

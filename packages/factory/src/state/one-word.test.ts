@@ -8,7 +8,7 @@ import { at, events, factory, settings, WANT } from '../testing/words-factory.ts
 import { ticketView } from '../work/ticket.ts';
 import type { ViewDeps } from '../work/views.ts';
 import { standsOf } from './buckets.ts';
-import { Cards } from './cards.ts';
+import { Cards, facesOf } from './cards.ts';
 
 const sorted = (keys: string[]): string[] => [...keys].sort();
 
@@ -35,11 +35,11 @@ test('the same card has the same word in every view, in any order of arrival', (
 
     // the ticket page's 阶段 and `tiller status CARD`: that word, and no other
     const d = { log: f.log, clock: f.clock, settings, machine: 'm', workers: { output: () => ({ heard: 0, read: () => ({}) }), lost: () => false, refusal: () => undefined }, dispatcher: { room: () => ({ free: 1, ceiling: 2, running: 1, blocks: [] }), next: () => [] } } as unknown as ViewDeps;
-    const holders = new Map([...stands].map(([key, b]) => [key, b.list]));
+    const faces = facesOf(new Cards(f.env));
     for (const k of keys) {
       const page = ticketView(d, k);
       expect([k, page?.stage, page?.why?.code]).toEqual([k, CARD_WORD[word(k)].zh, word(k)]);
-      for (const lang of ['zh', 'en'] as const) expect(whereIs(f.log, k, lang, holders).text.split('\n')[0]).toBe(`${k}  t ${k} · ${CARD_WORD[word(k)][lang]}`);
+      for (const lang of ['zh', 'en'] as const) expect(whereIs(f.log, k, lang, faces).text.split('\n')[0]).toBe(`${k}  t ${k} · ${CARD_WORD[word(k)][lang]}`);
     }
 
     // the phone

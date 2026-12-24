@@ -45,12 +45,17 @@ export class EffectPort implements Effects {
     return this.keep(kind, id, unstored ? done.then((r) => ({ ...r, unstored })) : done);
   }
 
-  /** Every effect that has no end and is not at work here: looked up, or done when that does no harm. */
-  settle(): Promise<EffectResult[]> {
-    if (this.mode !== 'live') return Promise.resolve([]);
+  /** What `settle` has to look at. */
+  open(): Record<string, unknown>[] {
+    if (this.mode !== 'live') return [];
     const open = this.log.all(`SELECT ref, card, data ->> 'kind' AS kind FROM (SELECT ref, card, data, max(pos) AS pos FROM event WHERE kind = 'effect' GROUP BY ref)
       WHERE data ->> 'phase' IN ('asked', 'unsure') ORDER BY pos`);
-    return Promise.all(open.filter((r) => !this.running.has(String(r.ref))).map((r) => {
+    return open.filter((r) => !this.running.has(String(r.ref)));
+  }
+
+  /** Every effect that has no end and is not at work here: looked up, or done when that does no harm. */
+  settle(): Promise<EffectResult[]> {
+    return Promise.all(this.open().map((r) => {
       const id = String(r.ref);
       const args = this.asked(id)?.data.args ?? {};
       return this.ask(String(r.kind) as EffectKind, id, args, r.card ? String(r.card) : '');

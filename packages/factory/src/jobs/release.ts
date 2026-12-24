@@ -9,7 +9,7 @@ import type { Run as Exec } from '../effects/run.ts';
 import { journeyOf, prepare } from './journey.ts';
 import { mergeBlocks } from './merge.ts';
 import { Passphrase } from './passphrase.ts';
-import { autoRound, daysOf, takenBack } from './release-auto.ts';
+import { autoRound, daysOf, takenBack, waitsForClick } from './release-auto.ts';
 import { blockersOf, buildsOf, gateOf, propose, recordOf, targetOf, type Change, type Proposal, type Target } from './release-gate.ts';
 import { History } from './release-git.ts';
 import { closeLeft, liveRoad, mergesOf, rehearsal, runsOf, STAGES, walk, type RoadDeps, type Run, type Stage } from './release-road.ts';
@@ -114,7 +114,7 @@ export class Releases {
     const runs = runsOf(log).slice(0, 5).map(({ left: _left, ...r }) => r);
     const merges = mergesOf(log);
     const days = daysOf(log);
-    return { test_site: testSite(log, t, this.now), merge_held: held, ...(gate ? { gate } : {}), runs, ...(merges.length ? { merges } : {}), ...(days.length ? { days } : {}), ...(takenBack(log) ? { taken_back: true } : {}), ...(locked ? { locked_until: locked } : {}) };
+    return { test_site: testSite(log, t, this.now), merge_held: held, ...(gate ? { gate } : {}), runs, ...(merges.length ? { merges } : {}), ...(days.length ? { days } : {}), ...(takenBack(log) ? { taken_back: true } : {}), ...(waitsForClick(log) ? { waits_click: true } : {}),...(locked ? { locked_until: locked } : {}) };
   }
   journey(): Shapes['cockpit.release_journey'] {
     const t = this.target();
@@ -287,10 +287,9 @@ export class Releases {
     }) as Doer,
     'release.rollback': (async ({ sha }) => {
       const t = this.target();
-      const { live, branch, rollback } = this.d.jobs().release;
+      const { live, rollback } = this.d.jobs().release;
       if (!t || !live || !rollback) throw new Error('no way back in the settings');
-      if (rollback.ref === branch) throw new Error(`${rollback.ref} is the branch of production, nothing is started on it`);
-      await this.github.dispatch(t.repo.id, rollback.workflow, rollback.ref, { sha: String(sha) });
+      await this.github.dispatch(t.repo.id, rollback.workflow, rollback.ref, { ...rollback.inputs, sha: String(sha) }, { back: true });
       return { sha };
     }) as Doer,
     'run.repeat': (async ({ run, sha, command }) => {

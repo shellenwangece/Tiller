@@ -154,7 +154,7 @@ export function Cockpit({ lang, views, connected, now }: { lang: Lang; views: St
       {at.rulings && <Rulings t={t} v={views.rulings as RulingsView | undefined} open={ticket} close={close} />}
       {at.search && <Search t={t} flow={flow} ck={ck} go={(to) => go('screen' in to ? (to.screen === 'goals' ? { sheet: 'goals' } : { [to.screen]: true }) : 'goal' in to ? { sheet: 'goals', goal: to.goal } : to)} close={close} />}
       <ListNav t={t} ck={ck} yours={queue?.length} onYours={toQueue} active={at.list} open={(list) => go({ list })} />
-      {at.list ? <Lists t={t} ck={ck} yours={queue?.length} list={at.list} setList={(list) => go({ list })} open={ticket} close={close} /> : null}
+      {at.list ? <Lists t={t} ck={ck} lines={lines} yours={queue?.length} list={at.list} setList={(list) => go({ list })} open={ticket} close={close} /> : null}
       {at.sheet && (
         <section className="panel on" id="sheet" data-testid="sheet-goals">
           <div id="sheet-body">

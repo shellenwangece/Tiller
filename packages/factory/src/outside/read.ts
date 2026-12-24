@@ -89,10 +89,18 @@ export function askClaudeQuota(file: string): Promise<void> {
 export function askCodexQuota(command = 'codex'): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const c = asQuota(() => spawn(command, ['app-server'], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] }));
-    const stop = () => c.pid && process.kill(-c.pid, 'SIGKILL');
+    // a program that has ended already has no group left to end
+    const stop = () => {
+      try {
+        if (c.pid) process.kill(-c.pid, 'SIGKILL');
+      } catch {
+        // gone
+      }
+    };
     const off = loop.limit(30_000, () => (stop(), reject(new Refused('quota: no answer'))));
     const say = (m: object) => c.stdin.write(`${JSON.stringify(m)}\n`);
     c.once('error', (e) => (off(), reject(e)));
+    c.once('close', () => (off(), reject(new Refused('quota: no answer'))));
     c.stdin.on('error', () => undefined);
     createInterface({ input: c.stdout }).on('line', (line) => {
       let m: { id?: number; result?: { rateLimits?: Record<string, unknown> } };

@@ -2,11 +2,10 @@
 // the newest build that has nothing unaccepted in it and that the nightly tests passed. A person's no and a release that
 // failed hold it until a person acts. Where `release.rollback` names a workflow, what went out is watched and taken back
 // when it breaks (REQ-582). Each day has one line: what went out, or why nothing did.
-import { matchesGlob } from 'node:path';
 import type { Data, Stored } from '../contract/events.ts';
 import type { Env, Log } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
-import { buildsOf, checksOn, recordOf, type Proposal, type Target } from './release-gate.ts';
+import { buildsOf, checksOn, fits, recordOf,type Proposal, type Target } from './release-gate.ts';
 import type { History } from './release-git.ts';
 import { runsOf, type Run } from './release-road.ts';
 import type { JobSettings } from './settings.ts';
@@ -49,6 +48,14 @@ function refused(log: Log, question: string, sha: string): boolean {
   return log.events('answer', { ref: question }).some((a) => (a.data.outcome === 'send_back' || a.data.outcome === 'defer') && (asked.findLast((q) => q.pos < a.pos)?.data.about as { version?: string } | undefined)?.version === sha);
 }
 
+/** Nothing goes by itself now, because what waits needs a person's click. */
+export function waitsForClick(log: Log): boolean {
+  return log.events('auto').at(-1)?.data.why === 'irreversible';
+}
+
+/** A live release started after this one: production is that one's now, and nothing is taken back under it. */
+const releasedSince = (d: AutoDeps, run: Run): boolean => runsOf(d.log).some((r) => r.mode === 'live' && r.started_at > run.started_at);
+
 /** The newest release was taken back: nothing more goes by itself until a person released after it. */
 export function takenBack(log: Log): boolean {
   const last = log.events('auto').findLast((e) => TAKEN_BACK.includes(e.data.state));
@@ -57,8 +64,8 @@ export function takenBack(log: Log): boolean {
 
 /** What cannot be undone by putting the old build back waits for a person's click. */
 function irreversible(b: Batch, o: JobSettings['release']): boolean {
-  const files = b.range.ok ? b.range.files.map((f) => f.replace(/(^|\/)\./g, '$1')) : [];
-  return o.risk.some((r) => r.irreversible && files.some((f) => r.paths.some((g) => matchesGlob(f, g))));
+  const files = b.range.ok ? b.range.files : [];
+  return o.risk.some((r) => r.irreversible && files.some((f) => r.paths.some((g) => fits(f, g))));
 }
 
 /** The version to release now by itself; without one, why, and the next round looks again. */
@@ -143,15 +150,15 @@ async function follow(d: AutoDeps, t: Target, last: Stored<'auto'>): Promise<voi
   const h = await health(d, t.env);
   const since = (at: string): number => Date.parse(d.clock.now()) - Date.parse(at);
   if (line.state === 'watching') {
-    // a person released after it: that one is theirs, and nothing is taken back under it
-    if (run && runsOf(d.log).some((r) => r.mode === 'live' && r.started_at > run.started_at)) return put(d, day, { ...line, state: 'released', why: 'superseded' });
-    const { bad_from: had, ...rest } = line;
+    if (run && releasedSince(d, run)) return put(d, day, { ...line, state: 'released', why: 'superseded' });
+    const { bad_from: bad, silent_from: silent, ...rest } = line;
     // the host put the old one back by itself: that is no release
     if (h.sha === line.base) return put(d, day, { ...rest, state: 'rolled_back', why: 'went_back' });
     if (h.state === 'ok') return put(d, day, since(line.watch_from as string) >= d.jobs().release.watch_min * MIN ? { ...rest, state: 'released' } : rest);
-    const bad = had ?? d.clock.now();
-    if (since(bad) >= (h.state === 'bad' ? BAD_MS : SILENT_MS)) return back(d, day, line, 'unhealthy');
-    return put(d, day, { ...rest, bad_from: bad });
+    // each has its own time: an answer ends a silence, only a good one ends what is said to be wrong
+    const from = (h.state === 'bad' ? bad : silent) ?? d.clock.now();
+    if (since(from) >= (h.state === 'bad' ? BAD_MS : SILENT_MS)) return back(d, day, line, 'unhealthy');
+    return put(d, day, h.state === 'bad' ? { ...rest, bad_from: from } : { ...rest, ...(bad ? { bad_from: bad } : {}), silent_from: from });
   }
   const there = h.sha ?? buildsOf(d.log, t.env)[0]?.sha;
   if (h.state === 'ok' && there === line.base) return put(d, day, { ...line, state: 'rolled_back' });
@@ -167,12 +174,12 @@ async function arrive(d: AutoDeps, day: string, line: Line, run: Run | undefined
   if (run.outcome === 'done') return put(d, day, watched ? { ...line, state: 'watching', version, watch_from: d.clock.now() } : { ...line, state: 'released', version });
   const stage = run.failed_stage ?? 'pr';
   // before the build nothing new can be in production
-  if (watched && (stage === 'build' || stage === 'rocket')) return back(d, day, { ...line, version }, 'start_failed');
+  if (watched && (stage === 'build' || stage === 'rocket')) return releasedSince(d, run) ? put(d, day, { ...line, state: 'failed', why: 'superseded' }) : back(d, day, { ...line, version }, 'start_failed');
   put(d, day, { ...line, state: 'failed', why: `stage_${stage}` });
 }
 
 async function back(d: AutoDeps, day: string, line: Line, why: string): Promise<void> {
-  const { bad_from: _, ...rest } = line;
+  const { bad_from: _, silent_from: __, ...rest } = line;
   const going: Line = { ...rest, state: 'rolling_back', why, watch_from: d.clock.now() };
   put(d, day, going);
   const r = await d.effects.ask('release.rollback', `release.rollback:${line.run}`, { sha: line.base });

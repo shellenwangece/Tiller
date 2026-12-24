@@ -106,7 +106,7 @@ export const EVENTS = {
   /** ref: the run of the release. */
   release: z.strictObject({ stage: z.enum(['pr', 'pr_ci', 'merge', 'trigger', 'build', 'rocket', 'end']), state: z.enum(['running', 'ok', 'failed']), candidate: sha, live: z.boolean(), by, detail: text.default('') }),
   /** The release by itself. ref: the day; `daysOf` (jobs/release-auto.ts) makes the day's line of them. */
-  auto: z.strictObject({ state: z.enum(['not_released', 'releasing', 'watching', 'released', 'rolling_back', 'rolled_back', 'rollback_failed', 'failed']), why: text.default(''), items: z.array(id).default([]), candidate: sha.optional(), base: sha.optional(), version: sha.optional(), run: id.optional(), watch_from: iso.optional(), bad_from: iso.optional() }),
+  auto: z.strictObject({ state: z.enum(['not_released', 'releasing', 'watching', 'released', 'rolling_back', 'rolled_back', 'rollback_failed', 'failed']), why: text.default(''), items: z.array(id).default([]), candidate: sha.optional(), base: sha.optional(), version: sha.optional(), run: id.optional(), watch_from: iso.optional(), bad_from: iso.optional(), silent_from: iso.optional() }),
   /** ref: what was cleaned. */
   cleaned: z.strictObject({ n: z.number().int(), bytes: z.number().optional(), sample: z.array(text).default([]), refused: text.optional() }),
   /** A turn of the coordinator. ref: the turn. */

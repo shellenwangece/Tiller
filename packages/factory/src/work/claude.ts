@@ -2,12 +2,13 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import type { RepoSettings } from '../contract/ports.ts';
+import type { Role } from '../state/decide.ts';
 import { DANGEROUS } from './danger.ts';
 
 /** A key in the environment would silently take over from the login of the subscription, and its bill: every unit drops these. */
 export const CLI_CREDENTIAL_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'] as const;
 
-export type Role = 'build' | 'verify';
+export type { Role };
 
 /** A command may take as long as a full check does; under the limit for a silent worker, so a long check is no dead worker. */
 const COMMAND_MS = String(25 * 60_000);

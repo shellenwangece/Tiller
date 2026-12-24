@@ -9,7 +9,7 @@ import { cardsOfSessions } from '../outside/whose.ts';
 import { bucketOf } from '../state/buckets.ts';
 import { needsLine } from '../state/done-when.ts';
 import { placesOf } from '../state/places.ts';
-import { modeOf, type Room } from './limits.ts';
+import { modeOf, type Room } from '../state/decide.ts';
 
 export type ViewDeps = { log: Log; clock: Clock; settings: Settings; workers: Workers; dispatcher: Dispatcher; machine: string; /** Only this project's. */ project?: string };
 /** Is a card of the project that is shown? No card (`''`: the coordinator and other sessions) is of the first one. */
@@ -43,7 +43,7 @@ export function agentsView(d: ViewDeps): AgentsView {
   const own = new Set<string>();
   // each card's list: what an agent's row says of its card is that word
   const places = [...placesOf(log, d.settings).values()];
-  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), {}).list]));
+  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), d.workers, d.settings.drive.only).list]));
   /** Cards whose pull request waits for its CI checks. */
   const inCi = new Set(places.filter((p) => p.holder === 'machine' && p.waits?.for === 'checks_on_head').map((p) => p.key));
   const rows: AgentRow[] = [];

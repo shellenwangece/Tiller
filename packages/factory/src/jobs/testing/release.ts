@@ -41,7 +41,7 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
     return git('rev-parse', 'HEAD');
   };
   /** What the stand-in GitHub does, and what it was asked. */
-  const hub = { calls: [] as string[], pulls: 0, checks: 'green', deploys: true, deploy: 'green' as 'green' | 'red', merge: '', health: 'ok' as 'ok' | 'bad', rollback: true };
+  const hub = { calls: [] as string[], pulls: 0, checks: 'green', deploys: true, deploy: 'green' as 'green' | 'red', merge: '', health: 'ok' as 'ok' | 'bad' | 'silent',rollback: true };
   const put = (...e: EventIn[]): void => void log.append(...e);
   const runOf = (sha: string, what: 'check' | 'deploy', state: 'green' | 'red' | 'running', branch = 'dev'): void => put({ kind: 'run', ref: `me/web:${++n}`, data: { repo: 'me/web', workflow: what, branch, sha, state, what } });
   const build = (env: string, sha: string): void => {
@@ -80,7 +80,8 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
       if (source === 'site:production' && hub.rollback && hub.calls.some((c) => c.startsWith('dispatch rollback'))) build('production', base);
       else if (source === 'site:production' && last?.data.state === 'green') build('production', last.data.sha);
       const events: EventIn[] = source === 'site:production' ? [{ kind: 'reading', ref: source, data: { ok: hub.health === 'ok', value: {} } }] : [];
-      return { source, asked_at: clock.now(), answered_at: clock.now(), late_ms: 0, ok: true, events };
+      const silent = source === 'site:production' && hub.health === 'silent';
+      return { source, asked_at: clock.now(), ...(silent ? {} : { answered_at: clock.now() }), late_ms: 0, ok: !silent, events: silent ? [] : events };
     },
   };
   let effects = new EffectPort(log, o.mode ?? 'live', () => clock.now());

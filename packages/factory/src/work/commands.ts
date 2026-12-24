@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Answer, Caller, Command } from '../contract/ports.ts';
 import { straysOf, type Stray } from '../state/strays.ts';
-import { modeOf } from './limits.ts';
+import { modeOf } from '../state/decide.ts';
 import { ticketView } from './ticket.ts';
 import { chosenFor, driveView, PATTERNS, patternsView, type ViewDeps } from './views.ts';
 

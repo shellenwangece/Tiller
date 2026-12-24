@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Tiller's scheduled tasks run from one timer (REQ-710): each when something it reads changes or a time of its own is due, and at the latest after a slow repair run, so a lost notice stops nothing for good. An idle Tiller wakes for them far less often.
 - Tiller starts no model to decide anything (REQ-699): the turns of the coordinator it started, their panel and `tiller coordinator` are gone, and what waits stands in the inbox. `card ask --then 'go|drop'` says beforehand what a choice does. A model starts for a builder, a verifier or a review only, refused from anywhere else while Tiller runs; the cost view counts review and control apart from the work of cards.
 
 - A start that finds the disk full costs the card no try and no ten-minute wait, a worktree disk without file entries counts as full, and a card whose worker never began because Tiller restarted does not rest (REQ-332).

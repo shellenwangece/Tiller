@@ -35,7 +35,8 @@ export class Rounds {
     return this.stands.get(key);
   }
 
-  run(key: string, task: Task): void {
+  /** `done`: called when this key is free again and no further run of it waits. */
+  run(key: string, task: Task, done?: () => void): void {
     if (this.d.closing()) return;
     if (this.busy.has(key)) return void this.again.add(key);
     const mine = Symbol();
@@ -45,7 +46,8 @@ export class Rounds {
     stand.started_at = this.d.now();
     const free = (): void => {
       this.busy.delete(key);
-      if (this.again.delete(key)) setImmediate(() => this.run(key, task));
+      if (this.again.delete(key)) setImmediate(() => this.run(key, task, done));
+      else done?.();
     };
     // counts only the time this process ran: a machine that slept or stalls does not make a round late
     const off = loop.limit(task.limit_ms, () => {

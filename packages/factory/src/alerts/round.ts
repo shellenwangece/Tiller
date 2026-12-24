@@ -54,6 +54,11 @@ export class Alerts {
     });
   }
 
+  /** An alert that is lit or heard has times of its own: witnesses asked again, escalation, pushes sent again. */
+  due(): number | undefined {
+    return this.heard.size || this.lit().length ? 15_000 : undefined;
+  }
+
   async round(): Promise<void> {
     const { log, clock, fault } = this.env;
     const lit = new Map(this.lit().map((l) => [l.ref, l]));

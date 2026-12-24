@@ -4,7 +4,8 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type { Shown } from '@tiller/protocol';
 import { standsOf } from '../state/buckets.ts';
-import { Cards } from '../state/cards.ts';
+import { boardOf, ceilingOf, modeOf } from '../state/decide.ts';
+import { Cards, facesOf } from '../state/cards.ts';
 import type { Answer, Caller, Command, Env, Part } from '../contract/ports.ts';
 import { extraProjects, memberOf, projectFinder, projectNames, shownName } from '../contract/projects.ts';
 import type { Shapes } from '../contract/shapes.ts';
@@ -37,8 +38,8 @@ export type FrontDeps = {
 export function makeFront(env: Env, d: FrontDeps): Part {
   const { log, clock, effects, settings } = env;
   const setting = (ref: string): unknown => log.latest('setting', { ref })?.data.value;
-  const mode = (): string => String(setting('mode') ?? settings.drive.mode);
-  const ceiling = (): number => Number(setting('ceiling') ?? settings.drive.ceiling);
+  const mode = (): string => modeOf(log, settings);
+  const ceiling = (): number => ceilingOf(log, settings);
   const live = (): boolean => effects.mode === 'live';
   const now = (): string => clock.now();
 
@@ -48,18 +49,23 @@ export function makeFront(env: Env, d: FrontDeps): Part {
   const holders = (): Map<string, Shown> => new Map([...standsOf(places)].map(([key, b]) => [key, b.list]));
   const files = new Files({ log, settings, now, dir: d.factory.dir, factory: d.factory.key ?? d.factory.name, look: d.look, holders, mode, ceiling });
   const q = questionPart({ log, clock, effects, asked: env.questions as Asked, factory: () => shownName(settings), releasable: () => releaseIsYours(d.look('cockpit.release_pipeline'), d.look('cockpit.release_journey')) });
-  const beat = new Beat(live() && d.restart ? process.env.TILLER_HEARTBEAT_URL : undefined);
+  const beatUrl = live() && d.restart ? process.env.TILLER_HEARTBEAT_URL : undefined;
+  const beat = new Beat(beatUrl);
   const updater = new SelfUpdate(d.root, join(d.factory.dir, 'self-update'));
 
   /** The files are of what is on the disk. While it cannot be written they stay as they are; `trouble` tells why. */
-  async function onDisk(write: () => void): Promise<void> {
+  async function onDisk(name: string, write: () => void): Promise<void> {
     try {
       while (log.unsaved()) await log.stored();
     } catch {
-      return;
+      // nothing tells when the disk is back: due again soon
+      return void skipped.add(name);
     }
+    skipped.delete(name);
     write();
   }
+  const skipped = new Set<string>();
+  const retry = (name: string) => (): number | undefined => (skipped.has(name) ? 5_000 : undefined);
 
   /** The new card's writer is told at once whether a script will accept it. */
   const outlook = async (card: string): Promise<Body> => {
@@ -83,11 +89,10 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     const tool = settings.tools[0];
     const repo = settings.repos[0]?.id ?? '—';
     const subscription = (id: string): boolean => setting(`login:${id}`) === true;
-    const running = Number(log.one(`SELECT count(*) AS n FROM lease WHERE end_pos IS NULL AND role <> 'person'`)?.n ?? 0);
     return {
       factory: { id: d.factory.id, name: shownName(settings) }, mode: mode() === 'drive' ? 'drive' : 'observe', effects: live() ? 'live' : 'shadow', machine: hostname(), timezone: settings.timezone,
       drive: tool ? {
-        mode: mode() === 'drive' ? 'drive' : 'observe', effects: live() ? 'live' : 'shadow', tools: settings.tools.map((t) => ({ id: t.id, label: LABEL[t.id] ?? t.id, subscription: subscription(t.id) })), ceiling: ceiling(), free_slots: Math.max(0, ceiling() - running), estimate: null,
+        mode: mode() === 'drive' ? 'drive' : 'observe', effects: live() ? 'live' : 'shadow', tools: settings.tools.map((t) => ({ id: t.id, label: LABEL[t.id] ?? t.id, subscription: subscription(t.id) })), ceiling: ceiling(), free_slots: boardOf(env).room().free, estimate: null,
         lists: { will: [{ kind: 'worktree.create', repo }, { kind: 'session.start', tool: LABEL[tool.id] ?? tool.id, subscription: subscription(tool.id) }], will_not: [{ kind: 'release' }, { kind: 'other_repos' }] },
       } : null,
       ...(/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(panel ?? '') ? { release_panel: panel as string } : {}),
@@ -141,10 +146,13 @@ export function makeFront(env: Env, d: FrontDeps): Part {
   /** An effect still open after this long was cut off by a restart: it ends no more and holds no update back. */
   const STUCK_EFFECT_MS = 10 * 60_000;
 
+  /** Only the installed service of a live home updates itself. */
+  const stale = (): boolean => !!d.restart && live() && (d.age().ui === 'stale' || d.age().code === 'stale');
+
   /** The checkout holds a landed commit that is newer than what runs: go there. Asked every 3 s: a landed fix shows within seconds (REQ-616). */
   async function update(): Promise<void> {
     const { ui, code } = d.age();
-    if (!d.restart || !live() || (ui !== 'stale' && code !== 'stale')) return;
+    if (!stale()) return;
     const sha = await updater.checked();
     // a worker that is being started, a comment that is being written: not in the middle of it
     if (!sha || log.one(`SELECT 1 AS x FROM (SELECT data ->> 'phase' AS phase, max(pos) AS pos, at FROM event WHERE kind = 'effect' GROUP BY ref) WHERE phase = 'asked' AND at > ?`, new Date(Date.parse(now()) - STUCK_EFFECT_MS).toISOString())) return;
@@ -153,7 +161,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     // a disk that stood still does that to a good commit: once more
     if (r.phase === 'failed' && String(r.result.error).includes(LATE)) r = await effects.ask('self.update', `update:${sha}:again`, args);
     log.appendIfNew({ kind: 'self', ref: 'update', data: { sha, text: r.phase === 'done' ? 'done' : `failed: ${String(r.result.error)}`.slice(0, 500) } });
-    if (r.phase === 'done' && r.result.restart === true) d.restart();
+    if (r.phase === 'done' && r.result.restart === true) d.restart?.();
   }
 
   function cleanCandidate(b: Body, who: Caller): Answer {
@@ -190,7 +198,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
       const cards = log.all('SELECT card, state FROM card ORDER BY card').map((c) => ({ card: String(c.card), open: c.state !== 'done' && c.state !== 'dropped', project: find(String(c.card)) }));
       return ok({ cards });
     },
-    where: (b) => (isText(b.of) ? ok(whereIs(log, b.of, b.lang === 'en' ? 'en' : b.lang === 'zh' ? 'zh' : pageLang(d.tillerHome), holders())) : no(422, 'invalid', 'of is a card, a pull request or a commit')),
+    where: (b) => (isText(b.of) ? ok(whereIs(log, b.of, b.lang === 'en' ? 'en' : b.lang === 'zh' ? 'zh' : pageLang(d.tillerHome), facesOf(places))) : no(422, 'invalid', 'of is a card, a pull request or a commit')),
   };
   // a command that fails half way leaves nothing behind, and one that wrote something is in the inbox file before its answer
   for (const [name, run] of Object.entries(commands)) {
@@ -199,7 +207,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
       const a = await run(b, who);
       if (Number(log.one('SELECT max(seq) AS n FROM event')?.n ?? 0) > seen) {
         try {
-          await onDisk(() => files.inbox());
+          await onDisk('inbox', () => files.inbox());
         } catch (e) {
           env.fault('inbox file', e);
         }
@@ -219,13 +227,13 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     // what an old log left open is closed: it would stay "not known" for ever
     observers: { 'coordinator.wake': () => Promise.resolve({ is: 'failed', error: 'no turn is started any more' }) },
     rounds: [
-      { name: 'files', every_ms: 15_000, limit_ms: 5 * 60_000, on: WRITES_FILES, run: () => onDisk(() => files.write()) },
-      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => onDisk(() => files.writeCards()) },
-      { name: 'waits', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
-      { name: 'answers', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['answer'], run: () => settleAnswers(log, cards['drive/drop_item']) },
-      { name: 'heartbeat', every_ms: 60_000, limit_ms: 2 * 60_000, run: () => beat.ping() },
+      { name: 'files', every_ms: 60_000,limit_ms: 5 * 60_000, on: WRITES_FILES, next: retry('files'), run: () => onDisk('files', () => files.write()) },
+      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], next: retry('cards'), run: () => onDisk('cards', () => files.writeCards()) },
+      { name: 'waits', every_ms: 5 * 60_000,limit_ms: 5 * 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
+      { name: 'answers', every_ms: 5 * 60_000,limit_ms: 5 * 60_000, on: ['answer'], run: () => settleAnswers(log, cards['drive/drop_item']) },
+      { name: 'heartbeat', every_ms: beatUrl ? 60_000 : 10 * 60_000, limit_ms: 2 * 60_000, run: () => beat.ping() },
       // building and checking a new version takes several steps of minutes, at times twice
-      { name: 'update', every_ms: 3_000, limit_ms: 45 * 60_000, run: update },
+      { name: 'update', every_ms: 60_000, limit_ms: 45 * 60_000, next: () => (stale() ? 3_000 : undefined), run: update },
     ],
   };
 }

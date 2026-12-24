@@ -5,7 +5,7 @@ import { STATES, STEP_NAMES, type State } from '../contract/states.ts';
 import { rulingsOf } from '../state/rulings.ts';
 import { straysOf } from '../state/strays.ts';
 import { clausesOf } from './brief.ts';
-import { modeOf } from './limits.ts';
+import { modeOf } from '../state/decide.ts';
 import { whyOf } from './ticket-why.ts';
 import { agentsView, attemptsOf, chosenFor, costOf, labelOf, type ViewDeps } from './views.ts';
 

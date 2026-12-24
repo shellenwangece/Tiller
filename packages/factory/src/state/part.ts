@@ -7,7 +7,7 @@ import { pushDoer } from '../effects/push.ts';
 import { Cards, cardViews, MOVES } from './cards.ts';
 import { Check, CHECK_EVERY_MS } from './check.ts';
 import { goalsView } from './goals.ts';
-import { idleNow } from './idle.ts';
+import { idleNow } from './decide.ts';
 import { linkCommand, linksView } from './links-page.ts';
 import { dailyReport, metricsView } from './metrics.ts';
 
@@ -100,7 +100,8 @@ export function makeState(env: Env): Part {
     },
     doers: { 'phone.push': pushDoer(process.env.TILLER_NTFY_URL) },
     rounds: [
-      { name: 'alerts', every_ms: 15_000, limit_ms: 5 * 60_000, on:['message', 'answer', 'self'], run: () => alerts.round() },
+      // on what its evidence is read from; while something is lit or heard, also for the times it has
+      { name: 'alerts', every_ms: 60_000, limit_ms: 5 * 60_000, on:['message', 'answer', 'self', 'pull', 'run', 'build', 'arrived', 'lease_end', 'verdict', 'wait', 'wait_end'], next: () => alerts.due(), run: () => alerts.round() },
       // the dispatcher writes this after each of its rounds (work/dispatch.ts); this one is for when it hangs. Not on a lease
       // event: at that moment nobody could have started yet
       { name: 'idle', every_ms: 60_000, limit_ms: 5 * 60_000, run:() => void log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow(env) } } }) },

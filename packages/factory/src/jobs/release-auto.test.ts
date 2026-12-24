@@ -5,6 +5,7 @@ import { waitFor } from '../../../../tools/test-setup/wait.ts';
 import { alarms } from '../alerts/alarms.ts';
 import type { Env } from '../contract/ports.ts';
 import { run } from '../effects/run.ts';
+import { releaseIsYours } from '../front/questions.ts';
 import { nightlyPassed } from './release-auto.ts';
 import { History } from './release-git.ts';
 import { stand } from './testing/release.ts';
@@ -124,7 +125,8 @@ describe('the release by itself', { timeout: SPAWN_TIMEOUT }, () => {
 /** One accepted change on the test site that passed the nightly tests, and a way back in the settings. */
 async function drill(file = 'page.txt') {
   const s = await auto();
-  s.jobs.release.rollback = { workflow: 'rollback.yml', ref: 'dev' };
+  // as the product's own workflow asks for it: production is put back from its branch only
+  s.jobs.release.rollback = { workflow: 'rollback.yml', ref: 'main', inputs: { target: 'production' } };
   const next = (card: string, path = `${card}.txt`): string => {
     const sha = s.card(card, { file: path });
     s.build('staging', sha);
@@ -165,7 +167,7 @@ describe('the drills of the release by itself (REQ-582)', { timeout: SPAWN_TIMEO
     s.hub.deploy = 'red';
     await s.released();
     expect(s.day()).toMatchObject({ state: 'rolling_back', why: 'start_failed' });
-    expect(s.back()).toEqual([`dispatch rollback.yml dev ${JSON.stringify({ sha: s.base })}`]);
+    expect(s.back()).toEqual([`dispatch rollback.yml main ${JSON.stringify({ target: 'production', sha: s.base })}`]);
     await s.round();
     expect(s.day()).toMatchObject({ state: 'rolled_back' });
     await s.round(24 * 60);
@@ -186,6 +188,35 @@ describe('the drills of the release by itself (REQ-582)', { timeout: SPAWN_TIMEO
     s.next('REQ-2');
     await s.round(24 * 60);
     expect([s.day(), s.runs().length, s.r.pipeline()?.taken_back]).toMatchObject([{ state: 'not_released', why: 'taken_back' }, 1, true]);
+  });
+
+  test('a silence and a bad answer each have their own time', async () => {
+    const s = await drill();
+    await s.released();
+    s.hub.health = 'silent';
+    await s.round();
+    await s.round(4);
+    // the first bad answer after a silence is no two minutes of bad ones
+    s.hub.health = 'bad';
+    await s.round();
+    expect([s.day()?.state, s.back()]).toEqual(['watching', []]);
+    s.hub.health = 'silent';
+    await s.round();
+    await s.round(4);
+    expect(s.back()).toEqual([]);
+    await s.round();
+    expect(s.day()).toMatchObject({ state: 'rolling_back', why: 'unhealthy' });
+  });
+
+  test('nothing is taken back under a release a person started meanwhile', async () => {
+    const s = await drill();
+    s.hub.deploy = 'red';
+    await s.round();
+    await waitFor(() => s.runs()[0]?.outcome === 'failed', 'the failed release');
+    s.later(1);
+    s.put({ kind: 'release', ref: 'release-mine', data: { stage: 'merge', state: 'running', candidate: 'a'.repeat(40), live: true, by: 'person', detail: '' } });
+    await s.round();
+    expect([s.day(), s.back()]).toMatchObject([{ state: 'failed', why: 'superseded' }, []]);
   });
 
   test('a way back that does not get there is told', async () => {
@@ -216,6 +247,15 @@ describe('the drills of the release by itself (REQ-582)', { timeout: SPAWN_TIMEO
     await s.round();
     await s.round(48 * 60);
     expect([s.day(), s.runs(), s.hub.calls]).toMatchObject([{ state: 'not_released', why: 'irreversible' }, [], []]);
+    // so the release is the person's to start, and the queue asks for it
+    expect(releaseIsYours(s.r.pipeline(), s.r.journey())).toBe(true);
+  });
+
+  test('a path that starts with a dot is matched by a rule that names it', async () => {
+    const s = await drill('.github/workflows/deploy.yml');
+    s.jobs.release.risk = [{ dimension: 'database', paths: ['.github/**'], irreversible: true }];
+    await s.round();
+    expect([s.day(), s.runs()]).toMatchObject([{ why: 'irreversible' }, []]);
   });
 
   test('never switched on: nothing is written', async () => {

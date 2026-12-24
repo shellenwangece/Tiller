@@ -1,6 +1,7 @@
 // Work lists behind the factory lamps (card 22): one tab per holder plus backlog, done and all; filters by priority
 // and type; 20 to a page. The lists and their counts are the daemon's (`ck.lists`); the page filters and pages them.
 import { useState } from 'react';
+import { cardWhere, placeNames } from '@tiller/protocol';
 import { HOLDER_COLOR } from '@tiller/world';
 import { HOLDERS, HOLDER_WORD } from '../factory/Drawer.tsx';
 import { plainText, ticketTitle } from '../format.ts';
@@ -9,6 +10,8 @@ import type { CockpitView, ListId, Holder, ListRow } from '../views.ts';
 import { Reasons } from './Reasons.tsx';
 import { waitsText } from './waits.ts';
 import './lists.css';
+
+type Lines = Parameters<typeof placeNames>[0];
 
 const PAGE = 20;
 const ORDER: ListId[] = ['you', 'outside', 'ai', 'queued', 'step', 'machine', 'stuck', 'parked', 'none', 'backlog', 'release', 'done', 'all', 'p0'];
@@ -24,7 +27,7 @@ const head = (title: string) => {
 };
 
 /** `yours` is the needs-you queue: 等你 counts it and opens it (`setList('you')`), like the header pill. */
-export function Lists({ t, ck, list, setList, open, close, yours }: { t: T; ck: CockpitView | undefined; list: ListId; setList: (l: ListId) => void; open: (key: string) => void; close: () => void; yours?: number | undefined }) {
+export function Lists({ t, ck, lines = [], list, setList, open, close, yours }: { t: T; ck: CockpitView | undefined; lines?: Lines; list: ListId; setList: (l: ListId) => void; open: (key: string) => void; close: () => void; yours?: number | undefined }) {
   const [only, setOnly] = useState<{ prio?: string | undefined; type?: string | undefined }>({});
   // another list starts at its first page
   const [at, setAt] = useState({ list, page: 0 });
@@ -57,7 +60,7 @@ export function Lists({ t, ck, list, setList, open, close, yours }: { t: T; ck: 
   );
   const prios = values(all.map((r) => r.priority));
   const types = values(all.map((r) => r.type));
-  const item = (r: ListRow) => <Item key={r.key} r={r} t={t} open={open} />;
+  const item = (r: ListRow) => <Item key={r.key} r={r} t={t} lines={lines} open={open} />;
   return (
     <Overlay t={t} cls="tk" testid="worklist" close={close}>
       <div className="ls-h">
@@ -111,15 +114,16 @@ export function Lists({ t, ck, list, setList, open, close, yours }: { t: T; ck: 
   );
 }
 
-function Item({ r, t, open }: { r: ListRow; t: T; open: (key: string) => void }) {
-  const kind = r.type ?? r.line;
+function Item({ r, t, lines, open }: { r: ListRow; t: T; lines: Lines; open: (key: string) => void }) {
+  const where = cardWhere({ holder: r.holder, ...placeNames(lines, r.line, r.station) }, t);
   const waits = waitsText(t, r.waits);
   return (
     <button data-item={r.key} onClick={() => open(r.key)}>
       <u className={r.priority ?? ''}>{r.priority ?? ''}</u>
       <b>{r.key}</b>
       <span>{ticketTitle(r.title)}</span>
-      <small>{kind ? <em className="tg">{typeWord(kind)}</em> : null}</small>
+      <small>{r.type ? <em className="tg">{typeWord(r.type)}</em> : null}</small>
+      <small title={where}>{where}</small>
       <small className="wt" title={r.waits?.hand}>
         {waits || t(HOLDER_WORD[r.holder])}
         {r.waits?.hand !== undefined ? <em className="tg">{t('旧板手写')}</em> : null}

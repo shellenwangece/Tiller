@@ -14,6 +14,7 @@ import { Asked } from './front/questions.ts';
 import { Board, Web } from './front/web.ts';
 import type { Age } from './front/wire.ts';
 import { Rounds } from './rounds.ts';
+import { Scheduler } from './schedule.ts';
 import { SteadyClock } from './state/clock.ts';
 import { EventLog } from './state/log.ts';
 
@@ -95,6 +96,7 @@ export async function start(o: StartOptions): Promise<Running> {
   let closing = false;
   let closeReaders: (() => Promise<void> | void) | undefined;
   let age: { ui: Age; code: Age } = { ui: 'unknown', code: 'unknown' };
+  let scheduler: Scheduler | undefined;
   const told = new Map<string, number>();
   /** An error nobody waits for: in the journal always, in the log at most once a minute for one place. */
   const fault = (where: string, error: unknown): void => {
@@ -145,7 +147,7 @@ export async function start(o: StartOptions): Promise<Running> {
     factory: { id: o.factory.id, name: o.factory.name, ...(o.factory.key ? { key: o.factory.key } : {}) }, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.takeMs ? { takeMs: o.takeMs } : {}), ...(o.phone ? { phone: o.phone } : {}), ...(o.gapMs === undefined ? {} : { gapMs: o.gapMs }),
     beat: () => ({ last_tick: lastTick, ...(log?.trouble() ? { trouble: `记录写不进磁盘：${log.trouble()} · The log is not written` } : {}) }),
     // only the installed service can be started again, and it is given the way to
-    ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => void (age = a), onStuck: (key, text) => overdue(key, text),
+    ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => { age = a; scheduler?.review(); },onStuck: (key, text) => overdue(key, text),
     disk: () => (!log?.unsaved() ? 'saved' : log.trouble() ? 'stuck' : 'writing'),
   });
   const timers: ReturnType<typeof setInterval>[] = [];
@@ -194,15 +196,15 @@ export async function start(o: StartOptions): Promise<Running> {
       }
     };
     const runner = new Rounds({ now: () => clock.now(), fault, overdue: (key, text) => overdue(key, text), closing: () => closing });
-    const round = (key: string, r: Round): void => runner.run(key, r);
+    scheduler = new Scheduler({ rounds: runner, fault });
+    const schedule = scheduler;
     const rounds = parts.flatMap((p) => (p.rounds ?? []).map((r) => ({ key: `${p.name}/${r.name}`, r }))).map(({ key, r }) => ({ key, r: o.tune ? o.tune(key, r) : r }));
-    for (const { key, r } of rounds) timers.push(setInterval(() => round(key, r), r.every_ms));
     store.onChange((kinds: ReadonlySet<Kind>) => {
       // after the answer of the command that wrote it; a listener must not fail what is stored
       setImmediate(() => {
         if (closed) return;
         web.changed(board.changed(kinds));
-        for (const { key, r } of rounds) if (r.on?.some((k) => kinds.has(k))) round(key, r);
+        schedule.changed(kinds);
       });
     });
     timers.push(setInterval(() => {
@@ -211,7 +213,10 @@ export async function start(o: StartOptions): Promise<Running> {
       if (off && !jumped) fault('clock', new Error(`the clock of this machine went ${off} s ${off > 0 ? 'ahead' : 'back'} at once; ours goes on and follows when it stays so for 15 minutes`));
       jumped = off !== 0;
       try {
-        if (settings.read()) repos();
+        if (settings.read()) {
+          repos();
+          schedule.review();
+        }
       } catch (e) {
         fault('settings', e);
       }
@@ -220,7 +225,8 @@ export async function start(o: StartOptions): Promise<Running> {
     for (const t of timers) t.unref();
     lastTick = new Date().toISOString();
     web.start();
-    setImmediate(() => rounds.forEach(({ key, r }) => round(key, r)));
+    // every round is due at once
+    for (const { key, r } of rounds) schedule.add(key, r);
     return {
       port: web.port, phonePort: web.phonePort, url: `http://127.0.0.1:${web.port}`, env, web, board, ready: web.ready,
       get caughtUp() {
@@ -229,6 +235,7 @@ export async function start(o: StartOptions): Promise<Running> {
       async close() {
         if (closing) return;
         closing = true;
+        scheduler?.stop();
         for (const t of timers) clearInterval(t);
         await web.close();
         closed = true;
@@ -238,6 +245,7 @@ export async function start(o: StartOptions): Promise<Running> {
       },
     };
   } catch (e) {
+    scheduler?.stop();
     for (const t of timers) clearInterval(t);
     closed = true;
     await web.close();

@@ -179,9 +179,10 @@ export type ReleasePipeline = {
   gate?: { pick?: { sha: string; base: string; commits: number; items: string[]; migrations: string[] }; batches: GateBatch[]; checks: { id: 'verified' | 'ci' | 'passphrase' | 'no_run' | 'new_content'; ok: boolean; text?: string }[]; can_start: boolean; /** Everything that stops a release from here now, with the cards behind it. Empty: it can go. */ blockers?: ReleaseBlocker[] };
   runs: ReleaseRun[];
   merges?: ReleaseMerge[];
-  /** The release by itself, one line per day, the newest first. `taken_back`: the last one was, and a person releases next. */
+  /** The release by itself, one line per day, the newest first. `taken_back`: the last one was, and a person releases next. `waits_click`: what waits cannot be undone, so a person releases it. */
   days?: ReleaseDay[];
   taken_back?: boolean;
+  waits_click?: boolean;
   locked_until?: string;
 };
 export type E2eLast = { suite: 'e2e' | 'db'; run_id: string; branch: string; sha: string; finished: string; full: boolean; crashed: boolean; url?: string; counts?: { passed: number; failed: number; flaky: number; skipped: number }; failed: number; flaky: number };

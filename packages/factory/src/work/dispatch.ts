@@ -1,24 +1,19 @@
-// Who starts next. The order and who may start at all stand in the view `queue`; here is only how many, and when again.
-import { NEVER_STARTED, ROOM_REF, type Effects, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
-import { roomFor, type Machine, type Room } from './limits.ts';
+// Starts who is next. The order stands in the view `queue`, and who may start, how many and why not in state/decide.ts;
+// here are the starts themselves and when again.
+import { ROOM_REF, type Effects, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
 import type { Workers } from './attempts.ts';
-import type { Role } from './claude.ts';
-import type { Refusal } from './place.ts';
 import { needsLine } from '../state/done-when.ts';
-import { idleNow, seatsFree } from '../state/idle.ts';
+import { idleNow, queueFor, roomFor, seatsFree, type Machine, type Next, type Room } from '../state/decide.ts';
 import { PASSES } from '../front/questions.ts';
 
-/** After an end or a refused start the card rests, so that what it left arrives first and the place goes to the next one. */
-export const REST_MS = 60_000;
 /** A round waits this long for its starts. A worktree that takes minutes to prepare must not leave the other places empty. */
 const HOLD_MS = 10_000;
 const ENDS_MS = 250;
+const BUSY_MS = 5_000;
 /** Says in the card itself that nobody but Tiller wrote the line. */
 const DRAFTED = '(drafted by Tiller)';
 /** The same run is asked to go again this often; then somebody has to look at the machines. */
 const REPEATS = 3;
-
-export type Next = { card: string; role: Role; why?: Refusal };
 
 export class Dispatcher {
   private readonly tried = new Map<string, number>();
@@ -27,30 +22,32 @@ export class Dispatcher {
 
   constructor(private readonly d: { log: Log; effects: Effects; settings: Settings; workers: Workers; machine: () => Machine; now: () => string; uptime: () => number; rest_ms: number; hold_ms?: number; fault(where: string, error: unknown): void }) {}
 
+  /** A start that has no lease yet holds its place. */
   room(): Room {
-    return roomFor(this.d.log, this.d.settings, this.d.machine(), this.d.now());
+    return roomFor(this.d.log, this.d.settings, this.d.machine(), this.d.now(), [...this.going]);
   }
 
-  /** The queue in its order, each with what keeps it from starting. */
   next(): Next[] {
     const { log, settings, workers } = this.d;
-    const now = Date.parse(this.d.now());
-    const ended = new Map(log.all(`SELECT l.card, max(l.end_at) AS at FROM lease l JOIN event e ON e.pos = l.end_pos WHERE coalesce(e.data ->> 'why', '') <> ? GROUP BY l.card`, NEVER_STARTED).map((r) => [r.card, Date.parse(String(r.at))]));
-    const lacks = workers.lacking();
-    return log.all('SELECT card, role FROM queue').map((q) => {
-      const [card, role] = [String(q.card), q.role as Role];
-      const only = settings.drive.only;
-      // an end that lies ahead was stored before the clock was set back: it holds nobody
-      const end = ended.get(card) ?? 0;
-      const rests = (end <= now && now - end < this.d.rest_ms) || this.d.uptime() - (this.tried.get(card) ?? -Infinity) < this.d.rest_ms;
-      const why = only && !only.includes(card) ? { code: 'not_in_only', step: 'drive.only names other cards' } : (lacks(card, role) ??(rests ? (workers.refusals.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
-      return { card, role, ...(why ? { why } : {}) };
-    });
+    const tried = (card: string): boolean => this.d.uptime() - (this.tried.get(card) ?? -Infinity) < this.d.rest_ms;
+    return queueFor(log, settings, this.d.now(), { lacks: workers.lacking(), refusals: workers.refusals, tried, rest_ms: this.d.rest_ms });
   }
 
   /** Switched off: what would have started, in its order. */
   withheld(): string[] {
-    return this.d.effects.mode === 'withheld' ? this.next().filter((n) => this.d.workers.refusals.get(n.card)?.code === 'withheld').map((n) => n.card).slice(0, this.room().free) : [];
+    return this.d.effects.mode === 'withheld' ? this.next().filter((n) => this.d.workers.refusals.get(n.card)?.code === 'withheld').map((n) => n.card).slice(0, this.room().places) : [];
+  }
+
+  /**
+   * In how many ms a round is due with no event: soon while workers are watched or cards want a place (the machine's room
+   * changes without one), else when the next wait is over.
+   */
+  due(): number | undefined {
+    const { log } = this.d;
+    if (this.going.size || log.one(`SELECT 1 AS x FROM lease WHERE end_pos IS NULL AND role <> 'person'`) || log.one('SELECT 1 AS x FROM queue')) return BUSY_MS;
+    const now = this.d.now();
+    const at = log.one('SELECT min(coalesce(until, check_at)) AS at FROM wait WHERE coalesce(until, check_at) > ?', now)?.at;
+    return at ? Date.parse(String(at)) - Date.parse(now) : undefined;
   }
 
   async round(): Promise<void> {
@@ -61,12 +58,12 @@ export class Dispatcher {
     this.redispatch();
     const room = this.room();
     let next = this.waiting();
-    const free = this.places(room.free);
+    const free = room.places;
     if (this.draft(free - next.filter((n) => !n.why).length)) next = this.waiting();
     const starts = next.filter((n) => !n.why).slice(0, free);
     await this.held(starts.map((n) => this.launch(n)));
     // only a start, tried or done, has changed the queue and the room: else both are still what they were
-    this.record(room.blocks, starts.length ? { next: this.waiting(), free: this.places(this.room().free) } : { next, free });
+    this.record(room.blocks, starts.length ? { next: this.waiting(), free: this.room().places } : { next, free });
     // what the idle minutes are counted from: looked at after this round has had its turn
     const { log, settings, effects, workers } = this.d;
     log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow({ log, settings, effects, attempts: workers }) } } });
@@ -75,12 +72,6 @@ export class Dispatcher {
   /** The queue without the cards a start is under way for. */
   private waiting(): Next[] {
     return this.next().filter((n) => !this.going.has(n.card));
-  }
-
-  /** A start that has no lease yet holds its place all the same. */
-  private places(free: number): number {
-    const unleased = [...this.going].filter((card) => !this.d.log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card));
-    return Math.max(0, free - unleased.length);
   }
 
   private async launch({ card, role }: Next): Promise<void> {

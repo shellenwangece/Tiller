@@ -1,5 +1,6 @@
 // What opens on a tap (REQ-550): a card, a goal with its cards, a goal group, a station, a holder's list, all that is done.
 // Drawn in the browser from the view the page carries; it asks for nothing. The phone's back button closes a sheet.
+import { cardWhere, placeNames, type Shown } from '@tiller/protocol';
 import { testSteps } from '@tiller/world';
 import { finished, goalRows, holderRows, stationRows } from '../rows.ts';
 import { HOLDER_WORD, NEED_WORD, placeWord, span, stationWord, TYPE_WORD, waitsWords } from '../words.ts';
@@ -232,7 +233,7 @@ export class Sheets {
       title: c.x ?? c.t,
       mark: key,
       body: [
-        h('p', 'ro-tags', h('em', c.h, t(HOLDER_WORD[c.h] ?? c.h)), c.p ? h('em', c.p === 'P0' ? 'p0' : '', c.p) : null, c.y ? h('em', '', t(TYPE_WORD[c.y] ?? c.y)) : null, line ? h('em', '', t(line.name)) : null),
+        h('p', 'ro-tags', h('em', c.h, t(HOLDER_WORD[c.h] ?? c.h)), c.p ? h('em', c.p === 'P0' ? 'p0' : '', c.p) : null, c.y ? h('em', '', t(TYPE_WORD[c.y] ?? c.y)) : null, h('em', '', cardWhere({ holder: c.h as Shown, ...placeNames(v.lines, c.l, c.s) }, t))),
         need ? h('div', 'ro-need', h('header', '', h('b', '', t(NEED_WORD[need.kind] ?? '等你')), need.since ? h('small', '', `${t('已等')} ${span(need.since, v.at, t)}`) : null), need.ask ? h('p', '', need.ask) : null, need.options ? h('h4', '', need.options.join(' / ')) : null) : null,
         h(
           'dl',

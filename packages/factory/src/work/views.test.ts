@@ -6,9 +6,8 @@ import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import type { Answer, Effects } from '../contract/ports.ts';
 import { quotaRef, ROOM_REF, type QuotaValue } from '../contract/ports.ts';
-import { idleNow } from '../state/idle.ts';
+import { idleNow, roomFor } from '../state/decide.ts';
 import { straysOf } from '../state/strays.ts';
-import { roomFor } from './limits.ts';
 import { BUILD, processes, standIn, type Stand } from './testing/factory.ts';
 
 const slow = { timeout: SPAWN_TIMEOUT };
@@ -25,7 +24,7 @@ describe('how many may work', () => {
     s = await standIn(makeTemp('factory-room-'));
     s.settings.drive = { mode: 'drive', ceiling: 3, min_mem_gb: 4, min_disk_gb: 40 };
     const room = (m = big) => roomFor(s.log, s.settings, m, now());
-    expect(room()).toEqual({ mode: 'drive', ceiling: 3, running: 0, free: 3, blocks: [] });
+    expect(room()).toMatchObject({ mode: 'drive', ceiling: 3, running: 0, free: 3, blocks: [] });
     expect(room({ mem_gb: 3, disk_gb: 500 })).toMatchObject({ free: 0, blocks: [{ kind: 'machine_busy', reading: 3, limit: 4 }] });
     expect(room({ mem_gb: 64, disk_gb: 1 })).toMatchObject({ free: 0, blocks: [{ kind: 'disk_low', reading: 1, limit: 40 }] });
     const quota = (ok: boolean, remaining_pct: number, resets_at: string): void => {

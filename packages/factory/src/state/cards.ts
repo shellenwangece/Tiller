@@ -1,5 +1,6 @@
 // What the pages draw of the cards: the lines with their stations, the lists behind the lamps, the waits. Counts only what
 // places.ts says; the goals are in goals.ts, the efficiency numbers in metrics.ts.
+import { placeNames, type CardFace } from '@tiller/protocol';
 import type { Env, Log } from '../contract/ports.ts';
 import { memberOf, projectFinder, type Membership } from '../contract/projects.ts';
 import type { Shapes } from '../contract/shapes.ts';
@@ -113,6 +114,12 @@ export class Cards {
 }
 
 export const nameOf = (p: Place, s: Bucket): Pick<Row, 'key' | 'title' | 'station' | 'line' | 'holder'> => ({ key: p.key, title: p.title, station: p.station, line: p.line, holder: s.list });
+
+/** Each card as `tiller status` shows it: the facts of its row in the lists, the names of its line and station. */
+export const facesOf = (c: Cards): Map<string, CardFace> => {
+  const stands = standsOf(c);
+  return new Map(c.list().map((p) => [p.key, { holder: (stands.get(p.key) as Bucket).list, priority: p.priority, ...placeNames(c.lines, p.line, p.station) }]));
+};
 
 /** The cards that stand at a station now: the open ones, those accepted that wait for a release, and what was finished in the last 24 hours. A station's number and its list are both this. */
 const standing = (c: Cards): Place[] => [...c.open(), ...c.over().filter((p) => p.state === 'to_release' || Date.parse(c.now) - Date.parse(p.live_at ?? (p.done_at as string)) <= DAY)];

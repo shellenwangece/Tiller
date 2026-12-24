@@ -627,6 +627,10 @@ test('what is sent to GitHub, word by word; an answer that is a refusal is an er
   await expect(g.merge('me/web', 7, 'a')).rejects.toThrow('GitHub answered 409, moved');
   await g.dispatch('me/web', 'deploy-test.yml', 'dev', { sha: 'x' });
   await expect(g.dispatch('me/web', 'deploy-prod.yml', 'main', {})).rejects.toThrow('nothing is started on main');
+  // only the way back may run on the branch of production
+  answers.unshift([204, {}]);
+  await g.dispatch('me/web', 'rollback.yml', 'main', { target: 'production', sha: 'x' }, { back: true });
+  expect(sent.pop()).toBe('POST /actions/workflows/rollback.yml/dispatches {"ref":"main","inputs":{"target":"production","sha":"x"}}');
   expect(await g.holds('me/web', 'main', 'x')).toBe(false);
   await expect(g.repeat('me/web:1/../..')).rejects.toThrow('not a run');
   // a server error to a change says nothing about whether it was applied; to a look it is only an error

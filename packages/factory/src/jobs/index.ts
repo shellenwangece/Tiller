@@ -49,6 +49,9 @@ export function makeJobs(env: Omit<Env, 'outside'>, reader: Reader): Jobs {
       'cockpit.release_pipeline': theirs<Shapes['cockpit.release_pipeline']>(released, () => releases.pipeline()),
     };
   };
+  // what a job still waits for on GitHub or a machine, which tells of it late or not at all
+  const unfinished = (): number | undefined => (env.log.one(`SELECT 1 AS x FROM card WHERE state NOT IN ('done', 'dropped')`) ? 60_000 : undefined);
+  const openPull = (): number | undefined => (env.log.one(`SELECT 1 AS x FROM pull WHERE state = 'open'`) ? 60_000 : undefined);
   return {
     of,
     views: { 'cockpit.e2e': () => nightly.view(), 'cockpit.release': () => releases.ahead(), 'cockpit.release_journey': () => releases.journey(), 'cockpit.release_pipeline': () => releases.pipeline() },
@@ -58,15 +61,15 @@ export function makeJobs(env: Omit<Env, 'outside'>, reader: Reader): Jobs {
     commands: { 'release/start': releases.start },
     rounds: [
       { name: 'nightly', every_ms: 15 * 60_000, limit_ms: 20 * 60_000, run: () => nightly.round() },
-      { name: 'release', every_ms: 60_000, limit_ms: 30 * 60_000, on: ['build', 'arrived', 'pull', 'run', 'verdict', 'sent_back', 'dropped', 'answer', 'lease_end', 'nightly'], run: () => releases.round() },
-      { name: 'merge', every_ms: 60_000, limit_ms: 30 * 60_000, on: ['pull', 'answer', 'lease_end'], run: () => merges.round() },
+      { name: 'release', every_ms: 5 * 60_000, limit_ms: 30 * 60_000, on: ['build', 'arrived', 'pull', 'run', 'verdict', 'sent_back', 'dropped', 'answer', 'lease_end', 'nightly'], next: unfinished, run: () => releases.round() },
+      { name: 'merge', every_ms: 5 * 60_000, limit_ms: 30 * 60_000, on: ['pull', 'answer', 'lease_end'], next: openPull, run: () => merges.round() },
       // one landing alone may take four hours (effects/land.ts)
-      { name: 'land', every_ms: 60_000, limit_ms: 5 * 60 * 60_000, on: ['pull', 'lease_end'], run: () => landings.round() },
+      { name: 'land', every_ms: 5 * 60_000, limit_ms: 5 * 60 * 60_000, on: ['pull', 'lease_end'], next: openPull, run: () => landings.round() },
       // prepares a folder for each review it starts
-      { name: 'review', every_ms: 60_000, limit_ms: 60 * 60_000, on: ['pull'], run: () => reviews.round() },
+      { name: 'review', every_ms: 5 * 60_000, limit_ms: 60 * 60_000, on: ['pull'], next: openPull, run: () => reviews.round() },
       // many folders one after the other, then docker
-      { name: 'clean',every_ms: 60_000, limit_ms: 4 * 60 * 60_000, run: () => (settings().janitor ? cleaner().due() : undefined) },
-      { name: 'idle', every_ms: 30_000, limit_ms: 10 * 60_000, run:() => (settings().janitor?.leftovers ? cleaner().leftovers.sample() : undefined) },
+      { name: 'clean',every_ms: 5 * 60_000, limit_ms: 4 * 60 * 60_000, next: () => (settings().janitor ? 60_000 : undefined), run: () => (settings().janitor ? cleaner().due() : undefined) },
+      { name: 'idle', every_ms: 5 * 60_000, limit_ms: 10 * 60_000, next: () => (settings().janitor?.leftovers ? 30_000 : undefined), run:() => (settings().janitor?.leftovers ? cleaner().leftovers.sample() : undefined) },
     ],
   };
 }
