@@ -205,6 +205,7 @@ const TAG_SCALE = 0.4;
 const TAG_MAX = 1.2;
 /** A worker's tag is as wide as the worker stands, boot to boot, in heights of the figure (user, 2026-12-24). */
 const FEET_W = 0.3;
+const FIGURE_PX = 30;
 /** This much floor in front of a platform's cabinets holds its sign. */
 const BARE = 10;
 /** The edge colour of a machine's platform and of its sign, by its place. */
@@ -2563,9 +2564,9 @@ export class World {
 
   // ── people: one figure per AI, nobody else (REQ-655) ──
 
-  /** A figure's height in px: about 4 world units, and never too small to see who it is. */
+  /** A figure's height in px, the same at every zoom (user, 2026-12-24). */
   private figureH(): number {
-    return Math.max(30, 3.4 * this.K);
+    return FIGURE_PX;
   }
 
   /** Where each AI stands: by its card's station, else at its desk (or, without desks, at the start of the first line). */
@@ -2800,7 +2801,8 @@ export class World {
     if (!c) return;
     const walks = f.path.length > 0;
     if (!walks && !f.desking && !f.w.testing && !f.w.waiting && !f.bye && !c.gone) return this.putBack(f);
-    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : f.desking ? { x: f.e.x + 2.4, y: 0.9, z: f.e.z - 0.4 } : { x: f.e.x + 1.6, y: f.e.y + (f.w.waiting ? 0.1 : 0.9), z: f.e.z });
+    // the figure keeps its size at every zoom and the parcel does not: on the way it rides on its head (the parcel reaches 1.25 under its point)
+    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.25 + this.figureH() / (0.86 * this.K), z: f.e.z + 0.5 } : f.desking ? { x: f.e.x + 2.4, y: 0.9, z: f.e.z - 0.4 } : { x: f.e.x + 1.6, y: f.e.y + (f.w.waiting ? 0.1 : 0.9), z: f.e.z });
   }
 
   /** A step of the way to where it works, and its tag over its head. */
