@@ -1,9 +1,38 @@
 // What a machine of the machine room is doing, drawn over it: one badge per kind of job, each with its own picture and its own
 // motion (never told by colour alone), and the fan and smoke of a machine. Screen space: the world says where and how big.
-export type JobKind = 'test' | 'typecheck' | 'build' | 'deploy' | 'e2e' | 'lint' | 'other';
+export type JobKind = 'test' | 'typecheck' | 'build' | 'deploy' | 'e2e' | 'lint' | 'other' | 'unknown';
 export type FxKind = JobKind | 'ai' | 'fault';
 
-export const FX_COLOR: Record<FxKind, string> = { test: '#12a574', typecheck: '#2f8cff', build: '#f07a12', deploy: '#e0489e', e2e: '#8a63e6', lint: '#c99400', other: '#5b6478', ai: '#2f62e0', fault: '#e5484d' };
+export const FX_COLOR: Record<FxKind, string> = { test: '#12a574', typecheck: '#2f8cff', build: '#f07a12', deploy: '#e0489e', e2e: '#8a63e6', lint: '#c99400', other: '#5b6478', unknown: '#8d96b0', ai: '#2f62e0', fault: '#e5484d' };
+
+export type Box = { x: number; y: number; w: number; h: number };
+/**
+ * Where each of `boxes` stands so that it covers no other box and no `taken` one: in the order given, a box that would
+ * cover something moves to the nearest free place beside, above or below what is in its way.
+ */
+export function settle(boxes: Box[], taken: Box[] = []): Box[] {
+  const placed = [...taken];
+  return boxes.map((b) => {
+    const far = (p: Box) => (p.x - b.x) ** 2 + (p.y - b.y) ** 2;
+    const open = [{ ...b }];
+    const seen = new Set<string>();
+    for (;;) {
+      // nearest first and no place twice; a place further out than everything is free, so this ends
+      open.sort((p, q) => far(q) - far(p));
+      const at = open.pop() as Box;
+      const q = placed.find((o) => at.x < o.x + o.w && at.x + at.w > o.x && at.y < o.y + o.h && at.y + at.h > o.y);
+      if (!q) {
+        placed.push(at);
+        return at;
+      }
+      for (const next of [{ ...at, y: q.y - at.h - 2 }, { ...at, x: q.x - at.w - 2 }, { ...at, x: q.x + q.w + 2 }, { ...at, y: q.y + q.h + 2 }])
+        if (!seen.has(`${next.x},${next.y}`)) {
+          seen.add(`${next.x},${next.y}`);
+          open.push(next);
+        }
+    }
+  });
+}
 
 const TAU = 6.2832;
 
@@ -80,6 +109,18 @@ const PICTURE: Record<FxKind, (c: CanvasRenderingContext2D, x: number, y: number
   // three dots that hop
   other: (c, x, y, r, t) => {
     for (let i = 0; i < 3; i++) dot(c, x + (i - 1) * r * 0.45, y - Math.max(0, Math.sin(t * 5 - i * 0.9)) * r * 0.3, r * 0.15);
+  },
+  // a question mark that rocks: something runs, what it is cannot be read
+  unknown: (c, x, y, r, t) => {
+    c.save();
+    c.translate(x, y);
+    c.rotate(Math.sin(t * 2) * 0.3);
+    c.beginPath();
+    c.arc(0, -r * 0.2, r * 0.27, Math.PI, Math.PI * 2.5);
+    c.lineTo(0, r * 0.22);
+    c.stroke();
+    dot(c, 0, r * 0.48, r * 0.1);
+    c.restore();
   },
   // a robot's head with a spark going round it
   ai: (c, x, y, r, t) => {

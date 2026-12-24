@@ -77,4 +77,7 @@ export const WORLD_CSS = `
 .tw-labels .legend span{display:flex;align-items:center;gap:4px}.tw-labels .legend span[data-lamp]{cursor:pointer}.tw-labels .legend span[data-lamp]:hover{color:#fff}
 .tw-labels .legend i{width:9px;height:9px;border-radius:50%;flex:none}.tw-labels .legend b{font-weight:700;color:#fff;margin-left:2px}
 @keyframes tw-hop{to{margin-top:-8px}}
+/* what the machine room says under the pointer */
+.tw-tip{position:absolute;z-index:3;pointer-events:none;background:rgba(28,34,51,.95);color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;line-height:1.5;white-space:pre;box-shadow:0 6px 16px rgba(20,30,60,.3);transform:scale(var(--ls,1));transform-origin:0 0}
+.tw-tip[hidden]{display:none}
 `;

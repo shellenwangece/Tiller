@@ -5,15 +5,16 @@ import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, ONE_REPO_ONE_MACHIN
 import { BEACON, keyOf } from '../decisions/words.ts';
 import { numbered } from '../decisions/Decisions.tsx';
 import type { DemoState } from '../demo/Demo.tsx';
-import { HOLDERS, HOLDER_WORD, ROLE } from '../factory/Drawer.tsx';
+import { HOLDERS, HOLDER_WORD } from '../factory/Drawer.tsx';
 import { known, pct, since } from '../format.ts';
 import { shortNames } from '../readonly/words.ts';
 import { waitedFor } from '../release/Journey.tsx';
 import { bayIds } from './bays.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { FlowLine, HealthView, ListId, ServicesView } from '../views.ts';
-import { fxLegend, fxWords } from './jobs.ts';
+import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackTip, slotHead } from './jobs.ts';
 import { lineLabel, lineName, machineTone, type Room } from './room.tsx';
+import { aiName, aiOn, ROLE } from './who.ts';
 
 type Equipment = NonNullable<WorldInput['equipment']>[number];
 /** How many of what runs on a machine its sign names; the rest is a count. */
@@ -208,6 +209,10 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const flown = j?.landed ? Date.parse(j.landed.at) : 0;
   const short = shortNames((ck?.runners?.rows ?? []).map((r) => r.name));
 
+  // the heavy slots are this machine's, so are the AIs that run them
+  const here = room.local?.name ?? '';
+  const who = (card: string | undefined) => aiOn(t, live, here, card);
+
   return {
     stations, items, beacons, zones, meetings,
     // one entry per physical machine: the plant with platforms also shows a host that is known only by its runners
@@ -218,11 +223,16 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       const up = own.filter((r) => r.online).length;
       const busy = [...own.filter((r) => r.busy).map((r) => short(r.name)),...live.filter((r) => r.machine === id && r.role !== 'meeting').map((r) => `${r.item ?? t('没挂卡')} ${t(ROLE[r.role] ?? r.role)}`)];
       const runs = busy.length ? `${t('在跑')} ${busy.slice(0, RUNS_CAP).join(' · ')}${busy.length > RUNS_CAP ? ` +${busy.length - RUNS_CAP}` : ''}` : t('空闲');
-      const ai = live.filter((r) => r.machine === id && r.state === 'running').length;
-      const on = { ...(layout.bays ? { runs } : {}), ...(ai ? { ai } : {}) };
+      const working = live.filter((r) => r.machine === id && r.state === 'running');
+      const ai = working.length;
+      // under the pointer: the fan's load, who the AIs are, what is broken
+      const label = id === machines?.local ? t('这台电脑') : id;
+      const bad = m ? machineTone(m) === 'bad' : up === 0;
+      const tips = { fan: fanTip(t, label, m && known(m.cpu_pct) ? m.cpu_pct.v : null), ...(ai ? { ai: [`${label} · ${t('AI 干活')} ×${ai}`, ...working.map((r) => [aiName(t, r), r.item].filter(Boolean).join(' · '))].join('\n') } : {}), ...(bad ? { fault: `${label} · ${t('故障')}` } : {}) };
+      const on = { ...(layout.bays ? { runs } : {}), ...(ai ? { ai } : {}), tips };
       if (!m) return { id, label: name, text: `runner ${up} / ${own.length} ${t('在线')}`, runnersOnly: true, state: up === 0 ? ('bad' as const) : up < own.length ? ('warn' as const) : ('ok' as const), ...on };
       const o = { fresh: m.fresh ?? ('S10' as const) };
-      const jobs = m.heavy && known(m.heavy) ? (m.heavy.v.jobs ?? []).map((j) => ({ kind: j.kind, ...(j.card ? { card: j.card } : {}) })) : [];
+      const jobs = m.heavy && known(m.heavy) ? (m.heavy.v.jobs ?? []).map((j) => ({ kind: j.kind, ...(j.card ? { card: j.card } : {}), tip: jobTip(t, now, slotHead(t, j.slot), j, aiOn(t, live, id, j.card)) })) : [];
       const worst = known(m.worst_disk) ? m.disks.find((d) => d.mount === (m.worst_disk as { v: { mount: string } }).v.mount) : undefined;
       const free = layout.bays && worst && known(worst.free_gb) ? ` ${t('剩')} ${Math.round(worst.free_gb.v)}G` : '';
       const disk = `${t('磁盘')} ${sh(m.worst_disk, (v) => pct(v.used_pct), o).text}${known(m.worst_disk) ? ` ${m.worst_disk.v.mount}` : ''}${free}`;
@@ -264,7 +274,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     ...(toRelease === undefined ? {} : { waiting: toRelease }),
     ...(layout.cage && j && (j.gate?.waiting || j.gate?.held) ? { cage: { waits: !auto && !!j.gate.waiting, label: `${t(auto ? '待上线' : '待放行')} ${j.gate.waiting ?? 0}`, ...(j.gate.since ? { since: `${t('最久等了')} ${waitedFor(j.gate.since, now, t)}` } : {}), sub: `${t('待验收')} ${j.gate.held ?? 0} · ${t('框外')} ${j.outside.length}` } } : {}),
     ...(j?.landed ? { launch: { id: `${j.landed.sha}@${j.landed.at}`, ago_s: Math.max(0, (now - flown) / 1000) }, landed: now - flown < 3_600_000 ? j.landed.cards.length : 0 } : {}),
-    ...(heavy ? { heavy: { ...heavy, label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
+    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
     ...(j ? { tray: { title: t('这一批'), batch: j.batch.filter((b) => !b.verified || !b.step || b.step === gateId).map((b) => ({ key: b.key, ok: b.verified })), outside: j.outside.map((b) => ({ key: b.key })), outsideLabel: t('框外'), okLabel: t('已验收'), todoLabel: t('待验收') } } : {}),
     // real equipment of the right-hand platforms: the sites (test, production) and the connected services
     equipment: [
@@ -274,7 +284,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
         return { id: `svc:${v.id}`, label: v.label, text: '', group: t(g), model, state: v.status === 'ok' || v.status === 'warn' ? v.status : v.status === 'unknown' ? 'idle' : 'bad', kind: 'service' };
       }),
     ],
-    racks: (ck?.runners?.rows ?? []).map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}) })),
+    racks: (ck?.runners?.rows ?? []).map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}), tip: rackTip(t, now, r) })),
   };
 }
 

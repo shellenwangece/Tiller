@@ -1,7 +1,10 @@
 // One drawer pattern for every thing in the factory (station, line sign, runner host, machine, heavy bays, the
 // release journey): a title, a row of numbers, then a list. The numbers are the daemon's; this file formats them.
-import type { AgentsView, CockpitView, FlowLine, Holder, MachineCard, MachinesView, StationStats } from '../views.ts';
+import type { AgentsView, CockpitView, FlowLine, Holder, MachineCard, MachinesView, SessionRow, StationStats } from '../views.ts';
 import { agentName, stateText, stepText } from '../agents/Agents.tsx';
+import { fxWords, ranFor } from '../room/jobs.ts';
+import { aiOn, ROLE } from '../room/who.ts';
+import { FX_COLOR } from '@tiller/world';
 import { Readout } from '../readout/Readout.tsx';
 import { gb, known, pct, since, ticketTitle } from '../format.ts';
 import { CARD_WORD } from '@tiller/protocol';
@@ -13,8 +16,6 @@ import { E2eSection } from '../e2e/E2e.tsx';
 import { waitsText } from '../lists/waits.ts';
 
 type T = (zh: string) => string;
-/** An AI's role in words, the same on its figure and in its drawer. */
-export const ROLE: Record<string, string> = { worker: '开发', review: '复核', clarify: '澄清', coordinator: '协调员', assess: '评估', system: '系统' };
 
 /** `also`: the other lines whose station of this id the number counts too (the yard at the end of the release road). */
 export type DrawerOf = { k: 'station'; line: string; id: string; also?: string[] } | { k: 'line'; id: string } | { k: 'rack'; host: string } | { k: 'machine'; id: string } | { k: 'heavy' } | { k: 'release' } | { k: 'e2e' } | { k: 'worker'; id: string };
@@ -35,7 +36,7 @@ function Num({ label, children, hot }: { label: string; children: React.ReactNod
   );
 }
 
-export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; lines: FlowLine[]; machines?: MachinesView; lineName: (id: string) => string; agents?: AgentsView; releasePanel?: string; close: () => void; openTicket: (key: string) => void; openRecord?: () => void }) {
+export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; lines: FlowLine[]; machines?: MachinesView; /** The AIs at work, to say which one runs a heavy job. */ live?: SessionRow[]; lineName: (id: string) => string; agents?: AgentsView; releasePanel?: string; close: () => void; openTicket: (key: string) => void; openRecord?: () => void }) {
   const { t, of, ck } = p;
   const lineOf = (id: string) => p.lines.find((l) => l.id === id);
   const held = ck?.release_pipeline?.merge_held ?? {};
@@ -224,13 +225,29 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
   } else if (of.k === 'heavy') {
     const local = p.machines?.machines.find((x) => x.name === p.machines?.local) ?? p.machines?.machines[0];
     title = t('重任务位');
+    const jobs = local?.heavy && known(local.heavy) ? (local.heavy.v.jobs ?? []) : [];
     body = (
-      <div className="dnums">
-        <Num label={t('在跑')}>
-          <Readout r={local?.heavy} fmt={(v) => `${v.used} / ${v.total}`} t={t} now={p.now} />
-        </Num>
-        <Num label={t('排队')}>{local?.heavy && known(local.heavy) && local.heavy.v.queued !== undefined ? local.heavy.v.queued : <Readout r={{ unknown: 'not_supported' }} fmt={String} t={t} now={p.now} />}</Num>
-      </div>
+      <>
+        <div className="dnums">
+          <Num label={t('在跑')}>
+            <Readout r={local?.heavy} fmt={(v) => `${v.used} / ${v.total}`} t={t} now={p.now} />
+          </Num>
+          <Num label={t('排队')}>{local?.heavy && known(local.heavy) && local.heavy.v.queued !== undefined ? local.heavy.v.queued : <Readout r={{ unknown: 'not_supported' }} fmt={String} t={t} now={p.now} />}</Num>
+        </div>
+        <ul className="dlist" data-testid="drawer-jobs">
+          {jobs.map((j) => (
+            <li key={j.slot}>
+              <button disabled={!j.card} onClick={() => j.card && p.openTicket(j.card)}>
+                <i style={{ background: FX_COLOR[j.kind] }} />
+                <b>{j.slot}</b>
+                <span>{`${fxWords(t)[j.kind]} · ${j.card ?? `${t('卡')}: ${t('看不出')}`}`}</span>
+                <em>{`AI: ${aiOn(t, p.live ?? [], local?.name ?? '', j.card) ?? t('看不出')}`}</em>
+                <small>{ranFor(t, j.since, p.now)}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>
     );
   } else {
     title = t('发布');

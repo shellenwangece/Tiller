@@ -4,11 +4,11 @@ import type { JobKind } from '@tiller/ui/views';
 
 const COMMAND: [JobKind, RegExp][] = [
   ['typecheck', /(?:^|[\s/])(?:vue-)?tsc(?:\s|$)|run\s+typecheck|\stypecheck(?:\s|$)/],
-  ['e2e', /playwright|test:e2e|(?:^|[\s/])\S*e2e\S*\.[mc]?js(?:\s|$)/],
+  ['e2e', /playwright|test:e2e|(?:^|[\s/])\S*e2e\S*\.[mc]?js(?:\s|$)|(?:^|\s)e2e(?:[\s:]|$)/],
   ['deploy', /(?:^|[\s/])deploy(?:\.sh)?(?:\s|$)|run\s+deploy|eas\s+submit/],
   ['build', /next\s+build|run\s+build|\sbuild(?:\s|$)|(?:^|[\s/])gradlew?\s|assemble\w*|expo\s+export/],
   ['test', /vitest|jest|(?:^|\s)(?:p?npm)\s+(?:--filter\s+\S+\s+)?(?:run\s+)?(?:test|check)(?:[\s:]|$)|test\.sh|unittest|pytest|test_\S+\.py/],
-  ['lint', /biome|eslint|run\s+lint/],
+  ['lint', /biome|eslint|(?:^|\s)lint(?:[\s:]|$)/],
 ];
 
 export const commandKind = (command: string): JobKind => COMMAND.find(([, re]) => re.test(command))?.[0] ?? 'other';

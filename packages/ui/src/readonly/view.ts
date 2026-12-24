@@ -8,7 +8,7 @@ export type RoGroup = { name: string; goals: string[]; done: number; total: numb
 /** t title, x the long title, l line, s station, h holder, p priority, y type, g goal, v what makes it done, b work began, d done, r rounds, q pull requests, w stations entered. */
 export type RoCard = { t: string; x?: string; l: string; s: string; h: string; p?: string; y?: string; g?: string; v?: string[]; b?: string; d?: string; r?: number; q?: number[]; w?: [string, string][] };
 export type RoWorker = { cards: string[]; title?: string; model?: string; /** Which tool runs it, and whether it checks another's work. */ tool?: string; testing?: boolean; review?: boolean; stage?: string; since?: string; state: string; lead?: boolean };
-export type RoMachine = { name: string; fresh: string; cpu: number | null; mem: number | null; io: number | null; heavy?: { used: number; total: number; queued?: number; jobs?: { slot: number; kind: JobKind; card?: string }[] }; disks: { name: string; pct: number | null; free: number | null }[] };
+export type RoMachine = { name: string; fresh: string; cpu: number | null; mem: number | null; io: number | null; heavy?: { used: number; total: number; queued?: number; jobs?: { slot: number; kind: JobKind; card?: string; since?: string }[] }; /** AIs at work on it now. */ ai?: number; disks: { name: string; pct: number | null; free: number | null }[] };
 export type RoView = {
   factory: string;
   /** As in `meta`: only with more than one project. */
@@ -36,7 +36,7 @@ export type RoView = {
   days: { day: string; n: number }[];
   release: { ahead: number | null; envs: { name: string; role: string; label: string; status: string; version?: string; ms: number | null }[]; runs: { id: string; ok: boolean; at: string }[]; ci_running: number | null; /** Accepted cards that wait for a release, since when, and the ones held back; the steps after the gate; the last landing (REQ-570). */ gate?: { waiting: number; held: number; since?: string }; steps: { id: string; name: string; state: string; at?: string }[]; landed?: { version: string; at: string; cards: number } };
   quota: { id: string; left: number | null; model?: string; at?: string; resets_at?: string; unused_since?: string }[];
-  runners: { online: number | null; busy: number | null; total: number; rows: { name: string; host: string; online: boolean; busy: boolean; at?: string; what?: JobKind; card?: string }[] };
+  runners: { online: number | null; busy: number | null; total: number; rows: { name: string; host: string; online: boolean; busy: boolean; at?: string; what?: JobKind; card?: string; since?: string }[] };
   certs: { env: string; days: number | null }[];
   backups: { name: string; env?: string; at?: string; ok: boolean | null }[];
   machines: RoMachine[];

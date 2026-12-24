@@ -71,7 +71,8 @@ describe('machines', () => {
     const dir = makeTemp('heavy');
     const put = (name: string, text = ''): void => writeFileSync(join(dir, name), text);
     for (const [n, t] of [['slot.1.lock', ''], ['slot.2.lock', ''], ['slot.1.meta', `pid=${process.pid}\n`], ['slot.2.meta', 'pid=999999999\n']] as const) put(n, t);
-    expect(heavySlots(dir)).toEqual({ heavy_used: 1, heavy_total: 2 });
+    // a slot whose job cannot be read is in use all the same
+    expect(heavySlots(dir)).toEqual({ heavy_used: 1, heavy_total: 2, 'heavy_job:1:unknown:-': 0 });
     put('queue.on');
     expect(heavySlots(dir).heavy_queued).toBe(0);
     expect(heavySlots(join(dir, 'none'))).toEqual({});

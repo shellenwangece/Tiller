@@ -49,11 +49,11 @@ const LIVE = ['running', 'waiting_machine', 'stalled', 'waiting_you'];
 const STEPS = [1, 10, 50, 100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10_000];
 
 const finished = (flow: Rec): Rec[] => Object.values(rec(flow.items)).map(rec).filter((i) => i.done === true && !i.dropped && !i.draft && iso(rec(i.entered).done));
-const JOB_KINDS = ['test', 'typecheck', 'build', 'deploy', 'e2e', 'lint', 'other'] as const;
-/** A job's kind and card, only as one of the known words and a card's number: nothing of the command leaves. */
-function jobOf(kind: unknown, card: unknown): { what?: (typeof JOB_KINDS)[number]; card?: string } {
+const JOB_KINDS = ['test', 'typecheck', 'build', 'deploy', 'e2e', 'lint', 'other', 'unknown'] as const;
+/** A job's kind, card and start, only as one of the known words, a card's number and a time: nothing of the command leaves. */
+function jobOf(kind: unknown, card: unknown, since: unknown): { what?: (typeof JOB_KINDS)[number]; card?: string; since?: string } {
   const what = JOB_KINDS.find((k) => k === kind);
-  return what ? { what, ...(/^[A-Z]{2,5}-\d+$/.test(str(card)) ? { card: str(card) } : {}) } : {};
+  return what ? { what, ...(/^[A-Z]{2,5}-\d+$/.test(str(card)) ? { card: str(card) } : {}), ...(iso(since) ? { since: iso(since) as string } : {}) } : {};
 }
 
 /** When work on a card began: its last way into a work station, else its first work. */
@@ -357,11 +357,12 @@ export function roView(views: Record<string, unknown>, nowIso: string, known: Kn
       if (r.unknown === 'not_supported') return [];
       return [{ id, left: int(q.remaining_pct), ...opt('model', say(q.model, 20)), ...opt('at', iso(r.at)), ...opt('resets_at', iso(q.resets_at)), ...opt('unused_since', iso(q.unused_since)) }];
     }),
-    runners: { online: num(rec(ck.runners).online), busy: num(rec(ck.runners).busy), total: int(rec(ck.runners).total) ?? 0, rows: arr(rec(ck.runners).rows).map((r) => ({ name: say(r.name, 40), host: say(r.host, 40), online: r.online === true, busy: r.busy === true, ...opt('at', iso(r.at)), ...jobOf(r.what, r.card) })) },
+    runners: { online: num(rec(ck.runners).online), busy: num(rec(ck.runners).busy), total: int(rec(ck.runners).total) ?? 0, rows: arr(rec(ck.runners).rows).map((r) => ({ name: say(r.name, 40), host: say(r.host, 40), online: r.online === true, busy: r.busy === true, ...opt('at', iso(r.at)), ...jobOf(r.what, r.card, r.since) })) },
     ...safetyOf(views, nowIso, say),
     machines: arr(rec(views.machines).machines).map((m) => {
       const h = rec(rec(m.heavy).v);
-      return { name: say(m.name, 30), fresh: str(m.freshness), cpu: num(m.cpu_pct), mem: num(m.mem_used_pct), io: num(m.iowait_pct), ...(int(h.total) === null ? {} : { heavy: { used: int(h.used) ?? 0, total: h.total as number, ...(int(h.queued) === null ? {} : { queued: h.queued as number }), ...(arr(h.jobs).length ? { jobs: arr(h.jobs).flatMap((j) => { const o = jobOf(j.kind, j.card); return o.what && int(j.slot) !== null ? [{ slot: j.slot as number, kind: o.what, ...(o.card ? { card: o.card } : {}) }] : []; }) } : {}) } }), disks: arr(m.disks).flatMap((d) => (diskName(str(d.mount)) ? [{ name: diskName(str(d.mount)) as string, pct: num(d.used_pct), free: num(d.free_gb) }] : [])) };
+      const ai = arr(rec(views.agents).rows).filter((a) => a.machine === m.name && a.state === 'running').length;
+      return { ...(ai ? { ai } : {}), name: say(m.name, 30), fresh: str(m.freshness), cpu: num(m.cpu_pct), mem: num(m.mem_used_pct), io: num(m.iowait_pct), ...(int(h.total) === null ? {} : { heavy: { used: int(h.used) ?? 0, total: h.total as number, ...(int(h.queued) === null ? {} : { queued: h.queued as number }), ...(arr(h.jobs).length ? { jobs: arr(h.jobs).flatMap((j) => { const o = jobOf(j.kind, j.card, j.since); return o.what && int(j.slot) !== null ? [{ slot: j.slot as number, kind: o.what, ...(o.card ? { card: o.card } : {}), ...(o.since ? { since: o.since } : {}) }] : []; }) } : {}) } }), disks: arr(m.disks).flatMap((d) => (diskName(str(d.mount)) ? [{ name: diskName(str(d.mount)) as string, pct: num(d.used_pct), free: num(d.free_gb) }] : [])) };
     }),
     targets: arr(metrics.tiles).flatMap((x) => (typeof x.met === 'boolean' && num(x.value) !== null ? [{ id: str(x.id), unit: str(x.unit), v: num(x.value) as number, met: x.met }] : [])),
     lamps: [...arr(health.rows).filter((r) => !/^(env:|cert:|backup:|staging_ready$)/.test(str(r.key))), ...arr(rec(views.services).services)].filter((r) => str(r.label)).map((r) => ({ label: say(r.label, 40), status: str(r.status) || 'unknown', ...opt('kind', str(arr(r.rows)[0]?.kind)) })),

@@ -2,7 +2,7 @@
 // What stands where comes from the same facts as on the cockpit; this file only puts the page's words on it. Pure.
 import { BENCH_CAP, HOLDER_COLOR, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
 import { bayIds } from '../room/bays.ts';
-import { fxWords } from '../room/jobs.ts';
+import { bayTips, fanTip, fxWords, jobTip, queueTip, rackTip, slotHead } from '../room/jobs.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { T } from './parts.tsx';
 import type { RoView, RoWorker } from './view.ts';
@@ -78,6 +78,14 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   const short = shortNames(v.runners.rows.map((r) => r.name));
   const gate = v.release.gate;
   const zone = (id: string) => layout.zones?.find((z) => z.id === id)?.label ?? id;
+  const now = Date.parse(v.at);
+  const who = (card: string | undefined) => {
+    const w = card ? v.workers.find((x) => x.cards.includes(card)) : undefined;
+    return w ? [w.lead ? t('协调员') : 'AI', w.model].filter(Boolean).join(' · ') : null;
+  };
+  const heavy = v.machines.find((m) => m.heavy)?.heavy;
+  // the steps after the gate: one of them running is a release under way
+  const gates = new Set(v.lines.flatMap((l) => l.stations.filter((s) => s.release === 'gate').map((s) => s.id)));
   return {
     stations,
     items: v.items.map((i) => ({ id: i.key, station: `${i.line}/${i.station}`, holder: (i.holder in HOLDER_COLOR ? i.holder : 'none') as HolderLamp, idle: i.holder === 'backlog',...(lit.has(i.key) ? { alert: lit.get(i.key) } : {}) })),
@@ -85,17 +93,20 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     zones: Object.fromEntries((layout.zones ?? []).map((z) => [z.id, { label: t(zone(z.id)), ...(z.id === 'bench' ? { sub: String(v.workers.length) } : z.id === 'room' && v.runners.rows.length ? { sub: `${v.runners.rows.filter((r) => r.busy).length} / ${v.runners.rows.length}` } : {}) }])),
     machines: baysOf(v).map((id) => {
       const m = v.machines.find((x) => x.name === id);
-      const jobs = m?.heavy?.jobs?.map((j) => ({ kind: j.kind, ...(j.card ? { card: j.card } : {}) })) ?? [];
+      const jobs = m?.heavy?.jobs?.map((j) => ({ kind: j.kind, ...(j.card ? { card: j.card } : {}), tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) ?? [];
       const own = v.runners.rows.filter((r) => r.host === id);
       const busy = own.filter((r) => r.busy).map((r) => short(r.name));
       const runs = busy.length ? `${t('在跑')} ${busy.join(' · ')}` : t('空闲');
-      if (!m) return { id, label: id, text: `runner ${own.filter((r) => r.online).length} / ${own.length} ${t('在线')}`, runs, state: own.every((r) => r.online) ? ('ok' as const) : own.some((r) => r.online) ? ('warn' as const) : ('bad' as const) };
+      const bad = m ? m.fresh === 'stale' : !own.some((r) => r.online);
+      const tips = { fan: fanTip(t, id, m?.cpu ?? null), ...(m?.ai ? { ai: `${id} · ${t('AI 干活')} ×${m.ai}` } : {}), ...(bad ? { fault: `${id} · ${t('故障')}` } : {}) };
+      if (!m) return { id, label: id, text: `runner ${own.filter((r) => r.online).length} / ${own.length} ${t('在线')}`, runs, tips, state: own.every((r) => r.online) ? ('ok' as const) : own.some((r) => r.online) ? ('warn' as const) : ('bad' as const) };
       const disk = m.disks.reduce<number | null>((a, d) => (d.pct === null ? a : Math.max(a ?? 0, d.pct)), null);
       const text = `${t('磁盘')} ${disk === null ? '—' : `${Math.round(disk)}%`} · ${t('内存')} ${m.mem === null ? '—' : `${Math.round(m.mem)}%`} · CPU ${m.cpu === null ? '—' : `${Math.round(m.cpu)}%`}`;
       // the machine that owns the heavy slots: its jobs with a slot are drawn at their bays
-      return { id, label: id, text, runs, ...(m.cpu !== null && m.fresh !== 'stale' ? { cpu: m.cpu } : {}), state: m.fresh === 'stale' ? ('bad' as const) : (disk ?? 0) >= 90 ? ('warn' as const) : ('ok' as const), ...(jobs.length ? { jobs } : {}), ...(m === v.machines.find((x) => x.heavy) ? { bayed: true } : {}) };
+      return { id, label: id, text, runs, tips, ...(m.ai ? { ai: m.ai } : {}), ...(m.cpu !== null && m.fresh !== 'stale' ? { cpu: m.cpu } : {}), state: m.fresh === 'stale' ? ('bad' as const) : (disk ?? 0) >= 90 ? ('warn' as const) : ('ok' as const), ...(jobs.length ? { jobs } : {}), ...(m === v.machines.find((x) => x.heavy) ? { bayed: true } : {}) };
     }),
-    racks: v.runners.rows.map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}) })),
+    racks: v.runners.rows.map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}), tip: rackTip(t, now, r) })),
+    ...(v.release.steps.some((s) => s.state === 'running' && !gates.has(s.id)) ? { releasing: true } : {}),
     fxWords: fxWords(t),
     workers: workerIds(v.workers).map(([id, w]) => {
       const role = t(roleOf(w));
@@ -121,6 +132,6 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     waiting: gate?.waiting ?? 0,
     ...(gate ? { tray: { title: '', batch: [...Array.from({ length: gate.waiting }, (_, i) => ({ key: `w${i}`, ok: true })), ...Array.from({ length: gate.held }, (_, i) => ({ key: `h${i}`, ok: false }))], outside: [], outsideLabel: '' }, ...(gate.waiting ? { cage: { waits: !auto, label: `${t(auto ? '待上线' : '待放行')} ${gate.waiting}`, ...(gate.since ? { since: span(gate.since, v.at, t) } : {}) } } : {}) } : {}),
     ...(v.release.landed ? { launch: { id: `${v.release.landed.version}@${v.release.landed.at}`, ago_s: Math.max(0, (Date.parse(v.at) - Date.parse(v.release.landed.at)) / 1000) }, landed: Date.parse(v.at) - Date.parse(v.release.landed.at) < 3_600_000 ? v.release.landed.cards : 0 } : {}),
-    ...(v.machines.find((m) => m.heavy)?.heavy ? { heavy: { ...(v.machines.find((m) => m.heavy)?.heavy as { used: number; total: number }), label: t('重任务位'), queue: '' } } : {}),
+    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: heavy.queued ? `${t('排队')} ${heavy.queued}` : '' } } : {}),
   };
 }

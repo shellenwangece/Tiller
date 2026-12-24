@@ -61,7 +61,7 @@ export type WorldInput = {
   /** One person per live AI, and nobody else: each stands where its card is, or at its desk. */
   workers?: WorkerInput[];
   /** Heavy-job bays of the machine room. */
-  heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[] };
+  heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[]; /** What the pointer is told over each bay, first bay first, and over a waiting parcel. */ tips?: string[]; queueTip?: string };
   /** A release is under way: every runner that is online flickers. */
   releasing?: boolean;
   /** The words the machine room writes under its pictures. */
@@ -102,11 +102,13 @@ export type WorldInput = {
     bayed?: boolean;
     /** AIs at work on it now. */
     ai?: number;
+    /** What the pointer is told over its fan, its AI badge and its fault badge. */
+    tips?: { fan?: string; ai?: string; fault?: string };
   }[];
   /** Meeting room tag by line id. */
   meetings?: Record<string, { label: string; sub: string }>;
   /** One rack per CI runner, on the platform of its machine (`host`), each with its name. */
-  racks?: { id: string; host: string; name?: string; state: 'busy' | 'idle' | 'off'; /** What its job is, when known. */ job?: Job['kind']; card?: string }[];
+  racks?: { id: string; host: string; name?: string; state: 'busy' | 'idle' | 'off'; /** What its job is, when known. */ job?: Job['kind']; card?: string; /** What the pointer is told over it. */ tip?: string }[];
   /** The entrance sign (REQ-375): lamp colours with their item counts (each opens its list), rack colours, places. */
   legend?: {
     lampsLabel: string;
@@ -264,6 +266,7 @@ export class World {
   /** The bays in use by slot number, when the slots are known. */
   private baySlots = new Set<number>();
   private readonly room = new MachineRoom(this);
+  private readonly tip: HTMLDivElement;
   private heavyPin: Pin | null = null;
   private trayPin: Pin | null = null;
   private legendPin: Pin | null = null;
@@ -336,6 +339,18 @@ export class World {
     this.user.dx = this.drag.dx + (ev.clientX - this.drag.x) / s;
     this.user.dy = this.drag.dy + (ev.clientY - this.drag.y) / s;
     this.moved();
+  };
+  private readonly onHover = (ev: PointerEvent) => {
+    const r = this.root.getBoundingClientRect();
+    const s = this.scale();
+    const x = (ev.clientX - r.left) / s;
+    const y = (ev.clientY - r.top) / s;
+    const text = this.drag || (ev.target as HTMLElement).closest('.tw-labels > *') ? undefined : this.room.tipAt(x, y);
+    this.tip.hidden = !text;
+    if (!text) return;
+    this.tip.textContent = text;
+    this.tip.style.left = `${Math.max(4, Math.min(this.W - this.tip.offsetWidth * this.ls - 4, x + 14))}px`;
+    this.tip.style.top = `${Math.max(4, Math.min(this.H - this.tip.offsetHeight * this.ls - 4, y + 14))}px`;
   };
   private readonly onUp = (ev: PointerEvent) => {
     this.fingers.delete(ev.pointerId);
@@ -429,7 +444,16 @@ export class World {
     this.cv.setAttribute('aria-hidden', 'true');
     this.labels = document.createElement('div');
     this.labels.className = 'tw-labels';
-    this.root.append(this.plateEl, this.cv, this.labels);
+    this.tip = document.createElement('div');
+    this.tip.className = 'tw-tip';
+    this.tip.setAttribute('role', 'tooltip');
+    this.tip.hidden = true;
+    this.root.append(this.plateEl, this.cv, this.labels, this.tip);
+    // a mouse is told what it rests on, a finger what it taps
+    for (const type of ['pointermove', 'pointerdown'] as const) this.root.addEventListener(type, this.onHover);
+    this.root.addEventListener('pointerleave', (ev) => {
+      if (ev.pointerType === 'mouse') this.tip.hidden = true;
+    });
     host.appendChild(this.root);
     const ctx = this.cv.getContext('2d');
     if (!ctx) throw new Error('world: no 2D canvas');
@@ -2836,7 +2860,8 @@ export class World {
       if (e.bob) y = (e.yb ?? e.y) + Math.abs(Math.sin(this.t * 2.2 + e.p)) * 0.28;
       this.draw(e.n, fr, e.x, y, e.z, e.sc);
       if (e.dot) {
-        const yy = y + (e.dotY ?? 2.1) + Math.sin(this.t * 3 + e.p) * 0.2;
+        // the dot of a thing that rests stands where it is: idle is still
+        const yy = y + (e.dotY ?? 2.1) + (e.still ? 0 : Math.sin(this.t * 3 + e.p) * 0.2);
         const X = this.SX(e.x, yy, e.z);
         const Y = this.SY(e.x, yy, e.z);
         const lit = e.blink ? 0.2 + 0.8 * Math.abs(Math.sin(this.t * 3)) : 1;
@@ -2863,7 +2888,7 @@ export class World {
         ctx.stroke();
       }
     }
-    this.room.draw();
+    this.room.draw(this.pins.flatMap((p) => (p.w && !p.gone && p.cx !== undefined && p.ty !== undefined ? [{ x: p.cx - p.w / 2, y: p.ty - p.h, w: p.w, h: p.h }] : [])));
     const pa = 0.13 + 0.07 * Math.sin(this.t * 3);
     for (const b of this.beaconPins.values()) {
       const X = this.SX(b.x, b.y, b.z);

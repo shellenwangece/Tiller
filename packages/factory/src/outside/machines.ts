@@ -124,27 +124,27 @@ const alive = (file: string): boolean => {
   }
 };
 /**
- * What the `heavy` call holding a slot runs, as the name of one number: `heavy_job:<slot>:<kind>:<card or ->`. Read from
- * its process; nothing when that is not a `heavy` call or cannot be read.
+ * What the `heavy` call holding a slot runs, as the name of one number: `heavy_job:<slot>:<kind>:<card or ->`, its value
+ * the second the slot was taken (0: not said). Read from its process; a slot whose process is not a `heavy` call or
+ * cannot be read is in use all the same, its kind `unknown`.
  */
 function heavyJob(dir: string, file: string, proc: string): Numbers {
+  let [kind, card, start] = ['unknown', undefined as string | undefined, 0];
   try {
-    const pid = /^pid=(\d+)$/m.exec(readFileSync(join(dir, file), 'utf8'))?.[1];
-    if (!pid) return {};
+    const meta = readFileSync(join(dir, file), 'utf8');
+    start = Number(/^start=(\d+)$/m.exec(meta)?.[1] ?? 0);
+    const pid = /^pid=(\d+)$/m.exec(meta)?.[1] ?? '-';
     const args = readFileSync(join(proc, pid, 'cmdline'), 'utf8').split('\0').filter(Boolean);
     const at = args.slice(0, 2).findIndex((a) => basename(a) === 'heavy');
-    if (at < 0 || at + 1 >= args.length) return {};
-    let card: string | undefined;
-    try {
-      // the worktree is named after the card: the nearest folder that names one
+    if (at >= 0 && at + 1 < args.length) {
+      kind = commandKind(args.slice(at + 1).join(' '));
+      // the worktree is named after the card: the nearest folder that names one. Another user's process: unknown
       card = readlinkSync(join(proc, pid, 'cwd')).split('/').reverse().map(cardOf).find(Boolean);
-    } catch {
-      // another user's process: the card stays unknown
     }
-    return { [`heavy_job:${file.split('.')[1]}:${commandKind(args.slice(at + 1).join(' '))}:${card ?? '-'}`]: 1 };
   } catch {
-    return {};
+    // what could be read stays
   }
+  return { [`heavy_job:${file.split('.')[1]}:${kind}:${card ?? '-'}`]: start };
 }
 /** The slots of the `heavy` tool. A killed `heavy` leaves its file: a slot counts while its process lives. */
 export function heavySlots(dir: string, proc = '/proc'): Numbers {

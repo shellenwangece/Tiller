@@ -198,7 +198,8 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
       const heavy = both('heavy_used', 'heavy_total', (used) => used);
       const jobs = parts(/^heavy_job:(.+)$/).map((k) => {
         const [slot, kind, card] = k.split(':') as [string, V.JobKind, string];
-        return { slot: Number(slot), kind, ...(card === '-' ? {} : { card }) };
+        const start = n[`heavy_job:${k}`] as number;
+        return { slot: Number(slot), kind, ...(card === '-' ? {} : { card }), ...(start > 0 ? { since: new Date(start * 1000).toISOString() } : {}) };
       }).sort((a, b) => a.slot - b.slot);
       return {
         name, age_s: x ? { v: Math.max(0, Math.round(old / 1000)), at: iso() } : no('no_data_yet'), freshness: dead ? 'stale' : old > aged ? 'aged' : 'fresh', fresh: own ? 'S10' : 'P30',
@@ -245,7 +246,7 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
     const rows = names.map((ref) => {
       const x = newest(ref) as Value;
       const busy = x.value.busy === true;
-      const job = busy && typeof x.value.what === 'string' ? { what: x.value.what as V.JobKind, ...(typeof x.value.card === 'string' ? { card: x.value.card } : {}) } : {};
+      const job = busy && typeof x.value.what === 'string' ? { what: x.value.what as V.JobKind, ...(typeof x.value.card === 'string' ? { card: x.value.card } : {}), ...(typeof x.value.since === 'string' ? { since: x.value.since } : {}) } : {};
       return { name: short(ref), host: hosts.get(short(ref)) as string, online: x.value.online === true, busy, at: x.at, ...job };
     });
     const at = rows.map((r) => r.at).sort().at(-1) as string;

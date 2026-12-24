@@ -86,7 +86,7 @@ export type ServiceView = { id: string; label: string; status: ServiceRowStatus;
 export type ServicesView = { services: ServiceView[]; attention: { count: number; names: string[] }; next_changes: string[] };
 export type DiskCard = { mount: string; used_pct: Readout<number>; size_gb: Readout<number>; free_gb: Readout<number> };
 /** What a job on a machine does: it picks the machine room's picture. */
-export type JobKind = 'test' | 'typecheck' | 'build' | 'deploy' | 'e2e' | 'lint' | 'other';
+export type JobKind = 'test' | 'typecheck' | 'build' | 'deploy' | 'e2e' | 'lint' | 'other' | 'unknown';
 export type MachineCard = {
   name: string;
   age_s: Readout<number>;
@@ -102,7 +102,7 @@ export type MachineCard = {
   mem_used_pct: Readout<number>;
   mem_avail_gb: Readout<number>;
   iowait_pct: Readout<number>;
-  heavy?: Readout<{ used: number; total: number; queued?: number; /** What runs in which slot; a slot that is in use and not listed runs something unknown. */ jobs?: { slot: number; kind: JobKind; card?: string }[] }>;
+  heavy?: Readout<{ used: number; total: number; queued?: number; /** What runs in which slot, and since when. */ jobs?: { slot: number; kind: JobKind; card?: string; since?: string }[] }>;
   disks: DiskCard[];
   containers?: { group: string; up: Readout<number>; total: Readout<number>; down?: string[] }[];
   worst_disk: Readout<{ mount: string; used_pct: number }>;
@@ -263,7 +263,7 @@ export type CockpitView = {
   metrics?: MetricsView;
   /** The needs-you queue (oldest first): decisions, items held by you, items waiting on a person. One list for the pill, rail, left nav and queue panel. */
   needs_you?: QueueRow[];
-  runners: { rows: { name: string; host: string; online: boolean; busy: boolean; at: string; what?: JobKind; card?: string }[]; online: Readout<number>; busy: Readout<number>; total: number };
+  runners: { rows: { name: string; host: string; online: boolean; busy: boolean; at: string; what?: JobKind; card?: string; since?: string }[]; online: Readout<number>; busy: Readout<number>; total: number };
   hosts: { name: string; runners: string[]; online: number; busy: number; at: string }[];
   /** `ci` and `release` are not there on the page of a project that runs no checks or releases nothing. */
   ci?: { running: Readout<number>; runs_today: Readout<number>; failed_today: Readout<number>; last: Partial<Record<'check' | 'deploy' | 'e2e' | 'other', LastRun>>; e2e_last?: Readout<LastRun> };

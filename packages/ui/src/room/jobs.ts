@@ -1,8 +1,46 @@
 // The words and facts of the machine room's pictures, the same on the desk and on the phone. It only names what the views say.
 import type { FxKind, WorldInput } from '@tiller/world';
 
-const WORDS: Record<FxKind, string> = { test: '测试', typecheck: '类型检查', build: '构建', deploy: '部署', e2e: '端到端测试', lint: '代码检查', other: '其他任务', ai: 'AI 干活', fault: '故障' };
+type T = (zh: string) => string;
 
-export const fxWords = (t: (s: string) => string): NonNullable<WorldInput['fxWords']> => Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, t(v)]));
+const WORDS: Record<FxKind, string> = { test: '测试', typecheck: '类型检查', build: '构建', deploy: '部署', e2e: '端到端测试', lint: '代码检查', other: '其他任务', unknown: '看不出在做什么', ai: 'AI 干活', fault: '故障' };
 
-export const fxLegend = (t: (s: string) => string): { kind: FxKind; label: string }[] => (Object.keys(WORDS) as FxKind[]).map((kind) => ({ kind, label: t(WORDS[kind]) }));
+export const fxWords = (t: T): NonNullable<WorldInput['fxWords']> => Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, t(v)]));
+
+export const fxLegend = (t: T): { kind: FxKind; label: string }[] => (Object.keys(WORDS) as FxKind[]).map((kind) => ({ kind, label: t(WORDS[kind]) }));
+
+/** How long a job has run; "unknown" when its start is not known. */
+export function ranFor(t: T, since: string | undefined, now: number): string {
+  const ms = since ? now - Date.parse(since) : NaN;
+  if (Number.isNaN(ms)) return t('已经多久：看不出');
+  return ms < 60_000 ? t('已经不到 1 分钟') : t('已经 {n} 分钟').replace('{n}', String(Math.floor(ms / 60_000)));
+}
+
+/**
+ * What the pointer is told over one job: where, what, for which card, how long, and which AI runs it. `who` null: the
+ * job has an AI that cannot be told; left out: no AI is asked for (a CI job).
+ */
+export function jobTip(t: T, now: number, head: string, job: { kind: FxKind; card?: string; since?: string }, who?: string | null): string {
+  return [`${head} · ${t(WORDS[job.kind])}`, `${t('卡')}: ${job.card ?? t('看不出')}`, ranFor(t, job.since, now), ...(who === undefined ? [] : [`AI: ${who ?? t('看不出')}`])].join('\n');
+}
+
+export const slotHead = (t: T, slot: number): string => t('重任务位 {n}').replace('{n}', String(slot));
+
+/** One line for each bay: what runs in it, or that it is empty, or that its job cannot be read. */
+export function bayTips(t: T, now: number, heavy: { used: number; total: number; jobs?: { slot: number; kind: FxKind; card?: string; since?: string }[] }, who: (card: string | undefined) => string | null): string[] {
+  return Array.from({ length: heavy.total }, (_, i) => {
+    const job = heavy.jobs?.find((j) => j.slot === i + 1);
+    if (job) return jobTip(t, now, slotHead(t, i + 1), job, who(job.card));
+    // without a list of the slots, the first `used` are the ones drawn as taken
+    return `${slotHead(t, i + 1)} · ${t(!heavy.jobs && i < heavy.used ? '看不出在做什么' : '空着')}`;
+  });
+}
+
+export const queueTip = (t: T, n: number): string => t('{n} 个任务在等重任务位').replace('{n}', String(n));
+
+export const fanTip = (t: T, name: string, cpu: number | null): string => `${name} · ${t('风扇')}\nCPU ${cpu === null ? t('看不出') : `${Math.round(cpu)}%`}`;
+
+export function rackTip(t: T, now: number, r: { name: string; online: boolean; busy: boolean; what?: FxKind; card?: string; since?: string }): string {
+  if (r.online && r.busy) return jobTip(t, now, r.name, { kind: r.what ?? 'unknown', ...(r.card ? { card: r.card } : {}), ...(r.since ? { since: r.since } : {}) });
+  return `${r.name} · ${t(r.online ? '空闲' : '离线')}`;
+}

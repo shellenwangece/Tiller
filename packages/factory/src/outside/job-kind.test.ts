@@ -25,8 +25,9 @@ test('a slot in use says what its heavy call runs and on which card, never the c
   mkdirSync(join(root, 'worktrees', 'req-12-1', 'packages'), { recursive: true });
   writeFileSync(join(slots, 'slot.1.lock'), '');
   writeFileSync(join(slots, 'slot.2.lock'), '');
-  writeFileSync(join(slots, 'slot.2.meta'), `pid=${own}\n`);
+  writeFileSync(join(slots, 'slot.2.meta'), `pid=${own}\nstart=1800000000\n`);
   writeFileSync(join(proc, own, 'cmdline'), 'bash\0/home/x/.local/bin/heavy\0npx\0vitest\0--secret=1\0');
   symlinkSync(join(root, 'worktrees', 'req-12-1', 'packages'), join(proc, own, 'cwd'));
-  expect(heavySlots(slots, proc)).toEqual({ heavy_used: 1, heavy_total: 2, 'heavy_job:2:test:REQ-12': 1 });
+  expect(heavySlots(slots, proc)).toEqual({ heavy_used: 1, heavy_total: 2, 'heavy_job:2:test:REQ-12': 1800000000 });
+  expect(['pnpm lint', 'pnpm e2e', 'pnpm --filter web e2e:nightly'].map(commandKind)).toEqual(['lint', 'e2e', 'e2e']);
 });

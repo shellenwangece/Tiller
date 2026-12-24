@@ -1183,6 +1183,15 @@ const EN: Record<string, string> = {
   '其他任务': 'Other job',
   'AI 干活': 'Active agents',
   '故障': 'Fault',
+  '看不出在做什么': 'Unknown job',
+  '看不出': 'unknown',
+  '已经多久：看不出': 'Run time unknown',
+  '已经不到 1 分钟': 'Running under 1 min',
+  '已经 {n} 分钟': 'Running {n} min',
+  '重任务位 {n}': 'Build slot {n}',
+  '空着': 'empty',
+  '{n} 个任务在等重任务位': 'Waiting for a build slot: {n}',
+  '风扇': 'fan',
 };
 
 /** English words that data or code put on screen; the Chinese UI shows these instead (brand names stay). */

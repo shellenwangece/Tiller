@@ -380,13 +380,13 @@ export class Github {
   }
 
   /** Which job each busy runner runs now. A runner nothing is said about keeps an unknown job. */
-  private async atWork(): Promise<Map<string, { what: JobKind; card?: string }>> {
+  private async atWork(): Promise<Map<string, { what: JobKind; card?: string; since?: string }>> {
     const { workflow_runs } = await this.rest<{ workflow_runs: Run[] }>('/actions/runs?status=in_progress&per_page=20');
-    const out = new Map<string, { what: JobKind; card?: string }>();
+    const out = new Map<string, { what: JobKind; card?: string; since?: string }>();
     for (const run of workflow_runs) {
-      const { jobs } = await this.rest<{ jobs: { name?: string; status?: string; runner_name?: string | null }[] }>(`/actions/runs/${run.id}/jobs?per_page=100`);
+      const { jobs } = await this.rest<{ jobs: { name?: string; status?: string; runner_name?: string | null; started_at?: string | null }[] }>(`/actions/runs/${run.id}/jobs?per_page=100`);
       const card = cardOf(run.head_branch ?? '');
-      for (const j of jobs) if (j.status === 'in_progress' && j.runner_name) out.set(j.runner_name, { what: ciKind(`${run.name ?? ''} ${j.name ?? ''}`), ...(card ? { card } : {}) });
+      for (const j of jobs) if (j.status === 'in_progress' && j.runner_name) out.set(j.runner_name, { what: ciKind(`${run.name ?? ''} ${j.name ?? ''}`), ...(card ? { card } : {}), ...(j.started_at ? { since: j.started_at } : {}) });
     }
     return out;
   }
