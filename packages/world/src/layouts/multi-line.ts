@@ -43,6 +43,10 @@ const COL_AIR = 9;
 const ROW_AIR = 22;
 /** A machine's platform is this wide, with the gap to the next; the machine room holds two or three side by side. */
 const BAY_DX = 30;
+/** Half the width of the PR check island: its station and floor round it. */
+const GATES = 9;
+/** Between two buildings of the release road: an island's edge can run half way and both keep floor to spare. */
+const ROAD_GAP = CLEAR + 2;
 /** Clear floor between the things on a platform, and round its edge. */
 const BAY_GAP = 4;
 /** Floor in front of a platform for the AIs that wait for CI. */
@@ -115,6 +119,9 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const [west, north, east, south] = [0, 1, 2, 3].map((i) => Math.max(5, ...reach.map((b) => Math.abs(b[i] as number)))) as [number, number, number, number];
   const STEP = Math.ceil(west + east + COL_AIR);
   const ROW = Math.ceil(north + south + ROW_AIR);
+  /** From a column's point to the island edge west of it, and east of it. */
+  const left = STEP / 2 + (west - east) / 2;
+  const right = STEP - left;
   const reviewCol = mainAll.findIndex((s) => s.kind === 'review' || s.kind === 'check');
   const gateCol = mainAll.findIndex((s) => s.kind === 'gate');
   // the machine room is its own district across the lines: platforms one behind the other, a rail on each side
@@ -140,7 +147,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const z0 = 0;
   const zOf = (li: number) => z0 + li * ROW;
   const gx = reviewCol >= 0 ? xOf(reviewCol) : null;
-  const room = gx === null ? null : { x0: gx + 6, x1: gx + ROOM + 4 };
+  const room = gx === null ? null : { x0: gx + GATES + 1, x1: gx + ROOM + 8 };
   const deepOf = (m: (typeof all)[number]) => need(rowsOf(m), BAY_GAP)[1];
   const trunkZ = Math.max((zOf(0) + zOf(n - 1)) / 2, waits ? z0 - 6 + deepOf(waits) + AISLE : 0);
   const bendOf = (li: number) => (room ? trunkZ - zOf(li) : 0);
@@ -216,10 +223,10 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const w = BIG[s.kind]?.[1] ?? 10;
     const half = GROW * (w / 2 + (s.kind === 'done' ? 2.5 : 1));
     places.push({ s, x: run + half, w });
-    run += 2 * half + CLEAR;
+    run += 2 * half + ROAD_GAP;
   }
   // the launch corner east of the belts: a production hall with no road to it stands there
-  const cx0 = campus ? Math.max(end + 2, run - CLEAR / 2) : Math.max(end, gateX) + 2;
+  const cx0 = campus ? Math.max(end + 2, run - ROAD_GAP / 2) : Math.max(end, gateX) + 2;
   const cx = cx0 + CLEAR + grown([0, 0, 16.2, 1])[2] / 2 - 4;
   const cx1 = campus ? cx0 : cx + 18;
   let hallBox: Box | null = null;
@@ -254,13 +261,14 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // middle of the plant is busy when the factory is; meeting rooms (one per open meeting) in a west block
   const benches = seats(o.benches ?? 0, BENCH_MIN, BENCH_CAP);
   const meets = seats(o.meetings ?? 0, MEET_MIN, MEET_CAP);
-  const hx1 = gx === null ? end : gx - 5;
-  const hx0 = -15;
+  const hx1 = gx === null ? end : gx - GATES;
+  const hx0 = -20;
   const benchCols = Math.max(3, Math.floor((hx1 - 3 - (hx0 + 4)) / BENCH_DX) + 1);
   const benchZ0 = zMax + Math.ceil(south) + CLEAR + 8;
-  const mx = hx0 - CLEAR - 10;
-  const mx0 = mx - 13;
+  const half = Math.ceil(sizeOf(roomBox(0, 0, 0.7))[0] / 2 + 2.2 + CLEAR);
   const mx1 = hx0 - 1;
+  const mx = mx1 - half;
+  const mx0 = mx - half;
   const benchSlots: Vec3[] = Array.from({ length: benches }, (_, i) => [hx0 + 4 + (i % benchCols) * BENCH_DX, 0, benchZ0 + Math.floor(i / benchCols) * BENCH_DZ] as Vec3);
   // machine room: one walled platform per machine with floor between them; no belt crosses one. Here they only take
   // their ground: where they stand is settled once the floor of the room is known
@@ -282,11 +290,11 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const z = ZONE_OF[site && p.kind === 'accept' ? 'deploy' : p.kind];
     if (!z || z[0] === 'prod') continue;
     const prev = runs[runs.length - 1];
-    if (prev && prev.id === z[0]) prev.x1 = p.x + STEP / 2;
+    if (prev && prev.id === z[0]) prev.x1 = p.x + right;
     else if (prev) {
-      prev.x1 = Math.max(prev.x1, p.x - STEP / 2);
-      runs.push({ id: z[0], label: z[1], color: z[2], lift: z[3], x0: p.x - STEP / 2, x1: p.x + STEP / 2 });
-    } else runs.push({ id: z[0], label: z[1], color: z[2], lift: z[3], x0: p.x - STEP / 2, x1: p.x + STEP / 2 });
+      prev.x1 = Math.max(prev.x1, p.x - left);
+      runs.push({ id: z[0], label: z[1], color: z[2], lift: z[3], x0: p.x - left, x1: p.x + right });
+    } else runs.push({ id: z[0], label: z[1], color: z[2], lift: z[3], x0: p.x - left, x1: p.x + right });
   }
   // benches, then the rooms and scenery, then the yard: each pushed clear of what is already there
   for (const b of benchSlots) take(benchBox(b[0], b[2]), 0.5);
@@ -324,7 +332,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     for (let ci = 0; ci + 1 < mainXs.length && made < 6; ci++) {
       const rx = ((mainXs[ci] as number) + (mainXs[ci + 1] as number)) / 2;
       const box = roomBox(rx, rz, 0.3);
-      if (gi % 2 !== ci % 2 || rx + 6 > hx1 || push(box, taken, 0, 1)) continue;
+      if (gi % 2 !== ci % 2 || rx + 9 > hx1 || push(box, taken, 0, 1)) continue;
       take(box);
       sc.push({ k: 'glass', x: rx, z: rz, sc: 0.3 });
       made++;
@@ -367,7 +375,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   zones.push({ id: 'hall', label: '开发间', box: [hx0, top, hx1, benchZ0 - 5], color: '#8fb0f0', lift: 0.5 });
   zones.push({ id: 'bench', label: 'AI 工位', box: [hx0, benchZ0 - 5, hx1, yZ], sign: [(hx0 + hx1) / 2, 0, yZ - 0.6], color: '#9fc2ee', lift: 0.55 });
   if (gx !== null && room) {
-    zones.push({ id: 'gates', label: 'PR 检查', box: zBox(gx - 5, gx + 5), sign: [gx, 0, z0 - 7.4], color: '#a79ae8', lift: 0.8 });
+    zones.push({ id: 'gates', label: 'PR 检查', box: zBox(gx - GATES, gx + GATES), sign: [gx, 0, z0 - 7.4], color: '#a79ae8', lift: 0.8 });
     zones.push({ id: 'room', label: '机房', box: zBox(room.x0, room.x1), sign: [(room.x0 + room.x1) / 2, 0, yZ - 0.6], color: '#98a6c4', lift: 0.4 });
   }
   const lastRun = runs[runs.length - 1];
@@ -380,7 +388,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       const z = ZONE_OF[s.kind];
       if (!z) continue;
       const prev = side[side.length - 1];
-      const east = x + GROW * (w / 2 + (s.kind === 'done' ? 2.5 : 1)) + CLEAR / 2;
+      const east = x + GROW * (w / 2 + (s.kind === 'done' ? 2.5 : 1)) + ROAD_GAP / 2;
       if (prev && prev.id === z[0]) prev.box[2] = east;
       else side.push({ id: z[0], label: z[1], color: z[2], lift: z[3], box: [prev ? prev.box[2] : gateX + 1, top, east, Math.min(yZ, campusEnd)] });
     }
@@ -408,7 +416,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const prodZ = ZONE_OF.prod as [string, string, string, number];
   zones.push(...side);
   if (rowB) zones.push({ id: 'yard', label: '外部服务', box: [hx0, yZ, campus ? cx1 : lastRun ? lastRun.x1 : cx0, deep], color: '#aab6cc', lift: 0.35 });
-  if (hallBox && !campus) zones.push({ id: prodZ[0], label: prodZ[1], box: zBox(lastRun ? lastRun.x1 : cx0, cx1, true), color: prodZ[2], lift: prodZ[3] });
+  if (hallBox && !campus) zones.push({ id: prodZ[0], label: prodZ[1], box: zBox(lastRun ? lastRun.x1 : cx0, Math.max(cx1, (lastRun ? lastRun.x1 : cx0) + sizeOf(houseFoot(hallBox))[0] + 14), true), color: prodZ[2], lift: prodZ[3] });
 
   // building lots: rooms of row A, services of the strip, the production hall in the corner
   const lots: NonNullable<Layout['lots']> = [...lotA, ...lotB];

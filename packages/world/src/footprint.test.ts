@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Campus, type BigKind, type Pen } from './campus.ts';
-import { bigFoot, BELT_CLEAR, CLEAR, benchBox, footprints, GROW, houseFoot, MACHINE, multiLineLayout, overlaps, RACK, resolveLine, roomBox, runBoxes, sizeOf, SLOT, stationBox, type Box, type Size } from './index.ts';
+import { bigFoot, BELT_CLEAR, CLEAR, benchBox, footprints, GROW, houseFoot, MACHINE, multiLineLayout, overlaps, RACK, resolveLine, roomBox, runBoxes, sizeOf, slab, SLOT, stationBox, type Box, type Size } from './index.ts';
 import { drawStation, MODEL_TOP, type Model } from './stations.ts';
 
 /** A plant as busy as it gets: four lines, four CI machines with heavy slots, meetings, many services, AI benches. */
@@ -35,6 +35,9 @@ describe('nothing stands in anything else (REQ-691)', () => {
       const runs = [...L.lines.flatMap((l) => runBoxes(resolveLine(l).pts, l.road ? 1.8 : 0.9).map((box) => ({ id: l.id, box }))), ...(L.roads ?? []).flatMap((r) => runBoxes(r, 1.8).map((box) => ({ id: 'road', box })))];
       const free = all.filter((f) => !/^(station|bay|lot site:prod)/.test(f.id));
       expect(free.flatMap((f) => runs.filter((r) => overlaps(f.box, r.box, BELT_CLEAR - 0.01)).map((r) => `${f.id} / ${r.id}`))).toEqual([]);
+      // every thing stands wholly on one island, with floor to spare round it
+      const floors = L.zones!.filter((z) => z.color && z.id !== 'south').map((z) => slab(z.box));
+      expect(all.filter((f) => !floors.some((s) => f.box[0] >= s[0] + 0.99 && f.box[1] >= s[1] + 0.99 && f.box[2] <= s[2] - 0.99 && f.box[3] <= s[3] - 0.99)).map((f) => `${f.id} ${f.box.map(Math.round)}`)).toEqual([]);
       // every thing stands on the floor of the plant
       const zones = L.zones!.map((z) => z.box);
       const [x0, z0, x1, z1] = [Math.min(...zones.map((z) => z[0])), Math.min(...zones.map((z) => z[1])), Math.max(...zones.map((z) => z[2])), Math.max(...zones.map((z) => z[3]))];

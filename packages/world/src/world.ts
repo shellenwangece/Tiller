@@ -6,7 +6,7 @@
 // Cost control: nothing is drawn while the page is hidden or the world is covered; sprites are drawn from
 // the smallest baked level that has the pixels the screen needs; crews above a threshold collapse to one
 // counted sprite per station. Frame and draw-call counters are exposed for the perf script.
-import { GROW, houseFoot, SLOT, spread } from './footprint.ts';
+import { GROW, houseFoot, slab, SLOT, spread } from './footprint.ts';
 import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
 import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
@@ -2314,7 +2314,7 @@ export class World {
       // raised platforms, back to front
       for (const z of [...zones].sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1])) {
         if (!z.color || z.id === 'south') continue;
-        const [bx0, bz0, bx1, bz1] = [z.box[0] + 2.2, z.box[1] + 0.45, z.box[2] - 2.2, z.box[3] - 0.45];
+        const [bx0, bz0, bx1, bz1] = slab(z.box);
         const h = z.lift ?? 0.5;
         this.softShadow(bx0, bz0, bx1, bz1, 3, -1.79, 1, false);
         const g = c.createLinearGradient(this.SX(bx0, h, bz0), this.SY(bx0, h, bz0), this.SX(bx1, h, bz1), this.SY(bx1, h, bz1));

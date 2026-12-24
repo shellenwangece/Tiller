@@ -130,3 +130,6 @@ export function grid(box: Box, n: number, size: Size): Size[][] {
   const cols = Math.min(n, fit(w, size[0]), Math.max(Math.ceil(n / fit(d, size[1])), Math.round(Math.sqrt((n * w) / d))));
   return Array.from({ length: Math.ceil(n / cols) }, (_, i) => Array.from({ length: Math.min(cols, n - i * cols) }, () => size));
 }
+
+/** The floor a zone really has: its platform is drawn this far inside the zone's box. */
+export const slab = ([x0, z0, x1, z1]: Box): Box => [x0 + 2.2, z0 + 0.45, x1 - 2.2, z1 - 0.45];
