@@ -16,6 +16,8 @@ type Lit = { ref: string; code: string; on: string; phase: 'lit' | 'given'; text
 const TURN_MS = 30 * 60_000;
 /** A witness that said no or nothing is asked again after this. */
 const ASK_AGAIN_MS = 60_000;
+/** A time the coordinator named for the card holds the phone until it is there, if it is this near: a farther one only puts it off. */
+const NAMED_MS = 48 * 60 * 60_000;
 /** A card that waited this long for the coordinator rings the phone, once. */
 const PHONE_MS = 4 * 60 * 60_000;
 /** A push that did not get through is sent again after so long. */
@@ -123,7 +125,10 @@ export class Alerts {
     const now = clock.now();
     const worked = agentHeld(log);
     for (const w of coordinatorWaits(log)) {
-      if (worked.has(w.card) || later(w.since, PHONE_MS) >= now) continue;
+      // a card that waits for a named time (the run of tonight, REQ-704) is not one that nobody sees to
+      const wait = log.one(`SELECT kind, data ->> 'person' AS person, data ->> 'check_at' AS at FROM event WHERE card = ? AND kind IN ('wait', 'wait_end') ORDER BY pos DESC LIMIT 1`, w.card);
+      const named = wait?.kind === 'wait' && wait.person === null && String(wait.at) > now && String(wait.at) <= later(now, NAMED_MS);
+      if (worked.has(w.card) || named || later(w.since, PHONE_MS) >= now) continue;
       await this.ringOnce(`push:coordinator:${w.card}:${w.since}`, 'Tiller: waiting for the coordinator', `${w.card} has waited for the coordinator for over 4 hours`, w.card);
     }
   }

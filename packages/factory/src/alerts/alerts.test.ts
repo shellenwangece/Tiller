@@ -537,6 +537,17 @@ describe('a card that waits for the coordinator', () => {
     expect([f.codes().includes(ID), waitRings(f)]).toEqual([true, 1]);
   });
 
+  test('the phone is silent while a time named for the card is near and not there yet', async () => {
+    const f = asks();
+    await f.go(1);
+    f.put(2, { kind: 'wait', card: 'A-1', data: { by: 'coordinator', until: f.at(900), check_at: f.at(900), note: 'after the run of tonight' } });
+    await f.go(3);
+    await f.go(600);
+    expect(waitRings(f)).toBe(0);
+    await f.go(901);
+    expect(waitRings(f)).toBe(1);
+  });
+
   test('a delay that somebody clears hands the card back, and ends the wait', async () => {
     const f = asks();
     await f.go(1);
