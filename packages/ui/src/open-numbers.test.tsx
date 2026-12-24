@@ -114,7 +114,7 @@ test('the version line: a title keeps its brackets, and nothing goes out tonight
   const box = mount(<Versions v={v as never} t={t} />);
   expect([...box.querySelectorAll('[data-part="ready"] button')].map((b) => b.textContent)).toEqual(['服务顾问（SA）可以取消已开票的工单', '手机端（Android）扫不出车架号']);
   expect(box.textContent).not.toContain('今晚要上线');
-  expect(one(box, '.ver-line > .tonight').textContent).toBe('验过，等进 main');
+  expect(one(box, '.ver-line > .ready').textContent).toContain('验过');
 });
 
 const card = (s: string, h: string, d?: string) => ({ t: 't', l: 'main', s, h, g: 'G-1', ...(d ? { d } : {}) });

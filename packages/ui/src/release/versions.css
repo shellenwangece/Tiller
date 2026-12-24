@@ -1,7 +1,8 @@
 /* The version line (REQ-651): one line with four stops, names above and below by turns, and the three lists under it.
-   Mint goes to production next, amber is looked at, grey waits. Colours are the tokens of c34.css. */
+   Mint is in production and nothing else, cobalt
+   is accepted and not there yet, amber is looked at, grey waits. Colours are the tokens of c34.css. */
 .ver{container-type:inline-size;font:13px/1.4 var(--sans);color:var(--ink);font-feature-settings:"tnum"}
-/* the stops stand at 0, 40, 70 and 100 %; the line runs through the middle, at 79px */
+/* the line runs through the middle, at 79px; the stops stand where the changes between them put them */
 .ver-line{position:relative;height:158px}
 .ver-stop{position:absolute;top:0;height:64px;display:flex;flex-direction:column;align-items:center;text-align:center;white-space:nowrap}
 .ver-stop b{font-size:15px;line-height:19px}
@@ -11,23 +12,23 @@
 .ver-stop.production>i{left:0;margin:0}
 .ver-stop.main,.ver-stop.dev{top:94px}
 .ver-stop:is(.main,.dev)>i{top:-23px}
-.ver-stop.main{left:40%;transform:translateX(-50%)}
-.ver-stop.test{left:70%;transform:translateX(-50%)}
+.ver-stop:is(.main,.test){transform:translateX(-50%)}
 .ver-stop.dev{right:0;align-items:flex-end;text-align:right}
 .ver-stop.dev>i{left:auto;right:0;margin:0}
-.ver-stop.main b{color:var(--mint)}.ver-stop.main>i{border-color:var(--mint)}
+.ver-stop.production b{color:var(--mint)}.ver-stop.production>i{border-color:var(--mint)}
+.ver-stop.main b{color:var(--cobalt)}.ver-stop.main>i{border-color:var(--cobalt)}
 .ver-stop.test b{color:var(--amber)}.ver-stop.test>i{border-color:var(--amber)}
 .ver-line>span{position:absolute;top:57px;height:25px;font-size:11.5px;font-weight:600;white-space:nowrap;text-align:center}
 .ver-line>span::after{content:"";position:absolute;left:0;right:0;top:19px;height:6px;background:currentColor}
-.ver-line>.tonight{left:8px;width:calc(40% - 8px);color:var(--mint)}
-.ver-line>.verifying{left:40%;width:30%;color:var(--amber)}
-.ver-line>.tonight[data-none]{color:var(--ink2);opacity:.6}
-.ver-line>.queued{left:70%;right:8px;color:var(--ink2)}
+.ver-line>:is(.tonight,.ready){color:var(--cobalt)}
+.ver-line>.verifying{color:var(--amber)}
+.ver-line>.queued{color:var(--ink2)}
+.ver-line>[data-none]{color:var(--ink2);opacity:.6}
 
 .ver-parts{display:grid;gap:8px;margin-top:8px}
 @container (min-width:620px){.ver-parts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ver-part{border-left:4px solid var(--ink2);border-radius:8px;background:rgba(255,255,255,.05);padding:8px 10px;min-width:0}
-.ver-part.tonight,.ver-part.ready{border-color:var(--mint);background:rgba(53,208,162,.09)}
+.ver-part.tonight,.ver-part.ready{border-color:var(--cobalt);background:rgba(91,140,255,.1)}
 .ver-part.verifying{border-color:var(--amber);background:rgba(242,201,76,.08)}
 .ver .ver-part h3{display:flex;align-items:baseline;gap:6px;margin:0 0 4px;font-size:13.5px}
 .ver-part h3 b{font-size:18px}

@@ -787,6 +787,7 @@ const EN: Record<string, string> = {
   '验过了，还没进 main': 'Accepted, not in main yet',
   '验过，自动进 {main}': 'Accepted, into {main}',
   '验过，等进 {main}': 'Accepted, not in {main}',
+  '验过': 'Accepted',
   '夜间自动测试出问题的有 {n} 项': '{n} problems in the nightly tests',
   '今晚要上线': 'Going live tonight',
   '验收中': 'In QA',

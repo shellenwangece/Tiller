@@ -88,9 +88,16 @@ function Part({ id, name, cards, t, open }: { id: string; name: string; cards: V
   );
 }
 
-function Stop({ id, name, at, note, t }: { id: string; name: string; at: { sha: string; at?: string } | undefined; note?: string | undefined; t: T }) {
+/** The share of the line each stretch gets: by its changes, with room for its word even when there is none. */
+function widths(counts: number[]): number[] {
+  const min = 48 / counts.length;
+  const all = counts.reduce((a, b) => a + b, 0);
+  return counts.map((n) => min + (100 - min * counts.length) * (all ? n / all : 1 / counts.length));
+}
+
+function Stop({ id, name, at, note, x, t }: { id: string; name: string; at: { sha: string; at?: string } | undefined; note?: string | undefined; x?: number; t: T }) {
   return (
-    <div className={`ver-stop ${id}`} data-stop={id} title={at?.sha.slice(0, 7)}>
+    <div className={`ver-stop ${id}`} data-stop={id} title={at?.sha.slice(0, 7)} style={x === undefined ? undefined : { left: `${x}%` }}>
       <b>{name}</b>
       {at?.at ? <Time iso={at.at} /> : <small>{t('未知')}</small>}
       {note ? <small>{t(note)}</small> : null}
@@ -104,18 +111,28 @@ export function Versions({ v, t, open }: { v: View; t: T; open?: Open }) {
   // nothing is said to go out tonight while the release branch holds nothing production lacks
   const tonight = v.tonight.length > 0;
   const ready = v.auto ? '验过，自动进 {main}' : '验过，等进 {main}';
+  // one point while both are the same build: a line between them would read as something on its way
+  const legs = [
+    ...(same ? [] : [{ id: 'tonight', n: v.tonight.length, word: tonight ? t('今晚要上线') : '' }]),
+    { id: 'ready', n: v.ready.length, word: t(same ? ready : '验过').replace('{main}', v.names.main) },
+    { id: 'verifying', n: v.verifying.length, word: t('验收中') },
+    { id: 'queued', n: v.queued.length, word: t('排队中') },
+  ];
+  const w = widths(legs.map((l) => l.n));
+  const from = (i: number): number => w.slice(0, i).reduce((a, b) => a + b, 0);
+  const at = (id: string): number => from(legs.findIndex((l) => l.id === id));
   return (
     <div className="ver" data-testid="versions">
       <div className="ver-line">
-        <Stop id="production" name={t('生产')} at={v.production} note={v.production_at ? t('每天 {time} 上线').replace('{time}', v.production_at) : undefined} t={t} />
-        <Stop id="main" name={v.names.main} at={v.main} note={same === undefined ? undefined : same ? '和生产一样' : '比生产新'} t={t} />
-        <Stop id="test" name={t('测试站')} at={v.test} t={t} />
+        <Stop id="production" name={same ? `${t('生产')} = ${v.names.main}` : t('生产')} at={v.production} note={v.production_at ? t('每天 {time} 上线').replace('{time}', v.production_at) : undefined} t={t} />
+        {same ? null : <Stop id="main" name={v.names.main} at={v.main} note={same === undefined ? undefined : '比生产新'} x={at('ready')} t={t} />}
+        <Stop id="test" name={t('测试站')} at={v.test} x={at('queued')} t={t} />
         <Stop id="dev" name={v.names.dev} at={v.dev} t={t} />
-        <span className="tonight" data-none={tonight || v.ready.length ? undefined : true}>
-          {tonight ? t('今晚要上线') : v.ready.length ? t(ready).replace('{main}', v.names.main) : null}
-        </span>
-        <span className="verifying">{t('验收中')}</span>
-        <span className="queued">{t('排队中')}</span>
+        {legs.map((l, i) => (
+          <span key={l.id} className={l.id} data-none={l.n ? undefined : true} style={{ left: `${from(i)}%`, width: `${w[i]}%` }}>
+            {l.n ? `${l.word} ${l.n}` : l.word}
+          </span>
+        ))}
       </div>
       <div className="ver-parts">
         {tonight ? <Part id="tonight" name="今晚要上线" cards={v.tonight} t={t} open={open} /> : null}
