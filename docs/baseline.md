@@ -70,20 +70,27 @@ The copy of the log in memory and the writer thread are gone; the baseline proce
 Note: times vary with other work on the machine. Disk bytes are unchanged.
 
 **The whole service is over 200 MiB.** The baseline process has no web server thread and loads no readers. The service
-as `tiller up` assembles it (`makers.ts`, a made-up log, no repositories) took:
+as `tiller up` assembles it (`makers.ts`, 1,000 cards, no repositories) is measured by
+`pnpm measure:service 1000000 <empty folder>`. The process
+writes the log itself first (peak then 143 MiB), and that counts in its peak.
 
-| events | peak RSS | settled |
-|---|---|---|
-| 10,000 | 324 MB | 229 MB |
-| 1,000,000 | 298 MB | about 280 MB while the pages were read |
+| 1,000,000 events | peak at the first views | peak after every round | settled |
+|---|---|---|---|
+| as it is | 231 MiB | 269 MiB | 217 MiB |
+| every setting tried at once | 188 MiB | 240 MiB | 172 MiB |
 
-So the target of 200 MiB holds for the log and the parts, not for the service. What is over it does not grow with the
-history: it is there with 10,000 events. It is the loaded code (119 MB before the log is opened), the second thread and
-V8's heap (134 MB at the first views, 42 MB later). Getting under needs work on those, not on the database. The service
-of before this change was not measured in the same way. With a million events the start took about 230 s to the first
-views, nearly all in the views' queries.
+So the target of 200 MiB holds for the log and the parts (`packages/factory/src/state/memory.test.ts`), **not for the
+service**; getting the whole service under it is REQ-722. The main thread is the one writer of `log.db`: there is no
+writer thread of its own. The second row is SQLite with a 2 MB
+page cache and a 16 MB soft heap limit, the HTTP thread without tsx, V8 with `--optimize-for-size`, `--single-threaded-gc`,
+`--no-maglev` and `--no-turbofan`, and glibc with `MALLOC_ARENA_MAX=2` and both malloc thresholds at 128 KiB. It is not
+taken: it is still 40 MiB over, it made the run a quarter slower, and the glibc settings work only from outside the
+process. What is in the peak: the loaded code (about 118 MiB before the log is opened), the second thread, V8's heap and
+what the rounds after the first views take from malloc. Getting under needs less loaded code (a built service, no tsx) and
+rounds that do not all run at once over views of every card; the database is not where it is. The service of before this
+change was not measured in the same way. With a million events the start took about 230 s to the first views.
 
-Going back: the file is the same as before, so reverting the commit and restarting is enough. Two processes never write
+Going back: the file is the same as before, so reverting 25b7fcf9 and restarting is enough. Two processes never write
 it (`daemon.lock`).
 
 What stood out on the day of the numbers above: with 10,000 cards one dispatch round with its views takes about 50 s, and the main thread answers nothing
