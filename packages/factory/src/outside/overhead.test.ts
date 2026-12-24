@@ -1,8 +1,10 @@
 // Which calls are the factory's overhead (REQ-669): by trigger and deed, never by who made them.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
+import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import type { EventIn } from '../contract/events.ts';
 import { codexRunOf, didOf, isTillerReview, REVIEW_BRIEF,triggerOf, whyOf } from './overhead.ts';
 import { Usage } from './usage.ts';
@@ -142,13 +144,60 @@ describe('overhead', () => {
     const woken = say('t2', '<task-notification>done</task-notification>');
     const agent = (rows: object[] = []): object[] => [say('a1', 'brief', { isSidechain: true }), call('before'), ...rows, call('edits', ['Edit', { file_path: '/w/a.ts' }])];
     const launch = (description: string): object => call('d', ['Agent', { description }, 'launch']);
-    // a card the person named is theirs, whoever woke the one who hands the task on; a card they never named is not
-    expect(await judge([say('t1', 'ship req-7', { origin: { kind: 'human' } }), woken, launch('REQ-7 chores')], agent())).toMatchObject({ d: 'notice', before: '-', edits: '-' });
-    expect(await judge([say('t1', 'go'), woken, launch('REQ-7 chores')], agent())).toMatchObject({ before: 'notice', edits: 'notice' });
+    // the card in a task name says nothing: the coordinator has no task name, so it cannot count for an agent only
+    expect(await judge([say('t1', 'ship req-7', { origin: { kind: 'human' } }), woken, launch('REQ-7 chores')], agent())).toMatchObject({ d: 'notice', before: 'notice', edits: 'notice' });
     // a message of the person's turn makes the agent theirs from there on; one of a woken turn does not
     const sent = { type: 'attachment', uuid: 'm', attachment: { type: 'queued_command', prompt: 'also ship it', origin: { kind: 'coordinator' } } };
     const send = call('s', ['SendMessage', { to: 'x1', message: 'also ship it' }]);
     expect(await judge([woken, launch('triage'), say('t3', 'and release'), send], agent([sent]))).toMatchObject({ before: 'notice', edits: '-' });
     expect(await judge([woken, launch('triage'), send], agent([sent]))).toMatchObject({ before: 'notice', edits: 'notice' });
+  });
+  test('work on an asked card is judged alike for the coordinator, an agent and a reviewer', async () => {
+    const triggers = { notice: '<task-notification>done</task-notification>', hook: 'Stop hook feedback:\nwork left' };
+    const copy = '/w/req-7-1';
+    const deeds: [string, string, boolean][] = [['/w', 'cat a.ts', false], ['/w', `cat ${copy}/a.ts`, true], [copy, 'cat a.ts', true], [copy, 'git push', true]];
+    const row = (type: string, payload: object): object => ({ type, timestamp: at, payload });
+    for (const [why, text] of Object.entries(triggers)) {
+      for (const [cwd, command, theirs] of deeds) {
+        const dir = makeTemp('overhead-who');
+        const [claude, codex] = [join(dir, 'c'), join(dir, 'x')];
+        const sub = join(claude, 'p', SESSION, 'subagents');
+        mkdirSync(sub, { recursive: true });
+        mkdirSync(codex);
+        const does = (id: string): object => ({ ...call(id, bash(command)), cwd });
+        writeFileSync(join(claude, 'p', `${SESSION}.jsonl`), lines([say('t1', 'ship req-7', { origin: { kind: 'human' } }), say('t2', text), does('coordinator'), call('d', ['Agent', { description: 'REQ-7 chores' }, 'launch']), call('run', bash(`codex exec -C ${cwd} "review it"`))]));
+        writeFileSync(join(sub, 'agent-x1.jsonl'), lines([say('a1', 'brief', { isSidechain: true }), does('agent')]));
+        writeFileSync(join(sub, 'agent-x1.meta.json'), JSON.stringify({ description: 'REQ-7 chores', toolUseId: 'launch' }));
+        writeFileSync(join(codex, 'rollout-r.jsonl'), lines([row('session_meta', { id: 'r', cwd }), row('event_msg', { type: 'user_message', message: 'review it' }), row('response_item', { type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: ['bash', '-lc', command] }) }), row('token_usage_record', { response_id: 'reviewer', usage: { input_tokens: 10, output_tokens: 1 } })]));
+        const usage = new Usage({ home: dir, since: '', prefixes: [], tools: ['claude-code', 'codex'], roots: { 'claude-code': claude, codex }, now: () => Date.parse('2026-05-20T12:30:00.000Z') });
+        const got: EventIn[] = [];
+        for (let i = 0; i < 4; i++) got.push(...(await usage.read()));
+        const judged = Object.fromEntries(got.flatMap((e) => (e.kind === 'turn_use' ? e.data.ids!.map((id) => [id, e.data.why ?? '-']) : [])));
+        const want = why === 'hook' ? 'hook' : theirs ? '-' : 'notice';
+        expect({ why, cwd, command, coordinator: judged.coordinator, agent: judged.agent, reviewer: judged.reviewer }).toEqual({ why, cwd, command, coordinator: want, agent: want, reviewer: want });
+      }
+    }
+  });
+  test('a card is the person\'s from when they ask for it, whichever file is read first', async () => {
+    const woken = say('t1', '<task-notification>done</task-notification>');
+    const work = { ...call('early', bash('cat a.ts')), cwd: '/w/req-7-1', timestamp: '2026-05-20T11:00:00.000Z' };
+    const asks = say('t2', 'ship req-7', { origin: { kind: 'human' }, timestamp: at });
+    expect(await judge([woken, call('d', ['Agent', {}, 'launch']), asks], [say('a1', 'brief', { isSidechain: true }), work])).toMatchObject({ early: 'notice' });
+  });
+  test('a report cut with --until reads the same after the files have grown', { timeout: SPAWN_TIMEOUT }, () => {
+    const home = makeTemp('overhead-until');
+    const project = join(home, '.claude/projects/p');
+    mkdirSync(project, { recursive: true });
+    const file = join(project, `${SESSION}.jsonl`);
+    const report = (): string => execFileSync(process.execPath, ['--import', './tools/ts.mjs', 'packages/factory/src/outside/overhead-report.ts', SESSION, '--until', '2026-05-21'], { cwd: join(import.meta.dirname, '../../../..'), env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    const big = { type: 'assistant', sessionId: 's', cwd: '/w', version: '2.1.0', timestamp: at, message: { id: 'one', model: 'claude-opus-x', usage: { input_tokens: 2_000_000, output_tokens: 1 }, content: [] } };
+    const rows = [say('t1', 'go'), big];
+    writeFileSync(file, lines(rows));
+    utimesSync(file, new Date(at), new Date(at));
+    const first = report();
+    expect(first).toContain('all tokens\t2.00M');
+    // the session goes on two months later: its file is newer, the rows before the cut are the same
+    writeFileSync(file, lines([...rows, { ...call('two'), timestamp: '2026-07-20T12:00:00.000Z' }]));
+    expect(report()).toBe(first);
   });
 });

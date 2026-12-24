@@ -8,7 +8,7 @@ import type { DataIn, EventIn } from '../contract/events.ts';
 import { quotaRef } from '../contract/ports.ts';
 import { Refused } from './net.ts';
 import { askClaudeQuota, home } from './read.ts';
-import { cardsIn, claudeRow, codexRunOf, didOf, isFault, isTillerReview, isWatch, sayKey, triggerOf, whyOf, type Did, type Handed, type Turn, type Why } from './overhead.ts';
+import { cardsIn, claudeRow, codexRunOf, copyOf, didOf, isFault,isTillerReview, isWatch, sayKey, triggerOf, whyOf, type Did, type Handed, type Turn, type Why } from './overhead.ts';
 import type { Job } from './reader.ts';
 import type { Start } from './settings.ts';
 
@@ -25,8 +25,8 @@ type Run = { at: string; dir?: string | undefined; names?: string[] | undefined;
 const RUN_MS = 20 * 60_000;
 /** The calls of one turn with one reason, in ten minutes. */
 type Part = { use: Use; ids: string[] };
-type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name. */ asked: Record<string, 1>; runs: Run[]; sent: Record<string, number> };
-type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `card`: the card in its task name; `say`: a message to an agent. */ launches: { id: string; watch: boolean; card?: string | undefined; say?: string | undefined }[]; /** Cards its tools were given. */ names: string[]; /** Codex runs its commands start. */ runs: Pick<Run, 'dir' | 'names'>[] };
+type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name, and since when. */ asked: Record<string, string>; runs: Run[]; sent: Record<string, number> };
+type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `say`: a message to an agent. */ launches: { id: string; watch: boolean; say?: string | undefined }[]; /** Cards its tools were given. */ names: string[]; /** Codex runs its commands start. */ runs: Pick<Run, 'dir' | 'names'>[] };
 const zero = (): Use => ({ input: 0, output: 0, cache_read: 0, cache_create: 0, calls: 0, usd: 0 });
 
 const MIN = 60_000;
@@ -62,9 +62,8 @@ function claudeCall(line: string, ref: string, ours: (cwd: string) => boolean): 
   const did = tools.reduce<Did>((all, x) => ({ ...all, ...didOf(x.name ?? '', x.input) }), {});
   const launches = tools.flatMap((x) => {
     if (!x.id || !LAUNCHES.test(x.name ?? '')) return [];
-    const i = (x.input ?? {}) as { run_in_background?: unknown; description?: unknown; message?: unknown };
-    const card = /^(?:Agent|Task)$/.test(x.name ?? '') ? cardsIn(String(i.description ?? ''))[0] : undefined;
-    return [{ id: x.id, watch: i.run_in_background === true && isWatch(x.input), card, say: x.name === 'SendMessage' && typeof i.message === 'string' ? sayKey(i.message) : undefined }];
+    const i = (x.input ?? {}) as { run_in_background?: unknown; message?: unknown };
+    return [{ id: x.id, watch: i.run_in_background === true && isWatch(x.input), say: x.name === 'SendMessage' && typeof i.message === 'string' ? sayKey(i.message) : undefined }];
   });
   const names = tools.length ? cardsIn(JSON.stringify(tools.map((x) => x.input))) : [];
   const runs = tools.flatMap((x) => codexRunOf(x.input, d.cwd ?? '') ?? []);
@@ -155,7 +154,7 @@ async function tail(path: string, place: Place, size: number, row: (line: string
   }
 }
 
-/** What Claude Code keeps beside the transcript of an agent: the card in its task name, and the call that launched it. */
+/** What Claude Code keeps beside the transcript of an agent: the card in its task name (for the link to the card), and the call that launched it. */
 const metaOf = (transcript: string): Promise<{ card?: string | undefined; launch?: string | undefined }> =>
   readFile(transcript.replace(/\.jsonl$/, '.meta.json'), 'utf8').then((t) => {
     const m = JSON.parse(t) as { description?: unknown; toolUseId?: unknown };
@@ -177,12 +176,12 @@ export class Usage {
   /** Rows before this are in the log, or older than any page looks back. */
   private readonly floor: string;
 
-  constructor(private readonly o: { home: string; since: string; prefixes: string[]; tools: Tool[]; roots?: Record<Tool, string>; now?: () => number; /** Of the files found, those to read; a report of some sessions. */ only?: (path: string) => boolean }) {
+  constructor(private readonly o: { home: string; since: string; /** No row is too old; a report reads the same however late it runs. */ whole?: boolean;prefixes: string[]; tools: Tool[]; roots?: Record<Tool, string>; now?: () => number; /** Of the files found, those to read; a report of some sessions. */ only?: (path: string) => boolean }) {
     this.roots = o.roots ?? { 'claude-code': join(homedir(), '.claude/projects'), codex: join(homedir(), '.codex/sessions') };
     this.file = join(o.home, 'usage-read.json');
     const month = new Date(this.now()).toISOString().slice(0, 7);
     const back = [`${month}-01`, new Date(this.now() - 15 * 86_400_000).toISOString().slice(0, 10)].sort()[0] as string;
-    this.floor = o.since > back ? `${o.since.slice(0, 15)}0:00.000Z` : back;
+    this.floor = o.whole ? '' : o.since > back ? `${o.since.slice(0, 15)}0:00.000Z` : back;
   }
   private now(): number {
     return (this.o.now ?? Date.now)();
@@ -203,7 +202,10 @@ export class Usage {
     const fault = had ? had.fault : t?.fault;
     if (t && !had) t.fault = false;
     const turn = had ? had.turn : t?.id;
-    const why = turn ? whyOf(trigger, did, fault === true, !!did.card && !!this.state.asked[did.card]) : undefined;
+    // a call is in the copy it names, else in the one its transcript runs in
+    const card = did.card ?? copyOf(c.cwd);
+    const since = card ? this.state.asked[card] : undefined;
+    const why = turn ? whyOf(trigger, did, fault === true, since !== undefined && since <= c.at) : undefined;
     place.calls[c.id] = { minute, use, did, turn, why, trigger, fault };
     const ids = Object.keys(place.calls);
     if (ids.length > 6) delete place.calls[ids[0] as string];
@@ -225,8 +227,9 @@ export class Usage {
     move(why, use, 1);
   }
 
-  private ask(cards: string[]): void {
-    for (const card of cards) this.state.asked[card] = 1;
+  /** The earliest time stays: files are not read in the order of their rows. */
+  private ask(cards: string[], at: string): void {
+    for (const card of cards) if (!((this.state.asked[card] ?? '~') <= at)) this.state.asked[card] = at;
   }
 
   /** Every file is looked for once a minute; those that grew lately are read every time. */
@@ -287,29 +290,24 @@ export class Usage {
       await tail(path, place, st.size, (line) => {
         try {
           if (tool === 'claude-code' && (line.includes('"type":"user"') || line.includes('"queued_command"'))) {
-            const d = JSON.parse(line) as Parameters<typeof claudeRow>[0] & { isSidechain?: boolean };
+            const d = JSON.parse(line) as Parameters<typeof claudeRow>[0] & { isSidechain?: boolean; timestamp?: string };
             if (id[2] || !d.isSidechain) {
               const before = place.turn?.id;
               place.turn = claudeRow(d, place.turn, place.from, !!id[2], (launch) => this.state.launches[launch]);
               // the person's own words
-              if (!id[2] && d.type === 'user' && d.origin?.kind === 'human' && place.turn && !place.turn.why && place.turn.id !== before) this.ask(cardsIn(JSON.stringify(d.message?.content)));
+              if (!id[2] && d.type === 'user' && d.origin?.kind === 'human' && place.turn && !place.turn.why && place.turn.id !== before) this.ask(cardsIn(JSON.stringify(d.message?.content)), d.timestamp ?? '');
             }
             return;
           }
           const r = tool === 'codex' ? codexRow(line, place, this.ours, this.state.runs) :{ call: claudeCall(line, `claude-code:${id[1]}${id[2] ? `/${id[2]}` : ''}`, this.ours) };
           if (r.call) {
             const why = place.turn?.why;
-            if (!why && !id[2]) this.ask(r.call.names);
-            for (const { id: launch, watch, card, say } of r.call.launches) {
-              // a task on a card the person asked for is theirs, whatever woke the one who hands it on
-              this.state.launches[launch] = watch ? 'watch' : card && this.state.asked[card] ? '' : (why ?? '');
+            if (!why && !id[2]) this.ask(r.call.names, r.call.at);
+            for (const { id: launch, watch, say } of r.call.launches) {
+              this.state.launches[launch] = watch ? 'watch' : (why ?? '');
               if (say && !why) this.state.launches[say] = '';
             }
-            for (const { dir, names } of r.call.runs) {
-              // as for an agent: a run in the copy of a card the person asked for is theirs
-              const card = dir ? didOf('Edit', { file_path: `${dir}/x` }).card : undefined;
-              this.state.runs.push({ at: r.call.at, dir, names, from: card && this.state.asked[card] ? '' : (why ?? '') });
-            }
+            for (const { dir, names } of r.call.runs) this.state.runs.push({ at: r.call.at, dir, names, from: why ?? '' });
             this.add(r.call, place);
           }
           if (r.call && !place.told) {

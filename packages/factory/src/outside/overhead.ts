@@ -32,6 +32,8 @@ const DELIVER = /^\s*(?:\w+=\S*\s+)*(?:heavy\s+)?(?:git\s+(?:-C\s+\S+\s+)?(?:add
 const SHIP = /^\s*(?:\w+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?(?:merge|push)\b|gh\s+pr\s+(?:create|merge)\b)/;
 /** The copy of a card: a folder or a branch named after it and its run. */
 const COPY = /(?:\/|\s-b\s+)([a-z][a-z0-9]{0,5}-\d{1,5})-\d{1,3}(?![\w-])/i;
+/** The card whose copy a path or a command is in. */
+export const copyOf = (text: string): string | undefined => COPY.exec(text)?.[1]?.toUpperCase();
 const EDITS = /^(?:Edit|Write|MultiEdit|NotebookEdit|apply_patch)$/;
 /** Handing the person a result. */
 const HANDS = /^(?:SendUserFile|Artifact)$/;
@@ -88,7 +90,7 @@ export function codexRunOf(input: unknown, cwd: string): { dir?: string | undefi
 export function didOf(tool: string, input: unknown): Did {
   const x = (input ?? {}) as { command?: unknown; file_path?: unknown };
   if (HANDS.test(tool)) return { deliver: true, ship: true };
-  const copy = COPY.exec(typeof x.file_path === 'string' ? x.file_path : commandOf(input, tool === 'exec'))?.[1]?.toUpperCase();
+  const copy = copyOf(typeof x.file_path === 'string' ? x.file_path : commandOf(input, tool === 'exec'));
   const card = copy ? { card: copy } : {};
   // a note to the agent's own memory is no result
   if (EDITS.test(tool)) return /\/memory\//.test(String(x.file_path ?? '')) ? {} : { deliver: true, ...card };

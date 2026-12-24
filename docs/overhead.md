@@ -17,12 +17,13 @@ Who made the call (coordinator, agent, reviewer) does not matter.
   was not read.
 - A watch that ends in the middle of the person's turn takes the turn from there on, until the person speaks. The end of other
   work does not.
-- An agent has the matter of the call that launched it. Two things make it the person's: the card in its task name is one the
-  person asked for (their words or the calls made for them named it), or a message from a turn of theirs gives it more to do.
+- An agent has the matter of the call that launched it. A message from a turn of the person's gives it more to do and makes
+  it theirs from there on. The card in its task name says nothing: the coordinator has no task name, so the same work
+  would count for one and not for the other.
 - A Codex run (a reviewer) has the matter of the call that started it, as an agent does. Its rollout names no launcher, so
   what it is told is matched to the last `codex exec`, or script named `codex*.sh`, at most 20 minutes before: in the
-  folder the command spells out (`-C`, `cd`), else naming the numbers a script was given. A run in the copy of a card the
-  person asked for is theirs. A run nothing matches (a worker of its own) is judged by its own turns.
+  folder the command spells out (`-C`, `cd`), else naming the numbers a script was given. A run nothing matches (a worker
+  of its own) is judged by its own turns.
 - The write-time review Tiller starts itself (`jobs/review.ts`, `… pull request repo#n, …`) checks a result on its way to
   the person: not overhead.
 
@@ -34,14 +35,17 @@ Who made the call (coordinator, agent, reviewer) does not matter.
 2. The tool before it was refused or broke (hook, permission, API, disk, memory): **fault**.
 3. A hook or an alarm started its matter: **hook**, **alert**.
 4. It brought a result to its place (merge, push, pull request, a file handed to the person), or worked in the copy of a card
-   the person asked for (a worktree or branch like `req-637-5`): not overhead.
+   the person had asked for by then (a worktree or branch like `req-637-5`, named by the call or else the folder its
+   transcript runs in): not overhead. One rule for the coordinator, an agent and a reviewer.
 5. Else its matter: the person's is not overhead; the factory's is, **also when it wrote code and committed it**.
 
 ## Known limits
 
 - **The cause of a failed card is known only when somebody has read it.** Rework that a fault of the factory caused, on a
   card the person asked for, is not seen as overhead. It takes a model or a mark on the card.
-- The cards a person asked for are those their turns name. A card a turn only looked at counts too.
+- The cards a person asked for are those their words and the coordinator's calls for them name. A card a turn only looked at
+  counts too. A card that only an agent's own calls name does not.
+- Work on an asked card outside its copy, in a turn the factory started, counts as overhead, whoever does it.
 - Every hook counts as the factory's, also one the person set up.
 - A command is recognised by its name. A wrapper script with another name is not seen.
 - A file written by a shell redirect is not seen as a result.
@@ -59,11 +63,34 @@ npm run overhead -- ec93535f --until 2026-12-24T03:00 [--sample FILE [--salt WOR
 ```
 
 It runs the reader's own code on the transcripts, and counts the Codex runs those sessions started. `--blind` leaves out
-what the rules said, for the one who judges.
+what the rules said, for the one who judges. No row is too old for it, so a run months later reads the same.
 
 ## Baseline: session `ec93535f` with its agents, until 2026-12-24T03:00 UTC, 145.94M tokens
 
-**The baseline is 27.11M tokens, 18.6%.** The user accepted it on 12-24, with the spot check at 47 of 50.
+**The baseline is 38.93M of 156.57M tokens, 24.9%,** with the spot check at 44 of 50. The user accepted both on 12-24.
+The other choice was to keep the rule by task name (17.7%, 47 of 50), where the same work was no overhead when an agent
+did it and overhead when the coordinator did.
+
+| count | all tokens | overhead | share | spot check |
+|---|---|---|---|---|
+| before the change of 12-24: Claude Code only, task names count | 145.94M | 27.11M | 18.6% | 47/50 |
+| with the 2 Codex runs, task names count | 156.57M | 27.74M | 17.7% | 47/50 |
+| **baseline: one rule whoever does it** | 156.57M | 38.93M | 24.9% | 44/50 |
+
+| reason (baseline) | tokens | share | calls |
+|---|---|---|---|
+| inbox | 25.56M | 16.3% | 178 |
+| hook | 5.88M | 3.8% | 26 |
+| bookkeeping | 5.50M | 3.5% | 30 |
+| fault | 1.36M | 0.9% | 13 |
+| peer | 0.62M | 0.4% | 3 |
+
+Of the rise from 17.7%, 9.67M is the task names and 1.52M is that a card asked for later no longer covers earlier work
+(it did for agents, whose files were read after their parent's).
+
+### How the count got here
+
+The numbers below are Claude Code only, of 145.94M, under the rules of each step.
 
 | count | overhead | share |
 |---|---|---|
@@ -72,9 +99,9 @@ what the rules said, for the one who judges.
 | a notice has the cause of its launch; a watch in the middle of a turn marked one call | 21.89M | 15.0% |
 | a watch in the middle of a turn takes the turn | 40.56M | 27.8% |
 | by whose matter it serves | 26.26M | 18.0% |
-| **now: looking beside a command of the books is bookkeeping** | 27.11M | 18.6% |
+| looking beside a command of the books is bookkeeping | 27.11M | 18.6% |
 
-| reason (now) | tokens | share | calls |
+| reason (at 18.6%) | tokens | share | calls |
 |---|---|---|---|
 | inbox | 13.74M | 9.4% | 97 |
 | hook | 5.88M | 4.0% | 26 |
@@ -86,12 +113,12 @@ The old page showed this share in dollars; here all are in tokens.
 
 ### With the reviewers
 
-The numbers above, which the user accepted, hold Claude Code only: the report read no Codex rollout, and the reader did
-not see what a newer rollout is told, so it judged none of their calls. Both are read now. The same session, same cut:
+The count of 18.6% holds Claude Code only: the report read no Codex rollout, and the reader did not see what a newer
+rollout is told, so it judged none of their calls. Both are read now. The same session and cut, under the rules of then:
 
 | count | all tokens | overhead | share |
 |---|---|---|---|
-| accepted: Claude Code only | 145.94M | 27.11M | 18.6% |
+| Claude Code only | 145.94M | 27.11M | 18.6% |
 | with the 2 Codex runs the session started | 156.57M | 27.74M | 17.7% |
 
 One run was started by an inbox turn (a review, +0.63M inbox), one by the person's request. Claude Code's own calls are
@@ -99,8 +126,12 @@ judged as before. Of 156.57M, the old count stays 76.67M: 49.0%.
 
 ## Spot check of 50 calls
 
-**47 right, 3 wrong (rows 3, 26, 35).** The bar is 47: the user took an independent AI check in place of a manual one,
-and on 12-24 accepted 47 of 50.
+**44 right, 6 wrong (rows 3, 4, 16, 26, 35, 44).** The bar is 44: the user took an independent AI check in place of a
+manual one, and on 12-24 accepted 24.9% with 44 of 50. In rows 4, 16 and 44 an agent did chores for a release the person
+wanted, in a turn the inbox started, outside the card's copy. The rule by task name had them right (47 of 50).
+
+The `counter` column is what the rules say now. The judges ruled before the rule by task name was taken out; the three
+rows it moved were not judged again, since their verdicts are about the call, not the counter.
 
 The sample is the 50 calls with the lowest SHA-256 of `indep669-6` + id, drawn from Claude Code's calls (before Codex
 runs were counted; the same salt now may draw a few others). Two AIs that did not write the rules (Sonnet 5.6,
@@ -114,7 +145,7 @@ differed from the counter on 7 rows. The second ruled on those from the facts, n
 | 1 | Kf4VBGKhtaygW4ZCv3X | - | no | | answers the user's complaint about the waiting cards |
 | 2 | KmERfeq2qFGEcN21axv | - | no | | checks work the user asked for |
 | 3 | KmvNyna71vBQv2frBXt | - | yes | yes | **wrong:** REQ-488 failed again; the cause was Tiller's verifier reading only the last 64KB |
-| 4 | KgnavpZoeAxagPpchWM | - | no | | acceptance spec so a product PR can merge |
+| 4 | KgnavpZoeAxagPpchWM | inbox | no | | **wrong:** acceptance spec so a product PR can merge |
 | 5 | KePQoVoNgYebhNHZybX | - | no | | a rename the user asked for |
 | 6 | KhwPVcFWULEDBBL3br2 | - | no | | answers a question of the user |
 | 7 | KkKScEEYVX4tw8bYk5x | - | yes | no | the user asked to deal with the parked cards |
@@ -126,7 +157,7 @@ differed from the counter on 7 rows. The second ruled on those from the facts, n
 | 13 | KjCgoh1nrECzWYUfktb | - | no | | checks a fix the user asked for |
 | 14 | Kddpck52FwyNvzuJBNU | - | no | | work of REQ-481 |
 | 15 | KjJbcpB28zEymAr4BVU | - | no | | answers a question of the user |
-| 16 | Ki76QEPCp6ctGkgZwhz | - | no | | fixes a failed card |
+| 16 | Ki76QEPCp6ctGkgZwhz | inbox | no | | **wrong:** fixes a failed card |
 | 17 | Kiuy42QE3jesTUVp5GW | - | yes | no | sets the card to P0 as the user said |
 | 18 | KhMS1iKt1KBARN8DqC8 | - | no | | code of a feature the user asked for |
 | 19 | Kj17X9bCNjdhVR5TbCS | - | no | | answers the user |
@@ -154,7 +185,7 @@ differed from the counter on 7 rows. The second ruled on those from the facts, n
 | 41 | KhpwHr9AK6wqc8wvRBU | - | no | | a fix the user asked for |
 | 42 | KoWsS83S5tbwWY9ZEsV | - | no | | work of REQ-670 |
 | 43 | KoLtFxXe4kHGKzKubTq | - | yes | no | opens the card the user had just asked for |
-| 44 | KgJjm7TEwnXhuU7qnsv | - | no | | release chores |
+| 44 | KgJjm7TEwnXhuU7qnsv | inbox | no | | **wrong:** release chores |
 | 45 | KoXi1rwUQ2QdLza7ijK | - | no | | work of REQ-670 |
 | 46 | Ki3AFJCBeEoZX2VihMq | - | no | | answers the user |
 | 47 | KhTzTX1Cwt6sxCQYwcd | - | no | | commits a fix |
@@ -165,4 +196,4 @@ differed from the counter on 7 rows. The second ruled on those from the facts, n
 Earlier samples: `indep669-5` was 46 of 50 (rows 2, 5, 9 and 23 wrong); `blind669-5` 44; the verifier's own 47. Of the four,
 row 23 is now bookkeeping. Rows 2 (rework a fault of the factory caused) and 5 (a look at the product in a turn the inbox
 started) need the cause, which no rule reads. In row 9 the person's request for a release had reached the agent before the
-call, so the counter keeps it.
+call, so the counter keeps it. These earlier scores are of the rules of their day, with the task name counting.

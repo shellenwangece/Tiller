@@ -33,7 +33,7 @@ const now = Math.max(...files.map((f) => statSync(f).mtimeMs)) + 3_600_000;
 const home = await mkdtemp(join(tmpdir(), 'overhead-'));
 // every Codex rollout is read, and those a call of these sessions started are counted
 const codex = join(homedir(), '.codex/sessions');
-const usage = new Usage({ home, since: '', prefixes: [], tools: ['claude-code', 'codex'], roots: { 'claude-code': root, codex }, now: () => now, only: (p) => files.includes(p) || p.startsWith(codex) });
+const usage = new Usage({ home, since: '', whole: true, prefixes: [], tools: ['claude-code', 'codex'], roots: { 'claude-code': root, codex }, now: () => now, only: (p) => files.includes(p) || p.startsWith(codex) });
 const read: EventIn[] = [];
 for (let quiet = 0; quiet < 4; ) {
   const got = (await usage.read()).filter((e) => (e.kind === 'usage' || e.kind === 'turn_use') && e.src && (e.at as string) < until);
