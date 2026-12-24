@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- The cleaning ends a `vite`, `serve`, `sirv`, `live-server` or `browser-sync` preview also when a package manager's shim started it, and ends a waiting loop or watch script once the Claude Code session that started it no longer runs (REQ-546).
 - No alert waits for somebody without a sound: one that nobody took for 30 minutes (or whose ETA ran over by 30 minutes) now rings the phone once, besides standing in the person's queue. One place of Tiller failing three times in ten minutes lights `tiller-sick`. A lit `card-stuck` goes out when a worker with a living process or an agent of the coordinator takes the card; it stayed lit before. A lit `your-word-waiting` goes out when the card is sent to work or closed (REQ-362).
 - Two kinds of false alert about cards and merges (REQ-675). One no longer lights within half an hour after you or the coordinator dealt with the card, and after a start none lights before GitHub and the branches were read again (ten minutes at most). Commits that wait in no merge are counted from the end of the last run on the card.
 - The efficiency page says when the daily comparison of the states runs next (`下次测量`), and shows that block also before the first measure (REQ-516).

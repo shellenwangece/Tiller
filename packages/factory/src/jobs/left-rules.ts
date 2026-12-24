@@ -31,10 +31,19 @@ export function isPreview(argv: string[]): boolean {
   const [prog = '', script = ''] = programs(argv);
   if (/^python/.test(prog)) return argv.some((a, i) => a === '-m' && argv[i + 1] === 'http.server') || /^(serve|preview)([-_][\w-]*)?\.py$/.test(script);
   if (prog === 'php') return argv.includes('-S');
-  const name = script || prog;
+  // what the shim of a package manager starts is the package's own file, not the command's name
+  const file = argv.slice(1).find((a) => !a.startsWith('-')) ?? '';
+  const [, pack] = /\/(vite|serve|live-server|sirv|browser-sync)(?:-cli)?\/(?:bin\/vite\.js|build\/main\.js|live-server\.js|bin\.js|dist\/bin\.js)$/.exec(file) ?? [];
+  const name = pack ?? (script || prog);
   if (name === 'next') return argv.includes('dev') || argv.includes('start');
   if (name === 'vite') return !argv.includes('build');
   return /^(http-server|serve|live-server|sirv|browser-sync)$/.test(name) || /^(serve|preview|static)([-_][\w-]*)?\.(m?js|cjs|ts|mts)$/.test(name);
+}
+/** A waiting loop or watch script is made of shells and what they wait in, and of nothing else. */
+export function waitsAs(argv: string[]): 'shell' | 'sleeper' | undefined {
+  const [prog = ''] = programs(argv);
+  if (/^(sh|bash|dash|zsh)$/.test(prog)) return 'shell';
+  return /^(sleep|inotifywait|tail)$/.test(prog) ? 'sleeper' : undefined;
 }
 /** The command as it may be written down: shell text, `a=b` and whatever could be a key stay out. */
 export function shortCommand(argv: string[]): string {
@@ -53,11 +62,12 @@ export type Proc = {
   /** Its folder was removed, or belongs to a test run that ended; since how many minutes; and whether the path is there again. */
   gone: Known; gone_min?: number; path_back: boolean;
   tty: boolean; unit?: string; ci: boolean; /** An agent started it, or it works in a worktree or session folder. */ ai: boolean;
+  waits?: 'shell' | 'sleeper'; /** The session that started it no longer runs: since how many minutes. */ over_min?: number;
   listens: { port: number; idle_min: number | 'unknown' }[];
   /** What of it could not be read. It may be what keeps it, or what runs below it. */
   unread?: string;
 };
-export type LeftVerdict = Verdict & { doubt?: true; rule?: 'gone' | 'preview' };
+export type LeftVerdict = Verdict & { doubt?: true; rule?: 'gone' | 'preview' | 'over' };
 const keep = (why: string): LeftVerdict => ({ go: false, why });
 const doubt = (why: string): LeftVerdict => ({ go: false, doubt: true, why });
 
@@ -88,6 +98,18 @@ export function procVerdicts(procs: Proc[], c: { self: number; unit?: string; li
     const unread = (all: Proc[]): Proc | undefined => all.find((a) => a.unread && a.role !== 'init');
     const not = c.blind ?? unread(up)?.unread;
     if (not) return keep(`could not be read: ${not}`);
+    // a loop or a script nobody waits for any more. One that listens goes by the rules of a server
+    if (p.gone === false && p.over_min !== undefined && !p.listens.length) {
+      if (up.some((a) => a.role === 'session')) return keep('its session runs');
+      const at = up.findIndex((a, i) => i > 0 && a.role === 'init');
+      if ((at < 0 ? up.at(-1) : up[at - 1]) !== p) return keep('a part of a larger task');
+      const all = task(p);
+      const below = unread(all);
+      if (below) return keep(`could not be read below it: ${below.unread}`);
+      if (p.over_min < MINUTES.gone) return keep('its session ended a moment ago');
+      if (!all.every((m) => m.waits && m.over_min !== undefined && !m.listens.length && !m.role) || !all.some((m) => m.waits === 'sleeper')) return doubt('its session ended, it does more than wait');
+      return all.some((m) => m.tty) ? doubt('its session ended, it has a terminal') : { go: true, rule: 'over', why: 'a waiting loop, its session ended' };
+    }
     if (p.gone === false) {
       if (used < MINUTES.preview) return keep('in use');
       const idle = `nobody connected for ${Math.floor(used / 60)} h`;
@@ -111,7 +133,7 @@ export function procVerdicts(procs: Proc[], c: { self: number; unit?: string; li
     if (all.some((m) => m.gone !== true)) return doubt('its folder was removed, other parts of the same task still have theirs');
     return { go: true, rule: 'gone', why: 'its working folder was removed' };
   };
-  return procs.filter((p) => p.gone !== false || (p.ai && p.listens.length > 0)).map((p) => ({ p, up: chain(p) })).sort((a, b) => a.up.length - b.up.length || a.p.pid - b.p.pid).map(({ p, up }) => ({ proc: p, v: verdict(p, up) }));
+  return procs.filter((p) => p.gone !== false || p.over_min !== undefined || (p.ai && p.listens.length > 0)).map((p) => ({ p, up: chain(p) })).sort((a, b) => a.up.length - b.up.length || a.p.pid - b.p.pid).map(({ p, up }) => ({ proc: p, v: verdict(p, up) }));
 }
 
 /** `managed`: compose or a CI service made it. `volatile`: stopping it would lose the data. */

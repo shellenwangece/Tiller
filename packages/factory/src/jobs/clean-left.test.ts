@@ -19,7 +19,8 @@ const planted: number[] = [];
 afterEach(() => {
   for (const p of planted.splice(0)) {
     try {
-      process.kill(p, 'SIGKILL');
+      // its whole group, which `setsid` gave it: what it started would outlive it
+      process.kill(-p, 'SIGKILL');
     } catch {
       // ended by the test
     }
@@ -215,6 +216,36 @@ describe('processes', { timeout: SPAWN_TIMEOUT }, () => {
   });
 });
 
+test('a waiting loop ends after its session did; one of a running session, one that does more than wait and one without a list of sessions stay', { timeout: SPAWN_TIMEOUT }, async () => {
+  const w = world();
+  const sessions = join(w.root, 'sessions');
+  mkdirSync(sessions);
+  writeFileSync(join(sessions, '1.json'), JSON.stringify({ sessionId: 'runs' }));
+  const by = (id: string) => ({ env: { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: id } });
+  // the second command keeps the shell from becoming the sleep
+  const loop = 'while :; do sleep 600; done';
+  const [done, live, unknown, works] = [await w.plant('done', loop, by('ended')), await w.plant('live', loop, by('runs')), await w.plant('unknown', loop), await w.plant('works', 'node -e "setTimeout(()=>{},600000)"; true', by('ended'))];
+  // any other process of ours may end between the list and the read
+  const statOf = (pid: number): string => {
+    try {
+      return readFileSync(`/proc/${pid}/stat`, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const child = async (p: { pid: number }, name: string): Promise<void> => waitFor(async () => (await ownPids()).some((x) => statOf(x).includes(`(${name}) S ${p.pid} `)), name);
+  await child(done, 'sleep');
+  expect(await w.end()).toEqual([]);
+  w.settings.scratch = { root: join(w.root, 'scratch'), sessions };
+  expect(await w.find()).toEqual([]);
+  w.later(21);
+  const found = await w.find();
+  expect(found.map((f) => [f.args.pid, f.go, f.why])).toEqual(expect.arrayContaining([[done.pid, true, 'a waiting loop, its session ended'], [works.pid, false, 'its session ended, it does more than wait']]));
+  expect(found).toHaveLength(2);
+  expect(await w.end()).toEqual(['process 1']);
+  expect(await Promise.all([done, live, unknown, works].map(lives))).toEqual([false, true, true, true]);
+});
+
 test('test databases: one without a session for two days is stopped by its id and never removed; a used one is not', async () => {
   const id = (c: string): string => c.repeat(64);
   const sessions: Record<string, number> = { [id('a')]: 5, [id('b')]: 5 };
@@ -256,7 +287,10 @@ describe('the rules alone', () => {
   test('programs are known by name, also behind an interpreter; a command is written down without what could be a key', () => {
     expect([roleOf(['node', '/x/bin/claude']), roleOf(['postgres: writer']), roleOf(['/usr/lib/systemd/systemd']), roleOf(['node', 'server.js'])]).toEqual(['session', 'database', 'init', undefined]);
     expect([isPreview(['python3', '-m', 'http.server']), isPreview(['node', '/x/node_modules/.bin/vite']), isPreview(['node', 'vite', 'build']), isPreview(['node', 'api.js'])]).toEqual([true, true, false, false]);
-    expect(shortCommand(['/usr/bin/node', '--token', 'abc', 'A=1', '/a/b/server.js', '-p', '80', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'])).toBe('node server.js -p 80');
+    // what the shims of a package manager really start
+    for (const file of ['/x/node_modules/.bin/../vite/bin/vite.js', '/x/node_modules/.pnpm/vite@8/node_modules/vite/bin/vite.js', '/x/node_modules/serve/build/main.js', '/x/node_modules/sirv-cli/bin.js', '/x/node_modules/live-server/live-server.js', '/x/node_modules/browser-sync/dist/bin.js']) expect(isPreview(['node', file]), file).toBe(true);
+    expect([isPreview(['node', '/x/node_modules/vite/bin/vite.js', 'build']), isPreview(['node', '/x/api/build/main.js']), isPreview(['node', '/x/tool/bin.js'])]).toEqual([false, false, false]);
+    expect(shortCommand(['/usr/bin/node','--token', 'abc', 'A=1', '/a/b/server.js', '-p', '80', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'])).toBe('node server.js -p 80');
     expect(shortCommand(['bash', '-c', 'echo secret'])).toBe('bash');
   });
   test('a database is stopped only when it is idle, made for a test and keeps its data', () => {

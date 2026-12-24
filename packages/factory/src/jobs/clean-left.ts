@@ -7,7 +7,7 @@ import { signal, stopContainer } from '../effects/clean.ts';
 import type { CleanDeps } from './clean.ts';
 import { alive, got, openFiles, PROC, quiet, sessionsNow, uid, type Got } from './clean-read.ts';
 import { under } from './clean-rules.ts';
-import { containerVerdict, isPreview, procVerdicts, roleOf, shortCommand, type Container, type Proc } from './left-rules.ts';
+import { containerVerdict, isPreview, procVerdicts, roleOf, shortCommand, waitsAs, type Container, type Proc } from './left-rules.ts';
 import type { CleanSettings } from './settings.ts';
 
 type Found = { what: 'process' | 'container'; name: string; go: boolean; why: string; args: Record<string, unknown> };
@@ -79,12 +79,13 @@ async function sockets(files: Files, before: Set<string>): Promise<{ listening: 
 }
 
 const AI = /(?:^|\0)(CLAUDECODE|CLAUDE_CODE_SESSION_ID|CODEX_[A-Z_]+|OPENCODE[A-Z_]*|TILLER_ATTEMPT)=/;
-const CI = /(?:^|\0)(GITHUB_ACTIONS|RUNNER_TRACKING_ID|GITLAB_CI|BUILDKITE)=/;
+const SESSION = /(?:^|\0)CLAUDE_CODE_SESSION_ID=([^\0]+)/;
+const CI =/(?:^|\0)(GITHUB_ACTIONS|RUNNER_TRACKING_ID|GITLAB_CI|BUILDKITE)=/;
 /** The service a process runs in, not counting the systemd of the user. */
 const serviceIn = (cgroup: string): string | undefined => cgroup.trim().split('/').findLast((x) => x.endsWith('.service') && !/^user@\d+\.service$/.test(x));
 
-/** Since when: a removed folder was seen, a socket had its last connection, a database its last session. */
-type Memory = { boot: string; at: number; gone: Record<string, number>; used: Record<string, number>; dbs: Record<string, { sessions: number; used: number }> };
+/** Since when: a removed folder was seen, a session was seen ended, a socket had its last connection, a database its last session. */
+type Memory = { boot: string; at: number; gone: Record<string, number>; over?: Record<string, number>; used: Record<string, number>; dbs: Record<string, { sessions: number; used: number }> };
 /** A longer hole than this between two looks may have hidden a connection: nothing is known to be idle. */
 const HOLE_MS = 10 * 60_000;
 const SAVE_MS = 5 * 60_000;
@@ -158,7 +159,9 @@ export class Leftovers {
    */
   private async procs(s: CleanSettings, fresh: boolean): Promise<{ procs: Proc[]; blind?: string }> {
     const { m, now, files } = this;
-    const running = s.scratch ? await sessionsNow(s.scratch.sessions) : { pids: [] as number[] };
+    // without the settings' list of sessions nobody can say that one ended
+    const running = s.scratch ? await sessionsNow(s.scratch.sessions) : { pids: [] as number[], ids: undefined };
+    const over: Record<string, number> = {};
     const roots = [...s.repos.flatMap((r) => r.worktree_roots), ...(s.scratch ? [s.scratch.root] : [])];
     const net = await sockets(files, this.closed);
     const view = await got(() => files.link('/proc/self/ns/mnt'));
@@ -204,8 +207,13 @@ export class Leftovers {
       const end = await startOf(files, pid);
       // it ended while we read: what was read of it is no answer
       if (end === 'gone' || (typeof end !== 'string' && end.v.start !== st.v.start)) continue;
-      out.push({ pid, ...st.v, ...at, command: argv.length ? shortCommand(argv) : comm, preview: isPreview(argv), ci: CI.test(env), ai, listens, ...(role ? { role } : {}), ...(unit ? { unit } : {}), ...(since === undefined ? {} : { gone_min: (now - since) / 60_000 }), ...(unread.length ? { unread: `${[...new Set(unread)].join(', ')} of ${pid}` } : {}) });
+      const session = SESSION.exec(env)?.[1];
+      const key = `${pid}:${st.v.start}`;
+      if (session && running.ids && !running.ids.has(session)) over[key] = m.over?.[key] ?? now;
+      const waits = waitsAs(argv);
+      out.push({ pid, ...st.v, ...at, ...(waits ? { waits } : {}), ...(over[key] === undefined ? {} : { over_min: (now - over[key]) / 60_000 }), command: argv.length ? shortCommand(argv) : comm, preview: isPreview(argv), ci: CI.test(env), ai, listens, ...(role ? { role } : {}), ...(unit ? { unit } : {}), ...(since === undefined ? {} : { gone_min: (now - since) / 60_000 }), ...(unread.length ? { unread: `${[...new Set(unread)].join(', ')} of ${pid}` } : {}) });
     }
+    m.over = over;
     const have = new Set(out.map((p) => p.pid));
     for (const p of out) {
       if (p.ppid === 0 || have.has(p.ppid)) continue;

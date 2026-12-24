@@ -7,6 +7,7 @@ janitor is on. In a dry run (`"dry_run": true`) and in a shadow factory it only 
 | --- | --- | --- |
 | a process whose working folder was removed, or belongs to a test run whose process ended | seen so for 20 min, and every process of the same task is in the same state | TERM, after 10 s KILL |
 | a preview server (`next`, `vite`, `http.server`, `serve` and the like) that an AI session started or that runs in a worktree or session folder | no connection for a day | the same |
+| a waiting loop or watch script (shells with `sleep`, `tail` or `inotifywait`, nothing else, no port) of a Claude Code session that no longer runs (only with the `scratch` key, which names the list of sessions) | seen so for 20 min | the same |
 | a Postgres container with a test name, no restart policy, its data on disk (only with the `docker` key) | no client session for two days | `docker stop`; it is never removed, `docker start NAME` brings it back |
 
 With `every_min` at 30 a process is gone at most 51 minutes after its folder. Before each signal everything is read again:
@@ -17,7 +18,10 @@ services, CI jobs, docker, emulators, database servers, containers that restart 
 
 Listed for the coordinator and never ended: a task of which only a part lost its folder, a folder that was made again, a process
 with a terminal, an idle server that is no known preview, a test database whose data lies in memory (stopping it would lose
-the data) or whose name does not say test.
+the data) or whose name does not say test, a script of an ended session that does more than wait.
+
+The coordinator stops its own loops, watch scripts and preview servers when it is done with them. While its session runs,
+nothing ends them but the rule for idle previews.
 
 ## How idle is measured
 
@@ -34,7 +38,7 @@ for its own count of sessions, in which the question itself is one.
 ## Settings
 
 ```json
-"janitor": { "leftovers": { "keep": ["my-proxy"], "limits": { "preview_idle_min": 1440, "db_idle_min": 2880 }, "max_per_run": 20 } }
+"janitor": { "leftovers": { "keep": ["my-proxy"], "max_per_run": 20 } }
 ```
 
 `keep`: a part of a command, folder or container name that stays and is not listed. `"leftovers": false` turns it off.
