@@ -3,6 +3,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Observed } from '../contract/ports.ts';
 import { signal, stopContainer } from '../effects/clean.ts';
 import { loop } from '../outside/loop.ts';
 import type { CleanDeps } from './clean.ts';
@@ -298,6 +299,21 @@ export class Leftovers {
   private async use(c: Box): Promise<Use | undefined> {
     const [, sessions, connected] = /^(\d+) (\d+)\s*$/.exec((await this.docker('exec', c.id, 'psql', '-X', '-A', '-t', '-w', '-U', c.user, '-d', 'postgres', '-c', USED)) ?? '') ?? [];
     return sessions === undefined ? undefined : { sessions: Number(sessions), connected: Number(connected) };
+  }
+
+  /** After a restart: is the process that was to be ended still there? */
+  async processSeen(pid: number, start: string): Promise<Observed> {
+    const s = await startOf(this.files, pid);
+    if (s === 'failed') return { is: 'unknown', why: `process ${pid} could not be read` };
+    return s === 'gone' || s.v.start !== start ? { is: 'done', result: { n: 1 } } : { is: 'not_done' };
+  }
+  /** After a restart: does the container that was to be stopped still run as it did? */
+  async containerSeen(id: string, key: string): Promise<Observed> {
+    // the list first: `inspect` of one that was removed fails like a docker that does not answer
+    const ids = await this.docker('ps', '--no-trunc', '--quiet');
+    if (ids === undefined) return { is: 'unknown', why: 'docker does not answer' };
+    if (!ids.split('\n').includes(id)) return { is: 'done', result: { n: 1 } };
+    return (await this.boxes(id))?.[0]?.key === key ? { is: 'not_done' } : { is: 'unknown', why: `container ${id.slice(0, 12)} runs, but not as it did when it was to be stopped` };
   }
 
   async end(s: CleanSettings, what: 'process' | 'container', args: Record<string, unknown>): Promise<Record<string, unknown>> {

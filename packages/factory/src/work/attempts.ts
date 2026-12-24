@@ -10,7 +10,7 @@ import { browserProblem } from '../effects/browser-check.ts';
 import { asWork } from '../effects/model-gate.ts';
 import type { Host, RemoteTree } from '../effects/remote.ts';
 import type { Run } from '../effects/run.ts';
-import { makeTree, removeTree, type TreeOrder } from '../effects/tree.ts';
+import { makeTree, removeTree, treeSeen, type TreeOrder } from '../effects/tree.ts';
 import { scrub } from '../effects/scrub.ts';
 import { endOf, pathOf, writeCli, type Units, type UnitSpec } from '../effects/units.ts';
 import { brief, commandsOf, untold } from './brief.ts';
@@ -518,7 +518,11 @@ export class Workers implements Attempts {
       return alive === 'yes' ? { is: 'done', result: { unit: `${l.unit}-${n}` } } : { is: 'not_done' };
     };
     return {
-      'worktree.make': async () => ({ is: 'not_done' }),
+      'worktree.make': async (args) => {
+        const o = args as TreeOrder & { machine?: string };
+        const host = o.machine ? this.fleet.host(o.machine) : undefined;
+        return treeSeen(this.d.run, o, host && this.fleet.remotes.on(host));
+      },
       // a later run of the branch works in the same folder: then it stays
       'worktree.remove': async (args) => (this.open().some((l) => l.worktree === args.path) ? { is: 'not_done' } : { is: 'carry_on', run: () => this.doers()['worktree.remove'](args) }),
       'agent.start': ran,

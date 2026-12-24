@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { Observed } from '../contract/ports.ts';
 import { browserProblem } from './browser-check.ts';
 import { git, type Run } from './run.ts';
 
@@ -103,6 +104,26 @@ export async function makeTree(run: Run, o: TreeOrder): Promise<Record<string, u
   // the commit a verifier was put on: its verdict is taken only from there
   const head = o.merge ? await git(run, o.path, 'rev-parse', 'HEAD') : undefined;
   return { path: o.path, prepared, no_browser, ...(head ? { head } : {}) };
+}
+
+/**
+ * After a Tiller that ended before it saw how the making went: what is on the disk says it. `there`: runs on the machine
+ * of the tree, when that is another one.
+ */
+export async function treeSeen(run: Run, o: TreeOrder & { machine?: string }, there?: Run): Promise<Observed> {
+  if (!o.path) return { is: 'not_done' };
+  const made: Observed = { is: 'done', result: { path: o.path } };
+  if (o.machine) {
+    const exit = there ? (await there('test', ['-e', o.path])).exit : undefined;
+    if (exit === 1) return { is: 'not_done' };
+    // nothing over there says whether the preparing came to its end
+    return exit === 0 && !o.prepare ? made : { is: 'unknown', why: `${o.machine} does not say how far ${o.path} was made` };
+  }
+  if (!existsSync(o.path)) return { is: 'not_done' };
+  const dir = await git(run, o.path, 'rev-parse', '--absolute-git-dir');
+  const stamp = join(dir, 'tiller-prepared');
+  const ready = !o.prepare || (existsSync(stamp) && readFileSync(stamp, 'utf8') === dependsOn(o.path, o.prepare));
+  return ready ? made : { is: 'failed', error: `${o.path} is there, but Tiller ended before its preparing did` };
 }
 
 /** A command that fails is told as `not_ready`, not thrown: no agent began, so it is no failed try of the card. */

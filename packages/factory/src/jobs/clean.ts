@@ -3,9 +3,9 @@
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import type { Clock, Doer, Effects, Log, Observer, RepoSettings } from '../contract/ports.ts';
+import type { Clock, Doer, Effects, Log, Observed, Observer, RepoSettings } from '../contract/ports.ts';
 import { dropBranch, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
-import type { Run } from '../effects/run.ts';
+import { git, type Run } from '../effects/run.ts';
 import { Leftovers } from './clean-left.ts';
 import { heldNow, PROC, RepoRead, sessionFolder, sessionFolders, sessionsNow, tempFolder, tempFolders, type BranchRow, type Held, type TreeRow } from './clean-read.ts';
 import { branchVerdict, LIMITS, PLAIN, sessionVerdict, sizeGb, tempVerdict, treeVerdict, under, type Limits, type TempFolder, type Verdict } from './clean-rules.ts';
@@ -174,11 +174,35 @@ export class Cleaner {
     return line === undefined ? undefined : sizeGb(String((JSON.parse(line) as { Size?: string }).Size));
   }
 
-  /** What is gone was cleaned. The rest is not: the next round judges it again from what is there then. */
-  readonly observer: Observer = async ({ what, path, paths }) => {
-    const gone = what === 'worktree' ? [String(path)] : (what === 'temp' || what === 'scratch') && strings(paths) ? paths : [];
-    return gone.length && !gone.some((p) => existsSync(p)) ? { is: 'done', result: { n: gone.length } } : { is: 'not_done' };
+  /**
+   * After a Tiller that ended before it wrote the result: what is outside now says it. What is gone was cleaned; the rest
+   * the next round judges again from what is there then.
+   */
+  readonly observer: Observer = async (args) => {
+    const { what } = args;
+    if (what === 'branch') return this.branchSeen(String(args.repo), String(args.branch), String(args.sha));
+    if (what === 'process') return this.leftovers.processSeen(Number(args.pid), String(args.start));
+    if (what === 'container') return this.leftovers.containerSeen(String(args.id), String(args.key));
+    if (what === 'docker') return this.cacheSeen();
+    const paths = what === 'worktree' ? [String(args.path)] : (what === 'temp' || what === 'scratch') && strings(args.paths) ? args.paths : [];
+    const n = paths.filter((p) => !existsSync(p)).length;
+    return n > 0 ? { is: 'done', result: { n } } : { is: 'not_done' };
   };
+  private async branchSeen(repo: string, branch: string, sha: string): Promise<Observed> {
+    const ref = `refs/heads/${branch}`;
+    // the list, not `rev-parse`: it fails only when the repository cannot be read, not when the branch is gone
+    const line = (await git(this.d.run, repo, 'for-each-ref', '--format=%(refname) %(objectname)', ref)).split('\n').find((l) => l.startsWith(`${ref} `));
+    if (line === undefined) return { is: 'done', result: { n: 1 } };
+    // other commits: it moved before the removal, or was made anew after it
+    return line === `${ref} ${sha}` ? { is: 'not_done' } : { is: 'unknown', why: `the branch ${branch} is there with other commits than those to be removed` };
+  }
+  /** The pruning leaves no mark; what counts is whether the cache is under its cap. */
+  private async cacheSeen(): Promise<Observed> {
+    const cap = this.d.settings()?.docker?.cap_gb;
+    const size = cap === undefined ? undefined : await this.dockerCache();
+    if (cap === undefined || size === undefined) return { is: 'unknown', why: 'the size of the build cache of docker was not read' };
+    return size <= cap ? { is: 'done', result: { n: 1 } } : { is: 'not_done' };
+  }
 
   /** `clean`: the one place where something goes. What it may touch stands in the settings, not in what it is handed. */
   readonly doer: Doer = async (args) => {
