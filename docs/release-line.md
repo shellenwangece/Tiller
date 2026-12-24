@@ -23,6 +23,29 @@ Off until the settings say `"release": { "live": true, "auto": true }`. Then Til
 
 It does not go while a run is on, after a live release that failed (a person tries again), or to a version a person sent back or deferred. Each version is asked for once. The release drawer lists the merges into production's branch.
 
+A version that changes a path of a risk marked `"irreversible": true` (a database change that cannot be undone) never goes by itself: an older one without it may, and that one waits for the release button.
+
+### Taking it back (REQ-582)
+
+```json
+"release": { "live": true, "auto": true, "rollback": { "workflow": "rollback.yml", "ref": "dev" }, "watch_min": 30 }
+```
+
+`rollback` is a workflow of the product. It takes the input `sha` and puts that build into production. Its `ref` is never the release branch. With it:
+
+- nothing goes while production does not say it is well;
+- after a release by itself production is watched for `watch_min` minutes;
+- the workflow is started when the run fails at the build or after it, when production says it is unwell for 2 minutes, or gives no answer for 5. Only the health address is looked at;
+- after that nothing goes by itself until a person released.
+
+The code goes back; the database and the release branch stay as they are. So a deploy that the product starts on a schedule would put the broken version out again: take it out of the release branch first. Without `rollback` nothing is watched or taken back.
+
+A release whose merge starts no deploy within 5 minutes ends as failed at that step and is not watched.
+
+### One line a day
+
+The release drawer shows one line for each day since `auto` was first on: what went out, or why nothing did. From then on `line-stuck` also lights when accepted work waits for production more than two days.
+
 ## The version line on the home pages (REQ-651)
 
 The cockpit and the phone page draw `release_journey.versions`: four versions and three lists. A version nobody saw is `未知`. A list's number is the number of its rows.

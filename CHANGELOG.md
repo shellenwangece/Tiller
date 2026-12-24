@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- A release by itself that breaks is taken back, where `release.rollback` names the workflow (REQ-582). The release drawer has one line a day saying what went out or why nothing did, `line-stuck` lights when accepted work waits for production more than two days, and a database change marked `irreversible` waits for a person.
+
 ### Changed
 
 - Tiller starts no model to decide anything (REQ-699): the turns of the coordinator it started, their panel and `tiller coordinator` are gone, and what waits stands in the inbox. `card ask --then 'go|drop'` says beforehand what a choice does. A model starts for a builder, a verifier or a review only, refused from anywhere else while Tiller runs; the cost view counts review and control apart from the work of cards.

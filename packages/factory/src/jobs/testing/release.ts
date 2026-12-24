@@ -41,7 +41,7 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
     return git('rev-parse', 'HEAD');
   };
   /** What the stand-in GitHub does, and what it was asked. */
-  const hub = { calls: [] as string[], pulls: 0, checks: 'green', deploys: true, deploy: 'green' as 'green' | 'red', merge: '' };
+  const hub = { calls: [] as string[], pulls: 0, checks: 'green', deploys: true, deploy: 'green' as 'green' | 'red', merge: '', health: 'ok' as 'ok' | 'bad', rollback: true };
   const put = (...e: EventIn[]): void => void log.append(...e);
   const runOf = (sha: string, what: 'check' | 'deploy', state: 'green' | 'red' | 'running', branch = 'dev'): void => put({ kind: 'run', ref: `me/web:${++n}`, data: { repo: 'me/web', workflow: what, branch, sha, state, what } });
   const build = (env: string, sha: string): void => {
@@ -76,8 +76,11 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
       const last = log.events('run').findLast((r) => r.data.what === 'deploy' && r.data.branch === 'main');
       if (source === 'runs:me/web' && last?.data.state === 'running' && hub.calls.includes('building')) put({ ...last, src: undefined, at: undefined, kind: 'run', data: { ...last.data, state: hub.deploy } } as unknown as EventIn);
       if (source === 'runs:me/web' && last) hub.calls.push('building');
-      if (source === 'site:production' && last?.data.state === 'green') build('production', last.data.sha);
-      return { source, asked_at: clock.now(), answered_at: clock.now(), late_ms: 0, ok: true, events: [] };
+      // the workflow that puts the old build back, when it works
+      if (source === 'site:production' && hub.rollback && hub.calls.some((c) => c.startsWith('dispatch rollback'))) build('production', base);
+      else if (source === 'site:production' && last?.data.state === 'green') build('production', last.data.sha);
+      const events: EventIn[] = source === 'site:production' ? [{ kind: 'reading', ref: source, data: { ok: hub.health === 'ok', value: {} } }] : [];
+      return { source, asked_at: clock.now(), answered_at: clock.now(), late_ms: 0, ok: true, events };
     },
   };
   let effects = new EffectPort(log, o.mode ?? 'live', () => clock.now());

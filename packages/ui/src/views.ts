@@ -166,7 +166,9 @@ export type WaitsView = {
 export type ReleaseStageKey = 'pr' | 'pr_ci' | 'merge' | 'trigger' | 'build' | 'rocket';
 export type ReleaseRun = { id: string; mode: 'rehearsal' | 'live'; candidate: string; started_at: string; stages: { stage: ReleaseStageKey; state: 'waiting' | 'running' | 'ok' | 'failed'; at?: string; detail?: string }[]; outcome: 'running' | 'done' | 'failed'; failed_stage?: ReleaseStageKey; /** Tiller started it by itself. */ auto?: boolean };
 export type ReleaseMerge = { candidate: string; at: string; auto: boolean; pr?: string; merge?: string };
-export type GateBatch = { sha: string; at: string; ok: boolean; held?: string; items: { key: string; title: string; verdict: 'ok' | 'not_verified' | 'no_item'; commit: string }[] };
+export type AutoState = 'not_released' | 'releasing' | 'watching' | 'released' | 'rolling_back' | 'rolled_back' | 'rollback_failed' | 'failed';
+export type ReleaseDay = { day: string; state: AutoState; why: string; items: string[]; candidate?: string };
+export type GateBatch ={ sha: string; at: string; ok: boolean; held?: string; items: { key: string; title: string; verdict: 'ok' | 'not_verified' | 'no_item'; commit: string }[] };
 export type TestDeployDecision = { action: 'deploy'; sha: string; items: string[] } | { action: 'hold'; reason: 'nothing_waiting' | 'verifier_present' | 'run_queued' | 'too_soon' | 'no_head' | 'not_green' | 'failed_before'; retry_at?: string };
 export type ReleaseBlocker = { id: string; cards: string[] };
 export type ReleasePipeline = {
@@ -175,6 +177,9 @@ export type ReleasePipeline = {
   gate?: { pick?: { sha: string; base: string; commits: number; items: string[]; migrations: string[] }; batches: GateBatch[]; checks: { id: 'verified' | 'ci' | 'passphrase' | 'no_run' | 'new_content'; ok: boolean; text?: string }[]; can_start: boolean; /** Everything that stops a release from here now, with the cards behind it. Empty: it can go. */ blockers?: ReleaseBlocker[] };
   runs: ReleaseRun[];
   merges?: ReleaseMerge[];
+  /** The release by itself, one line per day, the newest first. `taken_back`: the last one was, and a person releases next. */
+  days?: ReleaseDay[];
+  taken_back?: boolean;
   locked_until?: string;
 };
 export type E2eLast = { suite: 'e2e' | 'db'; run_id: string; branch: string; sha: string; finished: string; full: boolean; crashed: boolean; url?: string; counts?: { passed: number; failed: number; flaky: number; skipped: number }; failed: number; flaky: number };

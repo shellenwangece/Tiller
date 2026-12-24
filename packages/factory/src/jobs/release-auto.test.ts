@@ -2,6 +2,8 @@
 import { describe, expect, test } from 'vitest';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import { waitFor } from '../../../../tools/test-setup/wait.ts';
+import { alarms } from '../alerts/alarms.ts';
+import type { Env } from '../contract/ports.ts';
 import { run } from '../effects/run.ts';
 import { nightlyPassed } from './release-auto.ts';
 import { History } from './release-git.ts';
@@ -17,6 +19,8 @@ const night = (s: Stand, sha: string, o: { suite?: 'e2e' | 'db'; full?: boolean;
 const auto = async (o: Parameters<typeof stand>[0] = {}): Promise<Stand> => {
   const s = await stand(o);
   s.jobs.release.auto = true;
+  // the change of `ready` is a migration: these tests take it for one that can be undone
+  s.jobs.release.risk = [{ dimension: 'database', paths: ['**/migrations/**'] }];
   return s;
 };
 const merged = (s: Stand): number => s.hub.calls.filter((c) => c.startsWith('merge')).length;
@@ -114,5 +118,121 @@ describe('the release by itself', { timeout: SPAWN_TIMEOUT }, () => {
     expect(await passed()).toBe(true);
     night(s, sha, { at: '2026-12-22T09:00:00.000Z', full: false, failed: ['a test'] });
     expect(await passed()).toBe(false);
+  });
+});
+
+/** One accepted change on the test site that passed the nightly tests, and a way back in the settings. */
+async function drill(file = 'page.txt') {
+  const s = await auto();
+  s.jobs.release.rollback = { workflow: 'rollback.yml', ref: 'dev' };
+  const next = (card: string, path = `${card}.txt`): string => {
+    const sha = s.card(card, { file: path });
+    s.build('staging', sha);
+    s.runOf(sha, 'check', 'green');
+    night(s, sha);
+    return sha;
+  };
+  const sha = next('REQ-1', file);
+  /** One round, so many minutes after the last. */
+  const round = async (min = 1): Promise<void> => {
+    s.later(min);
+    await s.r.round();
+  };
+  /** Started, walked to its end, and seen by the next round. */
+  const released = async (): Promise<void> => {
+    await round();
+    expect(day()).toMatchObject({ state: 'releasing', candidate: sha, items: ['REQ-1'] });
+    await waitFor(() => s.runs()[0]?.outcome !== 'running', 'the end of the run');
+    await round();
+  };
+  const day = () => s.r.pipeline()?.days?.[0];
+  const back = () => s.hub.calls.filter((c) => c.startsWith('dispatch'));
+  return { ...s, sha, next, round, released, day, back };
+}
+
+describe('the drills of the release by itself (REQ-582)', { timeout: SPAWN_TIMEOUT }, () => {
+  test('a good one goes, is watched and counts', async () => {
+    const s = await drill();
+    await s.released();
+    expect(s.day()).toMatchObject({ state: 'watching' });
+    await s.round(30);
+    await s.round();
+    expect([s.day(), s.r.pipeline()?.days?.length, s.back(), s.faults]).toMatchObject([{ state: 'released', items: ['REQ-1'] }, 1, [], []]);
+  });
+
+  test('one that does not start is taken back, and nothing more goes by itself', async () => {
+    const s = await drill();
+    s.hub.deploy = 'red';
+    await s.released();
+    expect(s.day()).toMatchObject({ state: 'rolling_back', why: 'start_failed' });
+    expect(s.back()).toEqual([`dispatch rollback.yml dev ${JSON.stringify({ sha: s.base })}`]);
+    await s.round();
+    expect(s.day()).toMatchObject({ state: 'rolled_back' });
+    await s.round(24 * 60);
+    expect([s.day(), s.runs().length]).toMatchObject([{ state: 'not_released', why: 'release_failed' }, 1]);
+  });
+
+  test('errors ten minutes in are taken back, and the next version waits for the person', async () => {
+    const s = await drill();
+    await s.released();
+    s.hub.health = 'bad';
+    await s.round(10);
+    expect(s.log.events('auto').at(-1)?.data).toMatchObject({ state: 'watching', bad_from: expect.any(String) });
+    await s.round(2);
+    expect(s.day()).toMatchObject({ state: 'rolling_back', why: 'unhealthy' });
+    s.hub.health = 'ok';
+    await s.round();
+    expect(s.day()).toMatchObject({ state: 'rolled_back', items: ['REQ-1'] });
+    s.next('REQ-2');
+    await s.round(24 * 60);
+    expect([s.day(), s.runs().length, s.r.pipeline()?.taken_back]).toMatchObject([{ state: 'not_released', why: 'taken_back' }, 1, true]);
+  });
+
+  test('a way back that does not get there is told', async () => {
+    const s = await drill();
+    await s.released();
+    s.hub.health = 'bad';
+    s.hub.rollback = false;
+    await s.round();
+    await s.round(3);
+    await s.round(60);
+    expect(s.day()).toMatchObject({ state: 'rollback_failed' });
+  });
+
+  test('paused: nothing goes, and the day says so', async () => {
+    const s = await drill();
+    s.hub.health = 'bad';
+    await s.round();
+    expect(s.day()).toMatchObject({ why: 'production_unhealthy' });
+    s.hub.health = 'ok';
+    s.jobs.release.auto = false;
+    await s.round();
+    expect([s.day(), s.runs(), s.log.events('effect')]).toMatchObject([{ state: 'not_released', why: 'paused' }, [], []]);
+  });
+
+  test('a database change that cannot be undone never goes by itself, also days later', async () => {
+    const s = await drill('prisma/migrations/1/m.sql');
+    s.jobs.release.risk = [{ dimension: 'database', paths: ['**/migrations/**'], irreversible: true }];
+    await s.round();
+    await s.round(48 * 60);
+    expect([s.day(), s.runs(), s.hub.calls]).toMatchObject([{ state: 'not_released', why: 'irreversible' }, [], []]);
+  });
+
+  test('never switched on: nothing is written', async () => {
+    const s = await drill();
+    s.jobs.release.auto = false;
+    await s.round();
+    expect([s.log.events('auto'), s.runs()]).toEqual([[], []]);
+  });
+
+  test('accepted work that waits more than two days lights the alarm, by the time of its verdict', async () => {
+    const s = await drill();
+    const line = alarms({ log: s.log, settings: { repos: [], outside: {}, drive: {} }, effects: s.effects } as unknown as Env).find((a) => a.code === 'line-stuck');
+    const at = (h: number) => line?.evidence(s.log, new Date(Date.parse(s.log.events('verdict')[0]?.at as string) + h * 3_600_000).toISOString()).filter((e) => e.on === 'env:production');
+    // never switched on: no alarm
+    expect(at(49)).toEqual([]);
+    s.hub.health = 'bad';
+    await s.round();
+    expect([at(47), at(49)]).toMatchObject([[], [{ facts: ['REQ-1'] }]]);
   });
 });

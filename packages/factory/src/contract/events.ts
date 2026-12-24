@@ -18,7 +18,7 @@ export const ROLES = ['build', 'verify', 'person'] as const;
 export const ENDS = ['handed_over', 'nothing', 'interrupted'] as const;
 export const ALERTS = ['production-down', 'line-stuck', 'base-red', 'card-stuck', 'your-word-waiting', 'backup-stale', 'disk-low', 'machine-offline', 'cert-expiring', 'tiller-sick'] as const;
 /** `coordinator.wake` stands only in old logs: nobody does it any more (REQ-699). */
-export const EFFECTS = ['worktree.make', 'worktree.remove', 'agent.start', 'agent.stop', 'agent.tell', 'deploy.test', 'pr.merge', 'branch.land', 'pr.review', 'pr.comment', 'release.production', 'run.repeat', 'clean', 'phone.push', 'phone.page', 'coordinator.wake', 'self.update'] as const;
+export const EFFECTS = ['worktree.make', 'worktree.remove', 'agent.start', 'agent.stop', 'agent.tell', 'deploy.test', 'pr.merge', 'branch.land', 'pr.review', 'pr.comment', 'release.production', 'release.rollback', 'run.repeat', 'clean', 'phone.push', 'phone.page', 'coordinator.wake', 'self.update'] as const;
 
 /** `seen`, how the verifier knows: `ran` a command, `looked` at a page or a log (its `file`), or the clause is about the `text` of a file. Old verdicts and a person's have none. */
 const clause = z.strictObject({ clause: text, pass: z.boolean(), seen: z.enum(['ran', 'looked', 'text']).optional(), run: text.optional(), exit: z.number().int().optional(), look: text.optional(), file: text.optional(), sha256: z.string().optional(), tail: text.optional() });
@@ -105,6 +105,8 @@ export const EVENTS = {
   effect: z.strictObject({ kind: z.enum(EFFECTS), phase: z.enum(['asked', 'unsure', 'done', 'failed', 'not_done', 'withheld']), args: z.record(z.string(), z.unknown()).default({}), result: z.record(z.string(), z.unknown()).default({}) }),
   /** ref: the run of the release. */
   release: z.strictObject({ stage: z.enum(['pr', 'pr_ci', 'merge', 'trigger', 'build', 'rocket', 'end']), state: z.enum(['running', 'ok', 'failed']), candidate: sha, live: z.boolean(), by, detail: text.default('') }),
+  /** The release by itself. ref: the day; `daysOf` (jobs/release-auto.ts) makes the day's line of them. */
+  auto: z.strictObject({ state: z.enum(['not_released', 'releasing', 'watching', 'released', 'rolling_back', 'rolled_back', 'rollback_failed', 'failed']), why: text.default(''), items: z.array(id).default([]), candidate: sha.optional(), base: sha.optional(), version: sha.optional(), run: id.optional(), watch_from: iso.optional(), bad_from: iso.optional() }),
   /** ref: what was cleaned. */
   cleaned: z.strictObject({ n: z.number().int(), bytes: z.number().optional(), sample: z.array(text).default([]), refused: text.optional() }),
   /** A turn of the coordinator. ref: the turn. */
@@ -132,7 +134,7 @@ export const repoSetting = (r: { local: boolean; base: string; production: strin
 });
 
 const NEEDS_CARD: ReadonlySet<Kind> = new Set<Kind>(['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'told', 'verdict', 'wait', 'wait_end']);
-const NEEDS_REF: ReadonlySet<Kind> = new Set<Kind>(['field', 'lease', 'lease_end', 'told', 'verdict', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'review', 'build', 'arrived', 'run', 'reading', 'usage', 'turn_use', 'nightly', 'question', 'answer', 'message', 'ruling', 'alert', 'effect', 'release', 'cleaned', 'turn', 'setting', 'self']);
+const NEEDS_REF: ReadonlySet<Kind> = new Set<Kind>(['field', 'lease', 'lease_end', 'told', 'verdict', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'review', 'build', 'arrived', 'run', 'reading', 'usage', 'turn_use', 'nightly', 'question', 'answer', 'message', 'ruling', 'alert', 'effect', 'release', 'auto', 'cleaned', 'turn', 'setting', 'self']);
 
 export class BadEvent extends Error {}
 

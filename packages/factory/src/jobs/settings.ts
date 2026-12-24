@@ -57,11 +57,15 @@ export const JobSettings = z.object({
     live: z.boolean().default(false),
     /** With `live`: a batch that is all accepted and passed the nightly tests goes by itself, without the passphrase. */
     auto: z.boolean().default(false),
+    /** A workflow of the product that puts the build `sha` back into production. With it, a release by itself that breaks is taken back. */
+    rollback: z.strictObject({ workflow: file, ref: z.string() }).optional(),
+    /** Minutes production is watched after a release by itself. */
+    watch_min: z.number().int().min(10).max(240).default(30),
     /** When production takes what its branch holds, each day (the deploy workflow's own schedule, REQ-649). The pages only say it. */
     production_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('03:00'),
     non_blocking: z.array(z.string()).default([]),
     backup_max_h: z.number().default(26),
     risk: z.array(z.object({ dimension: z.enum(RISKS), paths: z.array(z.string()), irreversible: z.boolean().optional(), accepts_reports: z.boolean().optional(), unknown_blocks: z.boolean().optional() })).default([]),
-  }).default({ branch: 'main', live: false, auto: false, production_at: '03:00', non_blocking: [], backup_max_h: 26, risk: [] }),
+  }).default({ branch: 'main', live: false, auto: false, watch_min: 30, production_at: '03:00', non_blocking: [], backup_max_h: 26, risk: [] }),
 });
 export type JobSettings = z.output<typeof JobSettings>;

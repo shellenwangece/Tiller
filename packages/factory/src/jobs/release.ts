@@ -9,8 +9,8 @@ import type { Run as Exec } from '../effects/run.ts';
 import { journeyOf, prepare } from './journey.ts';
 import { mergeBlocks } from './merge.ts';
 import { Passphrase } from './passphrase.ts';
-import { autoCandidate } from './release-auto.ts';
-import { blockersOf, gateOf, propose, recordOf, targetOf, type Change, type Proposal, type Target } from './release-gate.ts';
+import { autoRound, daysOf, takenBack } from './release-auto.ts';
+import { blockersOf, buildsOf, gateOf, propose, recordOf, targetOf, type Change, type Proposal, type Target } from './release-gate.ts';
 import { History } from './release-git.ts';
 import { closeLeft, liveRoad, mergesOf, rehearsal, runsOf, STAGES, walk, type RoadDeps, type Run, type Stage } from './release-road.ts';
 import type { JobSettings } from './settings.ts';
@@ -58,18 +58,8 @@ export class Releases {
     await prepare(this.d.log, target, this.d.jobs().release.branch, this.history, this.now);
     this.seen = { target, p: await propose(this.d.log, this.history, target, this.question(target)), at: this.d.clock.now() };
     this.raise(target);
-    await this.releaseByItself(target);
+    await autoRound({ ...this.d, history: this.history, question: this.question(target) }, target, this.seen.p);
     await this.deployTest(target);
-  }
-
-  /** Asked once per version, so one that did not get through is for a person. Not waited for: the road takes long. */
-  private async releaseByItself(t: Target): Promise<void> {
-    const o = this.d.jobs().release;
-    if (!o.auto || !o.live || !this.seen) return;
-    const sha = await autoCandidate(this.d.log, this.history, this.seen.p, t, this.question(t), o, this.now);
-    if (!sha) return;
-    const run = `release-${this.now}-${runsOf(this.d.log).length + 1}`;
-    void this.d.effects.ask('release.production', `release.production:auto:${sha}`, { run, candidate: sha, by: 'tiller' }).catch((e: unknown) => this.d.fault('release', e));
   }
 
   /** Puts the record as a question when it says something new, and takes it back when nothing is left to release. */
@@ -123,7 +113,8 @@ export class Releases {
     const locked = this.passphrase.lockedUntil();
     const runs = runsOf(log).slice(0, 5).map(({ left: _left, ...r }) => r);
     const merges = mergesOf(log);
-    return { test_site: testSite(log, t, this.now), merge_held: held, ...(gate ? { gate } : {}), runs, ...(merges.length ? { merges } : {}), ...(locked ? { locked_until: locked } : {}) };
+    const days = daysOf(log);
+    return { test_site: testSite(log, t, this.now), merge_held: held, ...(gate ? { gate } : {}), runs, ...(merges.length ? { merges } : {}), ...(days.length ? { days } : {}), ...(takenBack(log) ? { taken_back: true } : {}), ...(locked ? { locked_until: locked } : {}) };
   }
   journey(): Shapes['cockpit.release_journey'] {
     const t = this.target();
@@ -256,6 +247,12 @@ export class Releases {
       const found = this.d.log.one(`SELECT 1 AS x FROM (SELECT min(at) AS first FROM event WHERE kind = 'run' AND data ->> 'repo' = ?1 AND data ->> 'what' = 'deploy' AND data ->> 'branch' = ?2 GROUP BY ref) WHERE first >= ?3`, t.repo.id, how.ref, at);
       return this.started(found !== undefined, at, { sha });
     }) as Observer,
+    /** Only production itself says that the old build is back; a start that may have been sent is never sent again. */
+    'release.rollback': (async ({ sha }) => {
+      const t = this.target();
+      if (!t) return { is: 'unknown', why: 'no release is set up in the settings any more' };
+      return buildsOf(this.d.log, t.env)[0]?.sha === sha ? { is: 'done', result: { sha } } : { is: 'unknown', why: 'production does not run the old build' };
+    }) as Observer,
     'run.repeat': (async ({ run, sha }, at) => {
       const refs = isText(run) ? [run] : this.d.log.all(`SELECT DISTINCT ref FROM event WHERE kind = 'run' AND data ->> 'what' NOT IN ('deploy', 'e2e') AND data ->> 'sha' = ?`, isText(sha) ? sha : null).map((r) => String(r.ref));
       if (!refs.length) return { is: 'not_done' };
@@ -287,6 +284,14 @@ export class Releases {
       // what the run before left is of its version, and is not carried over to another
       if (before && before.candidate !== sha) throw new Error(`the run before was of another version, ${before.candidate.slice(0, 7)}`);
       return this.walkLive(id, sha, String(by), this.road(sha, t, this.github), before);
+    }) as Doer,
+    'release.rollback': (async ({ sha }) => {
+      const t = this.target();
+      const { live, branch, rollback } = this.d.jobs().release;
+      if (!t || !live || !rollback) throw new Error('no way back in the settings');
+      if (rollback.ref === branch) throw new Error(`${rollback.ref} is the branch of production, nothing is started on it`);
+      await this.github.dispatch(t.repo.id, rollback.workflow, rollback.ref, { sha: String(sha) });
+      return { sha };
     }) as Doer,
     'run.repeat': (async ({ run, sha, command }) => {
       if (command !== undefined && command !== 'rerun_checks') throw new Error(`nobody does ${String(command)}`);

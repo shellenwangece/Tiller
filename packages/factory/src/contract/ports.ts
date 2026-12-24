@@ -119,7 +119,7 @@ export class Unsure extends Error {}
 
 export const EFFECT_OWNER: Record<EffectKind, PartName> = {
   'worktree.make': 'work', 'worktree.remove': 'work', 'agent.start': 'work', 'agent.stop': 'work', 'agent.tell': 'work',
-  'deploy.test': 'outside', 'pr.merge': 'outside', 'branch.land': 'outside', 'pr.review': 'outside', 'pr.comment': 'outside', 'release.production': 'outside', 'run.repeat': 'outside', clean: 'outside',
+  'deploy.test': 'outside', 'pr.merge': 'outside', 'branch.land': 'outside', 'pr.review': 'outside', 'pr.comment': 'outside', 'release.production': 'outside', 'release.rollback': 'outside', 'run.repeat': 'outside', clean: 'outside',
   'phone.push': 'state', 'phone.page': 'front', 'coordinator.wake': 'front', 'self.update': 'front',
 };
 

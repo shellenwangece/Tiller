@@ -17,7 +17,7 @@ import { JobSettings } from './settings.ts';
 
 export type Jobs = Required<Pick<Part, 'views' | 'reads' | 'doers' | 'observers' | 'rounds' | 'commands' | 'of'>>;
 /** What moves a release or a card. Not the readings and the use of AI, which come all the time. */
-const WORK = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'build', 'arrived', 'run', 'question', 'answer', 'wait', 'wait_end', 'effect', 'release', 'nightly', 'setting', 'carried'] as const;
+const WORK = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'build', 'arrived', 'run', 'question', 'answer', 'wait', 'wait_end', 'effect', 'release', 'auto', 'nightly', 'setting', 'carried'] as const;
 
 /** `reader`: the main side of the reading process. */
 export function makeJobs(env: Omit<Env, 'outside'>, reader: Reader): Jobs {

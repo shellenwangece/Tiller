@@ -6,7 +6,7 @@ import type { CockpitView, FlowLine, ReleaseJourney } from '../views.ts';
 import { Gauge, type Zone } from '../hud.tsx';
 import { Readout, shown } from '../readout/Readout.tsx';
 import { known, ticketTitle, took } from '../format.ts';
-import { Blockers, GateBatches, Merges, RunStages } from './Release.tsx';
+import { Blockers, Days, GateBatches, Merges, RunStages } from './Release.tsx';
 import { STAGE_WORD } from './words.ts';
 
 type T = (zh: string) => string;
@@ -226,6 +226,7 @@ export function ReleaseDrawer({ t, now, ck, line, panel, open, record }: { t: T;
         </>
       ) : null}
       {ck.release_pipeline?.runs[0] ? <RunStages run={ck.release_pipeline.runs[0]} t={t} /> : null}
+      {ck.release_pipeline?.days ? <Days days={ck.release_pipeline.days} t={t} /> : null}
       {ck.release_pipeline?.merges?.length ? <Merges merges={ck.release_pipeline.merges} t={t} /> : null}
       {panel ? (
         <div className="dsub">

@@ -62,7 +62,7 @@ export const PASSES = /^(\S{0,4}都)?通过$/;
 /** Is the release the person's to start: nothing shuts it, and it does not go by itself or one that did has failed. */
 export function releaseIsYours(pipeline: Shapes['cockpit.release_pipeline'], journey: Shapes['cockpit.release_journey']): boolean {
   if (pipeline?.gate?.blockers?.length !== 0) return false;
-  return !journey?.versions?.auto || pipeline.runs.find((r) => r.mode === 'live')?.outcome === 'failed';
+  return !journey?.versions?.auto || !!pipeline.taken_back || pipeline.runs.find((r) => r.mode === 'live')?.outcome === 'failed';
 }
 
 export type AskDeps = { log: Log; clock: Clock; effects: Effects; asked: Asked; factory: () => string; /** See `releaseIsYours`. */ releasable: () => boolean };

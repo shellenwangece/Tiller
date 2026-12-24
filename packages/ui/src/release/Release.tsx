@@ -2,7 +2,7 @@
 // back and why, the test room's next deploy, and the box that starts a release with the passphrase (D-U60).
 // Every number and verdict is the daemon's `release_pipeline`; this file formats them and sends the commands.
 import { useState } from 'react';
-import type { Decision, GateBatch, ReleasePipeline, ReleaseRun, ReleaseStageKey } from '../views.ts';
+import type { AutoState, Decision, GateBatch, ReleasePipeline, ReleaseRun, ReleaseStageKey } from '../views.ts';
 import { failWord } from '../stream.ts';
 import { newKey, post } from '../decisions/send.ts';
 import { ticketTitle } from '../format.ts';
@@ -98,6 +98,53 @@ export function Merges({ merges, t }: { merges: NonNullable<ReleasePipeline['mer
             <b>{sha7(m.candidate)}</b>
             <span>{[m.pr, m.merge ? sha7(m.merge) : '', t(m.auto ? '自动合并' : '人工放行')].filter(Boolean).join(' · ')}</span>
             <small>{`${new Date(m.at).toLocaleDateString([], { month: '2-digit', day: '2-digit' })} ${hhmm(m.at)}`}</small>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const DAY_WORD: Record<AutoState, string> = { not_released: '没发', releasing: '正在发', watching: '已上线，观察中', released: '已发', rolling_back: '正在退回', rolled_back: '已回到旧版', rollback_failed: '退回没成', failed: '发版失败' };
+const WHY_WORD: Record<string, string> = {
+  paused: '已暂停',
+  effects_withheld: '这个工厂不对外动手',
+  run_in_progress: '已有一次在发',
+  release_failed: '上次发版失败，等你处理',
+  taken_back: '上次退回过，等你处理',
+  unaccepted: '还有没验收的',
+  nightly: '夜间测试没过',
+  nothing_new: '没有新内容',
+  checks: '检查没全过',
+  record: '放行条件没齐',
+  refused: '你打回或推迟过这一版',
+  asked_before: '这一版发过一次了',
+  irreversible: '有不能退回的数据库改动，等你点',
+  production_unhealthy: '生产现在不正常',
+  never_started: '没能开始',
+  superseded: '你之后又发了一版',
+  start_failed: '新版起不来',
+  unhealthy: '上线后出错',
+  went_back: '生产自己回到了旧版',
+  stage_pr: '开 PR 失败',
+  stage_pr_ci: 'PR 检查没过',
+  stage_merge: '合并失败',
+  stage_trigger: '部署没启动',
+  stage_build: '部署失败',
+  stage_rocket: '生产没换上新版',
+};
+
+/** What the release by itself did each day, or why it did nothing. */
+export function Days({ days, t }: { days: NonNullable<ReleasePipeline['days']>; t: T }) {
+  return (
+    <>
+      <div className="dsub">{t('每天发版记录')}</div>
+      <ul className="dlist" data-testid="release-days">
+        {days.map((d) => (
+          <li key={d.day} data-state={d.state} data-why={d.why}>
+            <i className={d.state === 'released' ? 'ok' : 'todo'} />
+            <b>{d.day.slice(5)}</b>
+            <span>{[t(DAY_WORD[d.state]), d.why ? t(WHY_WORD[d.why] ?? d.why) : '', d.items.join(' '), d.candidate ? sha7(d.candidate) : ''].filter(Boolean).join(' · ')}</span>
           </li>
         ))}
       </ul>

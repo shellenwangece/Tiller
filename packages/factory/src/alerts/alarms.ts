@@ -148,6 +148,13 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       const worked = agentHeld(l);
       // what waits for the coordinator is not let off by a delay
       const owed = new Set<unknown>(coordinatorWaits(l).map((w) => w.card));
+      // accepted work that does not go out (REQ-582): only where the release by itself has ever run
+      const site = l.events('auto').length ? l.one('SELECT production AS env FROM repo WHERE production IS NOT NULL AND test_site IS NOT NULL')?.env : undefined;
+      if (site) {
+        const old = l.all(`SELECT c.card, max(v.at) AS at FROM card c JOIN event v ON v.kind = 'verdict' AND v.card = c.card WHERE c.state = 'to_release' GROUP BY c.card HAVING max(v.at) < ? ORDER BY 2`, ago(now, 48 * HOUR));
+        const oldest = old[0];
+        if (oldest) out.push({ on: `env:${site}`, since: String(oldest.at), text: `${old.length} accepted cards wait for ${site}, ${oldest.card} for ${span(String(oldest.at), now)}`, facts: old.slice(0, 10).map((r) => String(r.card)) });
+      }
       // green and not merged; a finished branch without a remote has no checks
       for (const p of l.all(`SELECT p.ref, p.at, p.cards, s.local FROM pull p JOIN repo s ON s.repo = p.repo WHERE p.state = 'open' AND NOT p.conflict AND p.held = '[]' AND coalesce(p.review_ok, 1) AND (p.checks = 'green' OR s.local) AND p.at < ?`, ago(now, HOUR))) {
         const cards = JSON.parse(String(p.cards)) as string[];
