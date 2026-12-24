@@ -94,6 +94,7 @@ const EN: Record<string, string> = {
   "手写的状态": "Set by hand",
   "错了超过": "Wrong for over",
   "指出的显示错，有测试": "Pointed out, with a test",
+  "下次测量": "Next measure",
   "显示 AI 在做，没有进程": "shown as agent active, no process",
   "AI 在做，没显示": "agent active, not shown",
   "已合并，还显示没合并": "merged, shown as not merged",

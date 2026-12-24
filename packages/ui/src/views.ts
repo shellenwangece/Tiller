@@ -250,6 +250,8 @@ export type WrongCode = 'no_process' | 'process_unseen' | 'landed_unseen' | 'not
 /** How right the shown states were, per day (REQ-516). null: nobody measured it. */
 export type AccuracyView = {
   limit_min: number;
+  /** When the next day is measured. */
+  next_at: string;
   days: {
     day: string;
     hand: { n: number; old_board: number } | null;

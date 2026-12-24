@@ -5,7 +5,7 @@ import type { Answer, Env, Part } from '../contract/ports.ts';
 import { memberOf, projectFinder } from '../contract/projects.ts';
 import { pushDoer } from '../effects/push.ts';
 import { Cards, cardViews, MOVES } from './cards.ts';
-import { Check } from './check.ts';
+import { Check, CHECK_EVERY_MS } from './check.ts';
 import { goalsView } from './goals.ts';
 import { idleNow } from './idle.ts';
 import { linkCommand, linksView } from './links-page.ts';
@@ -108,7 +108,7 @@ export function makeState(env: Env): Part {
       { name: 'alerts', every_ms: 15_000, on: ['message', 'answer', 'self'], run: () => alerts.round() },
       { name: 'idle', every_ms: 60_000, on: ['lease', 'lease_end'], run: () => void log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow(env) } } }) },
       { name: 'states', every_ms: 10 * 60_000, run: () => check.states() },
-      { name: 'check', every_ms: 30 * 60_000, run: () => check.round() },
+      { name: 'check', every_ms: CHECK_EVERY_MS, run: () => check.round() },
     ],
   };
 }

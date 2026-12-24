@@ -10,11 +10,25 @@ type Found = { n: number; asked: number; rows: Wrong[] };
 const LIMIT_MIN = 5;
 const LATE_LOOP_MS = 200;
 export const STATES_REF = 'check:states';
+/** How often the round of the daily comparison comes; the first one of a local day measures. */
+export const CHECK_EVERY_MS = 30 * 60_000;
 /** How old each source may be before the page says so, in seconds; what asks less often has more time. */
 const LIMITS: [RegExp, number][] = [[/^(site|machine):/, 120], [/^(github|runs|local):|^usage$/, 300], [/^(runners|monitors)/, 600], [/^cert:/, 43_200]];
 
 export class Check {
-  constructor(private readonly env: Omit<Env, 'log'> & { log: Env['log'] & Partial<Pick<EventLog, 'judgeAll'>> }, private readonly cards: Cards) {}
+  /** When the round last came, or its clock was started: the next one is `CHECK_EVERY_MS` later. */
+  private tick: number;
+
+  constructor(private readonly env: Omit<Env, 'log'> & { log: Env['log'] & Partial<Pick<EventLog, 'judgeAll'>> }, private readonly cards: Cards) {
+    this.tick = Date.parse(env.clock.now());
+  }
+
+  /** When the next day is measured: by the next round, or by the first one after midnight when today is measured. */
+  private next(): string {
+    const [today] = this.cards.days(1);
+    const from = today && this.days.has(today.day) ? today.end : this.tick;
+    return new Date(this.tick + Math.max(1, Math.ceil((from - this.tick) / CHECK_EVERY_MS)) * CHECK_EVERY_MS).toISOString();
+  }
 
   private get days(): Map<string, { at: string; v: Found }> {
     return new Map(this.env.log.events('reading', { ref: 'check' }).map((r) => [this.cards.day(r.at), { at: r.at, v: r.data.value as Found }]));
@@ -22,6 +36,7 @@ export class Check {
 
   async round(): Promise<void> {
     const { log, outside, clock } = this.env;
+    this.tick = Date.parse(clock.now());
     if (!outside.alive()) return;
     // a pull request that is linked to an open card and that nobody ever saw: older than our log, or linked by its number alone
     for (const { ref } of log.all(`SELECT DISTINCT l.ref FROM link l JOIN card c ON c.card = l.card WHERE l."on" = 1 AND l.ref GLOB '*/*#[0-9]*' AND c.state NOT IN ('done', 'dropped')
@@ -58,8 +73,7 @@ export class Check {
 
   accuracy(): Shapes['cockpit.accuracy'] {
     const by = this.days;
-    if (by.size === 0) return undefined;
-    return { limit_min: LIMIT_MIN, days: this.cards.days(7).map(({ day }) => {
+    return { limit_min: LIMIT_MIN, next_at: this.next(), days: this.cards.days(7).map(({ day }) => {
       const wrong = by.get(day)?.v;
       return { day, hand: null, wrong: wrong ? { n: wrong.n, rows: wrong.rows } : null, fixes: null, miss: { hand: false, wrong: !!wrong?.n, fixes: false } };
     }) };

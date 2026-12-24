@@ -1,6 +1,7 @@
 // How right the shown states were on each of the last 7 days (REQ-516): three numbers a day, and the cards behind the
 // picked day. The daemon measured them; the page only prints.
 import { useState } from 'react';
+import { dayTime } from '../kit.tsx';
 import type { AccuracyView, WrongCode } from '../views.ts';
 
 type T = (zh: string) => string;
@@ -37,6 +38,9 @@ export function Accuracy({ t, a, dur }: { t: T; a: AccuracyView; dur: (min: numb
           {t('错了超过')} {dur(a.limit_min)}
         </span>
         <span>{t('指出的显示错，有测试')}</span>
+        <small data-testid="accuracy-next">
+          {t('下次测量')} {dayTime(a.next_at)}
+        </small>
       </div>
       <div className="ef-acc-d">
         {a.days.map((d) => (

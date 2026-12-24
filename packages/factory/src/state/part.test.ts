@@ -219,6 +219,19 @@ test('a linked pull request nobody ever saw is asked for, as long as its card is
   expect(f.log.one(`SELECT state FROM card WHERE card = 'A-1'`)?.state).toBe('to_verify');
 });
 
+test('the page says when the next day is measured', async () => {
+  const f = factory(...card('A-1'));
+  Object.assign(f.env.outside, { alive: () => true });
+  const next = (): number => (Date.parse(f.view('cockpit.accuracy')?.next_at ?? '') - Date.parse(at(0))) / 60_000;
+  // not measured yet today: by the next round, half an hour after the start
+  expect(next()).toBe(30);
+  f.later(30);
+  await f.part.rounds?.find((r) => r.name === 'check')?.run();
+  // measured: by the first round after midnight, on the same half hours
+  const midnight = (lastDays(Date.parse(at(30)), f.env.settings.timezone, 1)[0]?.end ?? 0) - Date.parse(at(0));
+  expect(next()).toBe(Math.ceil(midnight / 1_800_000) * 30);
+});
+
 test('a card put aside for the person is his, also with a wait on it, until he has answered', () => {
   const hold = (id: string, value: string): [number, EventIn] => [-500, { kind: 'field', card: id, ref: 'hold', data: { value, by: 'person' } }];
   const wait = (id: string): [number, EventIn] => [-400, { kind: 'wait', card: id, data: { by: 'person', until: at(9999), check_at: at(9999), note: 'he waits for a number' } }];
