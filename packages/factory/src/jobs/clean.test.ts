@@ -1,5 +1,6 @@
 // The cleaning on a real file system and real git, in copies made for the test. Written before the code: each case is a
 // thing that must stay, or a pile that must go.
+// why-long: every case runs on the one stand below, a real repository, log and cleaner.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -154,6 +155,52 @@ describe('worktrees and branches', { timeout: SPAWN_TIMEOUT }, () => {
     await s.cleaner.round();
     expect([existsSync(a), existsSync(b), s.branches()]).toEqual([true, true, ['just-now', 'main', 'open-work']]);
     expect([s.why(a), s.why(b)]).toEqual(['unmerged commits, abandoned', 'touched lately']);
+  });
+
+  test('given up and 40 days idle: a dropped card or a closed pull request frees tree and branch, and a ref keeps the commits', async () => {
+    for (const how of ['dropped', 'closed'] as const) {
+      const s = stand();
+      if (how === 'closed') remote(s);
+      const id = how === 'closed' ? 'acme/web' : 'local/tool';
+      const names = ['gone', 'dirty', 'fresh'];
+      const trees = names.map((n) => s.tree(n));
+      const sha = git(trees[0] as string, 'rev-parse', 'HEAD');
+      for (const [i, n] of names.entries()) {
+        const card = `REQ-${i + 1}`;
+        s.put({ kind: 'card', card, data: { by: 'user' } });
+        if (how === 'closed') pull(s, n, { state: 'closed' });
+        else {
+          s.put({ kind: 'lease', card, ref: `${card}.1`, data: { role: 'build', by: 'tiller', repo: id, branch: n } });
+          s.put({ kind: 'lease_end', card, ref: `${card}.1`, data: { how: 'interrupted' } });
+          s.put({ kind: 'dropped', card, data: { by: 'user', reason: 'no' } });
+        }
+      }
+      writeFileSync(join(trees[1] as string, 'new.txt'), 'new');
+      names.forEach((n) => s.rest(n, n === 'fresh' ? 24 : 24 * 40));
+      await s.cleaner.round();
+      expect([trees.map((p) => existsSync(p)), s.branches(), s.faults], how).toEqual([[false, true, true], ['dirty', 'fresh', 'main'], []]);
+      expect(git(s.at('repo'), 'rev-parse', `refs/tiller/backup/gone/${sha}`), how).toBe(sha);
+    }
+  });
+
+  test('a card that is open, or work committed after the close, keeps a branch however old', async () => {
+    const s = stand();
+    s.put({ kind: 'card', card: 'REQ-1', data: { by: 'user' } }, { kind: 'card', card: 'REQ-2', data: { by: 'user' } });
+    s.put({ kind: 'dropped', card: 'REQ-1', data: { by: 'user', reason: 'no' } });
+    const shared = s.tree('shared');
+    s.put({ kind: 'branch', ref: 'local/tool:shared', data: { repo: 'local/tool', head: git(shared, 'rev-parse', 'HEAD'), unmerged: true, cards: ['REQ-1', 'REQ-2'] } });
+    s.rest('shared', 24 * 40);
+    await s.cleaner.round();
+    expect([existsSync(shared), s.why(shared)]).toEqual([true, 'unmerged commits, abandoned']);
+
+    const u = stand();
+    remote(u);
+    const p = u.tree('went-on');
+    pull(u, 'went-on', { state: 'closed' });
+    u.commit(p, 'more.txt', 'more');
+    u.rest('went-on', 24 * 40);
+    await u.cleaner.round();
+    expect([existsSync(p), u.why(p)]).toEqual([true, 'unmerged commits, abandoned']);
   });
 
   test('a squash merge is found, also after the base went on in another file; one that was taken back is not', async () => {

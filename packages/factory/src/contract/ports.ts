@@ -133,6 +133,8 @@ export type Alarm = {
   phone: boolean;
   evidence(log: Log, now: string): Evidence[];
   witness(e: Evidence, ask: Outside, attempts: Attempts, now: string): Promise<Witness>;
+  /** For a lit one whose `evidence` still has a row: is it over all the same? Where the log alone cannot say. */
+  over?(e: Evidence, attempts: Attempts): Promise<boolean>;
   /** The page text, and what to do about it. */
   fix: string;
 };

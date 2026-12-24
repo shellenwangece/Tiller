@@ -98,11 +98,23 @@ export function claudeArgv(o: { bin: string; repo: RepoSettings; role: Role; mod
   ];
 }
 
-export type Said = { session?: string; model?: string; /** The words the last turn ended with. */ last?: string; failed?: boolean; /** Commands of its own that still ran then. */ open: string[]; /** Commands its rules refused, each once. */ refused: string[]; calls: number; turns: number };
-type Line = { type?: string; subtype?: string; session_id?: string; model?: string; result?: unknown; is_error?: boolean; tasks?: { description?: string }[]; message?: { content?: unknown }; permission_denials?: { tool_name?: string; tool_input?: { command?: string } }[] };
+export type Said = { session?: string; /** The id `codex exec --json` gives its session; kept apart, as it is not one to resume. */ thread?: string; model?: string;/** The words the last turn ended with. */ last?: string; failed?: boolean; /** Commands of its own that still ran then. */ open: string[]; /** Commands its rules refused, each once. */ refused: string[]; calls: number; turns: number };
+type Line = { type?: string; subtype?: string; session_id?: string; thread_id?: string; task_id?: string; tool_use_id?: string; item?: { id?: string; type?: string; command?: string }; model?: string; result?: unknown; is_error?: boolean; tasks?: { description?: string }[];message?: { content?: unknown }; permission_denials?: { tool_name?: string; tool_input?: { command?: string } }[] };
 
 /** A command that runs tests or a check, or waits for one. */
 const TESTS = /^(?:\w+=\S* )*(?:heavy )?(?:(?:npx |pnpm exec )?(?:vitest|jest|playwright test|pytest|tsc)\b|(?:npm|pnpm|yarn)(?: --filter \S+| run)* (?:test|check|typecheck|gate)\b|(?:\S*\/)?(?:gate|test|accept-run)\.sh\b|(?:cargo|go) test\b|gh (?:run watch|pr checks)\b)/;
+
+/** Codex runs a command through a shell: `bash -lc '…'`. */
+const SHELL = /^(?:\S*\/)?(?:ba|z)?sh -l?c (["']?)([\s\S]*)\1$/;
+const runsTests = (command: string): boolean => {
+  const own = SHELL.exec(command)?.[2] ?? command;
+  // a verifier's check may run inside its record: `tiller verify pass --run "…"`
+  const inner = /\s--run[= ](["'])(.*?)\1/.exec(own)?.[2];
+  return [own, inner ?? ''].flatMap(simple).some((x) => TESTS.test(x));
+};
+/** What a command that was sent to the background answers at once. */
+const BACKGROUND = /^Command (?:is )?(?:was manually )?(?:running in background|backgrounded by user) with ID: ([\w-]+)/;
+const textOf = (content: unknown): string => (typeof content === 'string' ? content : Array.isArray(content) ? content.map((c: { text?: string }) => c.text ?? '').join('') : '');
 
 /** What the output of a run says, read on from where the last look ended. */
 export class RunOutput {
@@ -110,7 +122,8 @@ export class RunOutput {
   private readonly decoder = new StringDecoder('utf8');
   private at = 0;
   private rest = '';
-  private readonly tests = new Set<string>();
+  /** The calls of tests that still run; for one in the background, the id of its task. */
+  private readonly tests = new Map<string, string | undefined>();
 
   constructor(private readonly file: string) {}
 
@@ -153,9 +166,9 @@ export class RunOutput {
     if (d.type === 'system' && d.subtype === 'init' && d.model) s.model = d.model;
     if (d.type === 'system' && d.subtype === 'background_tasks_changed') s.open = (d.tasks ?? []).map((t) => t.description ?? '?');
     if (d.type === 'assistant' && Array.isArray(d.message?.content)) s.calls += (d.message.content as { type?: string }[]).filter((c) => c.type === 'tool_use').length;
+    if (d.type === 'thread.started' && d.thread_id) s.thread ??= d.thread_id;
     this.watchTests(d);
     if (d.type !== 'result') return;
-    this.tests.clear();
     s.turns++;
     s.failed = d.is_error === true;
     for (const p of d.permission_denials ?? []) {
@@ -166,13 +179,26 @@ export class RunOutput {
   }
 
   private watchTests(d: Line): void {
+    // Codex (`codex exec --json`): a command is an item that starts and completes
+    if (d.item?.type === 'command_execution' && d.item.id) {
+      if (d.type === 'item.started' && runsTests(d.item.command ?? '')) this.tests.set(d.item.id, undefined);
+      if (d.type === 'item.completed') this.tests.delete(d.item.id);
+    }
+    if (d.type === 'turn.completed' || d.type === 'turn.failed') this.tests.clear();
+    // Claude: a task in the background outlives the turn that started it
+    if (d.type === 'result') for (const [call, task] of this.tests) if (!task) this.tests.delete(call);
+    const none = d.subtype === 'background_tasks_changed' && !d.tasks?.length;
+    if (none || d.subtype === 'task_notification') {
+      for (const [call, task] of this.tests) if (task && (none || task === d.task_id || call === d.tool_use_id)) this.tests.delete(call);
+    }
     if (!Array.isArray(d.message?.content)) return;
-    for (const c of d.message.content as { type?: string; id?: string; tool_use_id?: string; input?: { command?: string } }[]) {
-      if (c.type === 'tool_result' && c.tool_use_id) this.tests.delete(c.tool_use_id);
-      const command = c.input?.command ?? '';
-      // a verifier's check may run inside its record: `tiller verify pass --run "…"`
-      const inner = /\s--run[= ](["'])(.*?)\1/.exec(command)?.[2];
-      if (c.type === 'tool_use' && c.id && [command, inner ?? ''].flatMap(simple).some((x) => TESTS.test(x))) this.tests.add(c.id);
+    for (const c of d.message.content as { type?: string; id?: string; tool_use_id?: string; content?: unknown; input?: { command?: string } }[]) {
+      if (c.type === 'tool_result' && c.tool_use_id && this.tests.has(c.tool_use_id)) {
+        const task = BACKGROUND.exec(textOf(c.content))?.[1];
+        if (task) this.tests.set(c.tool_use_id, task);
+        else this.tests.delete(c.tool_use_id);
+      }
+      if (c.type === 'tool_use' && c.id && runsTests(c.input?.command ?? '')) this.tests.set(c.id, undefined);
     }
   }
 }

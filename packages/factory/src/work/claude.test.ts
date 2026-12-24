@@ -91,6 +91,40 @@ test('a run is testing from the call of a test command until its answer', () => 
   }
 });
 
+test('a test in the background runs until its task ends, also over the end of a turn', () => {
+  const file = join(makeTemp('factory-out-'), 'out.jsonl');
+  writeFileSync(file, '');
+  const o = new RunOutput(file);
+  const say = (...lines: object[]): boolean => {
+    appendFileSync(file, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    o.read();
+    return o.testing;
+  };
+  const call = (id: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'heavy pnpm check', run_in_background: true } }] } });
+  const sent = (id: string, task: string) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: `Command running in background with ID: ${task}. Output is being written to: /tmp/x` }] }] } });
+  expect(say(call('1'), sent('1', 'b1'))).toBe(true);
+  expect(say({ type: 'result', result: 'waiting' })).toBe(true);
+  expect(say({ type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'completed' })).toBe(false);
+  expect(say(call('2'), sent('2', 'b2'))).toBe(true);
+  expect(say({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })).toBe(false);
+});
+
+test('a test of Codex runs from the start of its command until it completes', () => {
+  const file = join(makeTemp('factory-out-'), 'out.jsonl');
+  writeFileSync(file, `${JSON.stringify({ type: 'thread.started', thread_id: 'th-1' })}\n`);
+  const o = new RunOutput(file);
+  expect(o.read()).toMatchObject({ thread: 'th-1' });
+  const item = (type: string, id: string, command: string) => appendFileSync(file, `${JSON.stringify({ type, item: { id, type: 'command_execution', command } })}\n`);
+  for (const [i, [command, is]] of ([["bash -lc 'pnpm test'", true], ['/bin/bash -lc "cd web && npx vitest run"', true], ['pytest', true], ["bash -lc 'cat scripts/gate.sh'", false]] as const).entries()) {
+    item('item.started', `i${i}`, command);
+    o.read();
+    expect(o.testing, command).toBe(is);
+    item('item.completed', `i${i}`, command);
+    o.read();
+    expect(o.testing, command).toBe(false);
+  }
+});
+
 test('the output of a run is read on from where the last look ended, also in the middle of a line and of a letter', () => {
   const file = join(makeTemp('factory-out-'), 'out.jsonl');
   const o = new RunOutput(file);

@@ -2,7 +2,8 @@
 // not known keeps the thing, and nothing outside the folders of the settings is ever named.
 
 export type Known = boolean | 'unknown';
-export type Verdict = { go: boolean; why: string };
+/** `backup`: its commits are in no base, so a ref keeps them before it goes. */
+export type Verdict = { go: boolean; why: string; backup?: true };
 export type TempName = { name: string; only?: string[] | undefined };
 export const LIMITS = { temp_min_age_min: 60, worktree_grace_min: 30, worktree_abandoned_days: 14, scratch_idle_days: 7 };
 export type Limits = typeof LIMITS;
@@ -82,17 +83,19 @@ export function sessionVerdict(e: SessionFolder, o: { root: string; now: number;
 // ---- worktrees and branches ----
 
 /** `contained`: the base holds the whole change, as after a squash merge. */
-export type Done = { pr: 'open' | 'merged' | 'closed' | 'none' | 'unknown'; merged: Known; contained: Known; idle_min: number | 'unknown' };
+export type Done = { pr: 'open' | 'merged' | 'closed' | 'none' | 'unknown'; merged: Known; contained: Known; idle_min: number | 'unknown'; /** Every card it belongs to was dropped. */ dropped?: boolean };
 
-/** Work that is not merged is never finished, however old it is. */
+/** Work that is not merged is finished only when somebody gave it up and it has rested: age alone never is. */
 function doneVerdict(w: Done, l: Limits): Verdict {
   if (w.pr === 'open') return stay('its pull request is open');
   if (w.pr === 'unknown') return stay('pull requests are not known');
   const why = w.pr === 'merged' ? 'its pull request is merged' : w.merged === true ? 'merged' : w.contained === true ? 'the base holds all of it' : undefined;
   if (!why) {
     if (w.merged === 'unknown' || w.contained === 'unknown') return stay('not known whether it is merged');
-    if (w.pr === 'closed') return stay('unmerged commits, pull request closed');
-    return stay(w.idle_min !== 'unknown' && w.idle_min >= l.worktree_abandoned_days * 1440 ? 'unmerged commits, abandoned' : 'unmerged commits');
+    const rested = w.idle_min !== 'unknown' && w.idle_min >= l.worktree_abandoned_days * 1440;
+    const given_up = w.dropped ? 'card dropped' : w.pr === 'closed' ? 'pull request closed' : undefined;
+    if (given_up) return rested ? { go: true, why: `unmerged commits, ${given_up}`, backup: true } : stay(`unmerged commits, ${given_up}`);
+    return stay(rested ? 'unmerged commits, abandoned' : 'unmerged commits');
   }
   if (w.idle_min === 'unknown' || w.idle_min < l.worktree_grace_min) return stay('touched lately');
   return { go: true, why };

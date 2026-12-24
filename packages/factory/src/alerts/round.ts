@@ -1,5 +1,5 @@
 // Lights and clears the ten alerts, and brings a lit one to somebody: the coordinator at once, through his inbox; the phone, when
-// it is one of those; the person, when nobody took it for half an hour.
+// it is one of those; the person and their phone, when nobody took it for half an hour.
 import type { Alarm, Answer, Caller, Env, Evidence, Witness } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
 import { Cards } from '../state/cards.ts';
@@ -71,6 +71,7 @@ export class Alerts {
         const ref = `${a.code}@${e.on}`;
         seen.add(ref);
         const had = this.heard.get(ref);
+        if (lit.has(ref) && (await a.over?.(e, this.env.attempts).catch((x: unknown) => (fault(`witness of ${a.code}`, x), false)))) seen.delete(ref);
         if (lit.has(ref) || (had && clock.now() < later(had.w.at, ASK_AGAIN_MS)) || notYet(a.code, e, log, clock.now())) return;
         const w = await a.witness(e, this.env.outside, this.env.attempts, clock.now()).catch((x: unknown): Witness => (fault(`witness of ${a.code}`, x), { from: 'nobody', at: clock.now(), says: 'unknown' }));
         this.heard.set(ref, { e, w });
@@ -83,22 +84,27 @@ export class Alerts {
     // a card's alert stays while its wait is open: a delay or a hold can take its reason off the list, and changes nothing
     const owed = new Set(coordinatorWaits(log).map((w) => `card-stuck@item:${w.card}`));
     for (const l of lit.values()) if (!seen.has(l.ref) && !owed.has(l.ref)) this.clear(l);
-    this.handOn();
+    await this.handOn();
     this.last = clock.now();
   }
 
   /** Whether or not an alert is lit and whoever took it: after four hours the user hears of it. */
   private async ringForWaits(): Promise<void> {
-    const { log, clock, effects } = this.env;
+    const { log, clock } = this.env;
     const now = clock.now();
     for (const w of coordinatorWaits(log)) {
       if (later(w.since, PHONE_MS) >= now) continue;
-      const id = `push:coordinator:${w.card}:${w.since}`;
-      const sent = log.all(`SELECT at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE ? || ':%' AND data ->> 'phase' <> 'asked' ORDER BY pos`, id);
-      const last = sent.at(-1);
-      if (last && (last.phase !== 'failed' || later(String(last.at), PUSH_AGAIN_MS) > now)) continue;
-      await effects.ask('phone.push', `${id}:${sent.length}`, { title: 'Tiller: waiting for the coordinator', text: `${w.card} has waited for the coordinator for over 4 hours` }, w.card);
+      await this.ringOnce(`push:coordinator:${w.card}:${w.since}`, 'Tiller: waiting for the coordinator', `${w.card} has waited for the coordinator for over 4 hours`, w.card);
     }
+  }
+
+  /** One push for this `id`; one that did not get through is sent again later. */
+  private async ringOnce(id: string, title: string, text: string, card?: string): Promise<void> {
+    const { log, clock, effects } = this.env;
+    const sent = log.all(`SELECT at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE ? || ':%' AND data ->> 'phase' <> 'asked' ORDER BY pos`, id);
+    const last = sent.at(-1);
+    if (last && (last.phase !== 'failed' || later(String(last.at), PUSH_AGAIN_MS) > clock.now())) return;
+    await effects.ask('phone.push', `${id}:${sent.length}`, { title, text }, card);
   }
 
   private question(l: Lit): string {
@@ -109,14 +115,20 @@ export class Alerts {
     this.env.log.append({ kind: 'alert', ref: l.ref, data: { code: l.code as Alarm['code'], on: l.on, phase: 'cleared' } });
     this.env.questions.answer(this.question(l), { by: 'tiller', outcome: 'withdrawn', text: '' });
   }
-  /** Nobody took it in time, or the one who did ran over his: the person is asked, once for each time it was lit. */
-  private handOn(): void {
+  /**
+   * Nobody took it in time, or the one who did ran over his: the person is asked and their phone rings, once for each time it
+   * was lit. An alert that rang the phone when it was lit does not ring again.
+   */
+  private async handOn(): Promise<void> {
     const now = this.env.clock.now();
     for (const l of this.lit()) {
       if (now < later(l.phase === 'given' && l.until ? l.until : l.lit_at, TURN_MS)) continue;
       const id = this.question(l);
-      if (this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'question' AND ref = ?`, id)) continue;
-      this.env.questions.ask({ kind: 'only_you', by: 'tiller', text: this.all.find((a) => a.code === l.code)?.fix ?? '', options: [], about: { subject: `alert:${l.ref}`, title: l.text } }, id);
+      const alarm = this.all.find((a) => a.code === l.code);
+      if (!this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'question' AND ref = ?`, id)) {
+        this.env.questions.ask({ kind: 'only_you', by: 'tiller', text: alarm?.fix ?? '', options: [], about: { subject: `alert:${l.ref}`, title: l.text } }, id);
+      }
+      if (!alarm?.phone) await this.ringOnce(`push:nobody:${l.ref}:${l.lit_at}`, `Tiller: nobody took ${l.code}`, l.text);
     }
   }
 

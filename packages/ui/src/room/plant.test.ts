@@ -19,7 +19,10 @@ test('one person per live AI: those at work are as many as the AIs at work, each
   const testing = roomOf({ ...views, sessions: { ...views.sessions, sessions: [{ ...row('a', 'worker', 'running', 'REQ-1'), testing: true }] } }, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
   expect(inputOf(testing, ONE_REPO_ONE_MACHINE, undefined).workers?.[0]?.testing).toBe('跑测试');
   const talking = roomOf({ ...views, sessions: { ...views.sessions, sessions: [row('a', 'meeting', 'running', 'REQ-1'), row('b', 'meeting', 'running')] } }, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
-  expect(inputOf(talking, ONE_REPO_ONE_MACHINE, undefined).workers?.map((w) => w.meeting)).toEqual([true, true]);
+  const seated = inputOf(talking, ONE_REPO_ONE_MACHINE, undefined);
+  expect(seated.workers?.map((w) => [w.meeting, w.role])).toEqual([[true, '开会'], [true, '开会']]);
+  expect(seated.meetings?.main).toEqual({ label: '会议室', sub: 'AI ×2' });
+  expect(inputOf(room, ONE_REPO_ONE_MACHINE, undefined).meetings?.main).toEqual({ label: '会议室', sub: '没有会议' });
 });
 
 test('a verifier stands at the acceptance desk, a builder where its card is', () => {

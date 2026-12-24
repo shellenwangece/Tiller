@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type { Clock, Doer, Effects, Log, RepoSettings } from '../contract/ports.ts';
-import { dropBranch, dropFolder, dropTree, pruneDocker } from '../effects/clean.ts';
+import { dropBranch, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
 import type { Run } from '../effects/run.ts';
 import { Leftovers } from './clean-left.ts';
 import { heldNow, PROC, RepoRead, sessionFolder, sessionFolders, sessionsNow, tempFolder, tempFolders, type BranchRow, type Held, type TreeRow } from './clean-read.ts';
@@ -215,9 +215,11 @@ export class Cleaner {
     const v = 'tree' in row ? treeVerdict(row.tree, c.worktree_roots, limitsOf(s)) : branchVerdict(row, limitsOf(s));
     const sha = 'tree' in row ? row.head : row.sha;
     if (!v.go || sha !== args.sha) return { n: 0, stays: v.go ? 'it has other commits by now' : v.why };
+    // first the backup: when it cannot be made, nothing goes
+    const backup = v.backup ? await keepCommits(this.d.run, { repo: c.repo, name: ('tree' in row ? row.branch : row.name) ?? 'detached', sha }) : undefined;
     if ('tree' in row) await dropTree(this.d.run, { repo: c.repo, path: row.path, unlock: row.lock !== undefined });
     else await dropBranch(this.d.run, { repo: c.repo, branch: row.name, sha: row.sha });
-    return { n: 1 };
+    return { n: 1, ...(backup ? { backup } : {}) };
   }
 }
 const limitsOf = (s: CleanSettings): Limits => ({ ...LIMITS, ...(Object.fromEntries(Object.entries(s.limits).filter(([, v]) => v !== undefined)) as Partial<Limits>) });

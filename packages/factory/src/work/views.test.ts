@@ -232,6 +232,14 @@ describe('the page and the command line', () => {
     await units.stop(`${String(s.log.events('lease')[0]?.data.unit)}-1`);
   });
 
+  test('a check by a script is no AI: no row, not counted, and its card is not missed', slow, async () => {
+    s = await standIn(makeTemp('factory-page-'));
+    s.card('A-1', 'tool');
+    s.log.append({ kind: 'lease', card: 'A-1', ref: 'A-1.1', data: { role: 'verify', by: 'tiller', unit: 'u', tool: 'script' } });
+    expect(s.work().part.views.agents?.()).toMatchObject({ rows: [], done: [], at_work: 0, models: [], split: { cards: 0, unseen: 0 }, tally: { running: 0 } });
+    expect(s.work().part.views.sessions?.()).toMatchObject({ sessions: [], running: { v: 0 } });
+  });
+
   test('a session somebody started by hand shows the card it works for; an agent that ended is among what ended', slow, async () => {
     s = await standIn(makeTemp('factory-page-'));
     s.card('A-1', 'tool');

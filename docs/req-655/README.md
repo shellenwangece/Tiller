@@ -15,10 +15,12 @@ Tiller before this change. Figures side by side: `figures-old-new.png` (drawn by
 
 ## Now
 
-One figure per live AI and nobody else. It has all of the above, plus face, belt, reflective stripes, a tablet while it
+One figure per live AI and nobody else; a check by a script has no AI, so it has no figure and is not counted. It has all of the above, plus face, belt, reflective stripes, a tablet while it
 works and a glass for a review.
 
-An AI in a meeting stands in a meeting room, one figure each. An AI whose card's job holds a heavy slot stands at that
+An AI in a meeting stands in a meeting room, one figure each. Tiller has no meetings today: nothing in the server says a
+session is in one, so the room stays empty and its sign says so (`no-ai-zh.png`). The page seats AIs there once a session
+has the role `meeting` (`tests-meeting-zh.png`, made-up facts). An AI whose card's job holds a heavy slot stands at that
 bay in the machine room.
 
 A figure stands with its card and walks when the card moves. A verifier stands at the acceptance desk of its card's
@@ -30,8 +32,12 @@ When its AI ends, the figure takes the parcel to where the card now stands (a ca
 line), puts it down and walks out; this takes a few seconds, then it is gone: `handing-over.png`,
 `handing-over-en.png`. With reduced motion it is gone at once.
 
-Limits: tests are read from the output of runs Tiller started with Claude. Sessions Tiller did not start stay at their
-station. Once a figure has left, no figure stands there, also while CI checks the pull request.
+A test in the background counts until Claude says its task ended. Tests of a Codex run are read from the events of
+`codex exec --json`: `tests-meeting-zh.png`, `tests-meeting-en.png`.
+
+Limits: tests are read from the output of runs Tiller started, with Claude, or with Codex when its `argv` has `--json`.
+A command sent to the background with a shell `&` is not followed. Sessions Tiller did not start stay at their station,
+and their drawer says their tests are not seen (`not-started-by-tiller-zh.png`, `not-started-by-tiller-en.png`). Once a figure has left, no figure stands there, also while CI checks the pull request.
 
 ## Not taken over from the old board
 

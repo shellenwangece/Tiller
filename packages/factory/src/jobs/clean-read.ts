@@ -244,7 +244,22 @@ export class RepoRead {
     if (!repo.local && mine.some((p) => p.state === 'open' || p.state === 'draft')) return 'open';
     // merged into another feature is not merged yet, and the name alone proves nothing: the branch may have gone on
     for (const p of mine) if (p.state === 'merged' && r.keep.includes(String(p.base)) && (p.head === sha || (await this.yes(r.path, 'merge-base', '--is-ancestor', sha, String(p.head))) === true)) return 'merged';
-    return !repo.local && mine.some((p) => p.state === 'closed') ? 'closed' : 'none';
+    // as with a merge, the name alone proves nothing: what was committed after the close was not given up with it
+    for (const p of repo.local ? [] : mine) if (p.state === 'closed' && (p.head === sha || (await this.yes(r.path, 'merge-base', '--is-ancestor', sha, String(p.head))) === true)) return 'closed';
+    return 'none';
+  }
+
+  /** Whether each card this branch or folder belongs to was dropped. One that belongs to no card was not. */
+  private dropped(repo: RepoSettings, branch: string | undefined, path: string | undefined): boolean {
+    const rows = this.o.log.all(
+      `WITH mine(card) AS (
+        SELECT l.card FROM lease l JOIN event e ON e.pos = l.pos WHERE (e.data ->> 'repo' = ?1 AND e.data ->> 'branch' = ?2) OR l.worktree = ?3
+        UNION SELECT p.card FROM card_pull p JOIN event e ON e.pos = p.pos WHERE p.repo = ?1 AND e.data ->> 'branch' = ?2
+        UNION SELECT n.value FROM (SELECT data, max(pos) FROM event WHERE kind = 'branch' AND ref = ?1 || ':' || ?2) b, json_each(b.data, '$.cards') n
+          WHERE NOT EXISTS (SELECT 1 FROM link l WHERE l.card = n.value AND l.ref = ?1 || ':' || ?2 AND l."on" = 0)
+        UNION SELECT card FROM link WHERE ref = ?1 || ':' || ?2 AND "on" = 1)
+      SELECT c.state FROM mine m LEFT JOIN card c ON c.card = m.card`, repo.id, branch ?? '', path ?? '');
+    return rows.length > 0 && rows.every((x) => x.state === 'dropped');
   }
 
   /** Merging it would change nothing in the base: a squash merge. Work that was taken back again, or that changes nothing, is not that. */
@@ -280,11 +295,11 @@ export class RepoRead {
       const times = all.flatMap((s) => (typeof s === 'string' ? [] : [s.v.mtimeMs]));
       return times.length ? Math.max(0, Math.round((o.now - Math.max(...times)) / 60_000)) : 'unknown';
     };
-    const done = async (sha: string, branch: string | undefined, idle_min: Done['idle_min']): Promise<Done> => {
+    const done = async (sha: string, branch: string | undefined, idle_min: Done['idle_min'], path?: string): Promise<Done> => {
       const pr = await this.pr(repo, { path: c.repo, keep }, sha, branch, o.now);
       const settled = pr === 'open' || pr === 'merged' || pr === 'unknown';
       const merged = settled ? false : await this.yes(c.repo, 'merge-base', '--is-ancestor', sha, base);
-      return { pr, merged, contained: settled || merged === true ? false : await this.contained(c.repo, base, sha, budget), idle_min };
+      return { pr, merged, contained: settled || merged === true ? false : await this.contained(c.repo, base, sha, budget), idle_min, dropped: repo !== undefined && this.dropped(repo, branch, path) };
     };
 
     const trees: TreeRow[] = [];
@@ -292,7 +307,7 @@ export class RepoRead {
       if (o.only && o.only.path !== w.path) continue;
       const dir = /^gitdir:\s*(.+)$/m.exec((await quiet(() => readFile(join(w.path, '.git'), 'utf8'))) ?? '')?.[1]?.trim();
       const t: Tree = { path: w.path, main: i === 0, locked: w.lock !== undefined && lockHolds(w.lock), leased: this.leased(w), held: o.held(w.path), clean: true, done: { pr: 'unknown', merged: 'unknown', contained: 'unknown', idle_min: 'unknown' } };
-      if (i > 0) t.done = await done(w.head, w.branch, dir ? await idle(w.path, ...['HEAD', 'index', 'logs/HEAD'].map((f) => join(dir, f))) : 'unknown');
+      if (i > 0) t.done = await done(w.head, w.branch, dir ? await idle(w.path, ...['HEAD', 'index', 'logs/HEAD'].map((f) => join(dir, f))) : 'unknown', w.path);
       // it reads the whole tree, so only for one that nothing else keeps
       if (treeVerdict(t, c.worktree_roots, o.limits).go) {
         const s = await this.git(w.path, ['status', '--porcelain', '--untracked-files=all']);

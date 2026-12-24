@@ -250,6 +250,8 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       // one alert for a card
       return [...spent, ...buckets(l, now).filter((b) => !spent.some((s) => s.on === b.on))];
     },
+    // a card that is worked on has its row in the log; with a living process that is no reason to stay lit
+    over: async (e, attempts) => e.facts[1] === 'gone' && (await attempts.alive(e.facts[0] as string)) === 'yes',
     witness: async (e, ask, attempts, now) => {
       if (e.facts[1] === 'bucket') return says('its log', now, stuck.evidence(log, now).some((x) => x.on === e.on));
       if (e.facts[1] === 'gone') {
@@ -359,6 +361,10 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       if (wrong) row('states', wrong.since, `${String(wrong.value.n)} cards stood in a wrong state until all were judged anew: ${((wrong.value.cards ?? []) as { card: string }[]).slice(0, 5).map((c) => c.card).join(', ')}`);
       const crashes = l.all(`SELECT at FROM event WHERE kind = 'self' AND ref = 'crash' AND at > ? ORDER BY at`, ago(now, 30 * MIN));
       if (crashes.length) row('crash', String(crashes[0]?.at), `Tiller fell over ${crashes.length} times in half an hour`);
+      // one error is a line in the log (at most one a minute for a place); the same place again and again is somebody's work
+      const failing = l.one(`SELECT substr(data ->> 'text', 1, instr(data ->> 'text', ': ') - 1) AS place, min(at) AS since, count(*) AS n FROM event
+        WHERE kind = 'self' AND ref = 'fault' AND at > ? GROUP BY 1 HAVING n >= 3 ORDER BY since LIMIT 1`, ago(now, 10 * MIN));
+      if (failing) row('fault', String(failing.since), `${String(failing.place)} failed ${Number(failing.n)} times in ten minutes`);
       const update = l.one(`SELECT at, data ->> 'text' AS text, max(pos) AS pos FROM event WHERE kind = 'self' AND ref = 'update'`);
       if (update?.at && String(update.text).startsWith('failed')) row('update', String(update.at), 'Tiller could not take its own new version');
       // a free place and ready work, and nobody starts

@@ -17,10 +17,10 @@ function reading(log: Log, now: string): boolean {
 
 /**
  * Whether the coordinator or the person has just done something about the card. A delay, a hold or a note is not that: it
- * changes nothing (coordinator.ts).
+ * changes nothing (coordinator.ts). Nor is what was done before the trouble began, like the writing of the card itself.
  */
-const dealtWith = (log: Log, card: string, now: string): boolean => !!log.one(`SELECT 1 AS x FROM event WHERE card = ?1 AND at > ?2 AND data ->> 'by' IN ('coordinator', 'person')
-  AND (kind IN ('sent_back', 'wait_end', 'told', 'answer') OR (kind = 'field' AND ref <> 'hold') OR (kind = 'message' AND data ->> 'kind' IN ('reply', 'done')))`, card, ago(now, DEALT_MS));
+const dealtWith = (log: Log, card: string, since: string, now: string): boolean => !!log.one(`SELECT 1 AS x FROM event WHERE card = ?1 AND at > ?2 AND at >= ?3 AND data ->> 'by' IN ('coordinator', 'person')
+  AND (kind IN ('sent_back', 'wait_end', 'told', 'answer') OR (kind = 'field' AND ref <> 'hold') OR (kind = 'message' AND data ->> 'kind' IN ('reply', 'done')))`, card, ago(now, DEALT_MS), since);
 
 export function notYet(code: string, e: Evidence, log: Log, now: string): boolean {
   if (code !== 'card-stuck' && code !== 'line-stuck') return false;
@@ -30,5 +30,5 @@ export function notYet(code: string, e: Evidence, log: Log, now: string): boolea
     : e.on.startsWith('branch:') ? e.facts.slice(0, 1)
     : e.on.startsWith('pr:') ? log.all('SELECT card FROM now_pull WHERE ref = ?', ref).map((r) => String(r.card))
     : [];
-  return cards.some((c) => dealtWith(log, c, now));
+  return cards.some((c) => dealtWith(log, c, e.since, now));
 }

@@ -36,5 +36,9 @@ is in goes after 30 minutes of rest, so within the hour. This covers `work.workt
 factory's folder for every repository of `settings.json`, also when the `janitor` key does not name them. Branches are
 only taken in repositories the key names.
 
+Unmerged work goes only when it was given up: every card it belongs to is dropped, or its pull request is closed, and it
+has rested `worktree_abandoned_days` (14). Uncommitted files still keep a worktree. Before anything is removed, the ref
+`refs/tiller/backup/<branch>/<commit>` is set in the repository; `git branch NAME <ref>` brings the work back.
+
 The alert `disk-low` lights when 80 % of a disk's room or of its file numbers (inodes) is used. On this machine the disks
 under the factory's folder and under `work.worktrees_dir` are read too.

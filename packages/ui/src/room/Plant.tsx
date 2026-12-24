@@ -187,9 +187,10 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   }
 
   const meetings: NonNullable<WorldInput['meetings']> = {};
-  if (layout.benchSlots) meeting.slice(0, MEET_CAP).forEach((r, i) => (meetings[`m${i}`] = { label: t('会议室'), sub: r.item ?? t('没挂卡') }));
-  else for (const l of ck?.lines ?? []) meetings[l.id] = { label: `${lineName(l.id, t)} · ${t('会议室')}`, sub: `${l.cards.length} ${t('件')}` };
-  if (!multi) meetings.main = { label: t('会议室'), sub: t('未知') };
+  // one room per AI in a meeting, and one that says there is none; the one-line plate has one room for all of them
+  const seats = meeting.length ? meeting.slice(0, MEET_CAP).map((r) => r.item ?? t('没挂卡')) : [t('没有会议')];
+  if (layout.benchSlots) seats.forEach((sub, i) => (meetings[`m${i}`] = { label: t('会议室'), sub }));
+  if (!multi) meetings.main = { label: t('会议室'), sub: meeting.length ? `AI ×${meeting.length}` : t('没有会议') };
 
   // one beacon per open decision about an item, at the item's station; a click opens its card
   const no = numbered(decisions);

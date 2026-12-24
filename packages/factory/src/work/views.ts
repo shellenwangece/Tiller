@@ -45,10 +45,17 @@ export function agentsView(d: ViewDeps): AgentsView {
   const lists = new Map<string, Shown>([...placesOf(log, d.settings).values()].filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), {}).list]));
   const rows: AgentRow[] = [];
   const done: DoneAgentRow[] = [];
+  /** Cards a script checks now. */
+  const checked = new Set<string>();
   for (const w of ours) {
+    // a check by a script has no AI: it is no agent, and nobody stands for it
+    if (w.tool === SCRIPT) {
+      if (!w.end_at) checked.add(w.card);
+      continue;
+    }
     const out = d.workers.output(w.attempt);
     const said = out.read();
-    const session = `${w.tool}:${said.session ?? w.attempt}`;
+    const session = `${w.tool}:${said.session ?? said.thread ?? w.attempt}`;
     own.add(session);
     const about = { factory: shownName(d.settings), session, tool: w.tool, tool_label: labelOf(w.tool), ...(w.model ? { model: said.model ?? w.model } : {}), machine: w.machine ?? machine, item: w.card, title: titleOf(log, w.card), role: w.role === 'verify' ? 'review' : 'worker' };
     if (w.end_at) {
@@ -103,7 +110,7 @@ export function agentsView(d: ViewDeps): AgentsView {
   const there = here.filter((r) => r.state !== 'lost');
   const working = there.filter((r) => r.role !== 'coordinator');
   const lead = there.length - working.length;
-  const split = splitOf(working, new Set([...lists].filter(([k, l]) => l === 'ai' && mine(k)).map(([k]) => k)));
+  const split = splitOf(working, new Set([...lists].filter(([k, l]) => l === 'ai' && mine(k) && !checked.has(k)).map(([k]) => k)));
   return { tally, at_work: working.length, split: { ...split, ...(lead ? { lead } : {}) }, rows: here, done: over, models: countModels(here, over) };
 }
 

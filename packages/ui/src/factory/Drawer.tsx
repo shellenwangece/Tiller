@@ -198,6 +198,8 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
           ['最近进展', run?.last_progress ? since(run.last_progress, p.now, t) : over ? since(over.ended, p.now, t) : '—'],
           ['机器', r.machine],
           ['会话', of.id],
+          // the tests of a session are read from its output, which Tiller has only of the runs it started
+          ...(run && !run.attempt && run.role !== 'coordinator' ? [['跑测试', t('看不到（不是 Tiller 启动的会话）')] as [string, React.ReactNode]] : []),
         ]
       : [];
     body = r ? (

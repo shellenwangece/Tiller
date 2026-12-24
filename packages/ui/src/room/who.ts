@@ -2,7 +2,7 @@
 import type { SessionRow } from '../views.ts';
 
 /** An AI's role in words, the same on its figure and in its drawer. */
-export const ROLE: Record<string, string> = { worker: '开发', review: '复核', clarify: '澄清', coordinator: '协调员', assess: '评估', system: '系统' };
+export const ROLE: Record<string, string> = { worker: '开发', review: '复核', clarify: '澄清', coordinator: '协调员', assess: '评估', system: '系统', meeting: '开会' };
 
 /** An AI's role and model. */
 export const aiName = (t: (zh: string) => string, r: SessionRow): string => [t(ROLE[r.role] ?? r.role), r.model ?? r.tool].join(' · ');

@@ -10,6 +10,13 @@ export async function dropTree(run: Run, o: { repo: string; path: string; unlock
   await must(run, 'nice', ['-n', '19', 'git', '-C', o.repo, 'worktree', 'remove', '--', o.path], { limit_ms: 600_000 });
 }
 
+/** A ref of our own holds commits that are in no base, so they can be brought back: `git branch NAME <ref>`. */
+export async function keepCommits(run: Run, o: { repo: string; name: string; sha: string }): Promise<string> {
+  const ref = `refs/tiller/backup/${o.name}/${o.sha}`;
+  await git(run, o.repo, 'update-ref', ref, o.sha);
+  return ref;
+}
+
 /** Only while the branch still is the commit that was looked at. */
 export async function dropBranch(run: Run, o: { repo: string; branch: string; sha: string }): Promise<void> {
   if ((await git(run, o.repo, 'rev-parse', '--verify', `refs/heads/${o.branch}`)) !== o.sha) throw new Error('the branch moved since it was looked at');

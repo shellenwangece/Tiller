@@ -364,6 +364,15 @@ describe('not right after it was dealt with', () => {
     expect(f.codes()).toEqual(['card-stuck@item:A-1']);
   });
 
+  test('what was written before the trouble began does not keep it quiet', async () => {
+    const f = factory();
+    f.card('A-1');
+    f.put(-20, { kind: 'field', card: 'A-1', ref: 'text', data: { value: 'blue', by: 'person' } });
+    for (const n of [1, 2, 3]) f.put(-10, { kind: 'lease', card: 'A-1', ref: `a${n}`, data: { role: 'build', by: 'tiller' } }, { kind: 'lease_end', card: 'A-1', ref: `a${n}`, data: { how: 'nothing', why: 'ended' } });
+    await f.go(0);
+    expect(f.codes()).toEqual(['card-stuck@item:A-1']);
+  });
+
   test('commits that wait in no merge: the hour is counted from the end of the last run', async () => {
     const f = factory({ [`pull:${WEB}:a-1-2`]: [] });
     f.card('A-1');
@@ -522,7 +531,68 @@ describe('a card that waits for the coordinator', () => {
     await f.go(600);
     f.clock(601);
     await new Alerts(f.env).round();
-    expect(sent).toEqual([{ title: 'Tiller: waiting for the coordinator', text: 'A-1 has waited for the coordinator for over 4 hours' }]);
+    expect(sent.filter((a) => (a as { title: string }).title === 'Tiller: waiting for the coordinator')).toEqual([{ title: 'Tiller: waiting for the coordinator', text: 'A-1 has waited for the coordinator for over 4 hours' }]);
+  });
+});
+
+describe('the four ways an alert goes', () => {
+  const ID = 'card-stuck@item:A-1';
+  const work: EventIn = { kind: 'lease', card: 'A-1', ref: 'A-1.1', data: { role: 'build', by: 'tiller', unit: 'u' } };
+
+  test.each([['yes', []], ['no', [ID]]] as const)('a worker on the card, and its process lives: %s', async (alive, lit) => {
+    const f = factory({}, { alive });
+    f.card('A-1');
+    f.put(-60, work);
+    for (const min of [0, 3, 60]) await f.go(min);
+    expect(f.codes()).toEqual(lit);
+  });
+
+  test.each<[string, EventIn]>([
+    ['dispatched', work],
+    ['closed', { kind: 'dropped', card: 'A-1', data: { by: 'person', reason: 'not needed' } }],
+  ])('a lit one goes out by itself when the card is %s', async (_how, event) => {
+    const f = factory({}, { alive: 'yes' });
+    f.card('A-1');
+    f.put(0, { kind: 'wait', card: 'A-1', data: { by: 'A-1.1', person: 'coordinator', note: 'which colour?' } });
+    await f.go(1);
+    await f.go(121);
+    await f.go(160);
+    expect([f.codes(), f.alerts.view().asked]).toEqual([[ID], 1]);
+    // before a worker is sent, the question it stopped with is answered
+    if (event.kind === 'lease') f.put(161, { kind: 'wait_end', card: 'A-1', data: { by: 'coordinator' } });
+    f.put(161, event);
+    await f.go(162);
+    expect([f.codes(), f.log.all('SELECT ref FROM open_question')]).toEqual([[], []]);
+  });
+
+  test('nobody takes it: the coordinator for 30 minutes, then the person, whose phone rings once', async () => {
+    const f = factory({ [`pull:${WEB}#1`]: [] });
+    const sent: unknown[] = [];
+    const port = new EffectPort(f.log, 'live');
+    port.register({ 'phone.push': async (a) => (sent.push(a), {}) });
+    f.env.effects = port;
+    f.card('A-1');
+    f.put(-90, pull('open'));
+    await f.go(0);
+    await f.go(29);
+    expect([f.alerts.view().assigned, sent]).toEqual([1, []]);
+    for (const min of [30, 31, 120]) await f.go(min);
+    expect([f.alerts.view().asked, sent]).toEqual([1, [{ title: 'Tiller: nobody took line-stuck', text: expect.stringContaining('A-1') }]]);
+  });
+
+  test("Tiller's own error: one is a line in the log, the same one three times is an alert that rings the phone", async () => {
+    const f = factory();
+    const fault = (min: number): void => f.put(min, { kind: 'self', ref: 'fault', data: { text: 'alerts: Error: no such column' } });
+    fault(0);
+    fault(1);
+    f.put(1, { kind: 'self', ref: 'fault', data: { text: 'outside: Error: other place' } });
+    await f.go(2);
+    expect(f.codes()).toEqual([]);
+    fault(3);
+    await f.go(4);
+    expect([f.codes(), f.effects.map((e) => e.kind)]).toEqual([['tiller-sick@daemon:fault'], ['phone.push']]);
+    await f.go(20);
+    expect(f.codes()).toEqual([]);
   });
 });
 
