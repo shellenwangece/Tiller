@@ -36,6 +36,8 @@ export class Alerts {
   private readonly heard = new Map<string, { e: Evidence; w: Witness }>();
   private last = '';
   private readonly cards: Cards;
+  /** Pushes that the log refused to take: kept here, or each round would ring again. */
+  private readonly unstored = new Map<string, { at: string; done: boolean }>();
   constructor(private readonly env: Env, list?: Alarm[]) {
     this.all = list ?? alarms(env);
     this.cards = new Cards(env);
@@ -149,10 +151,13 @@ export class Alerts {
   /** One push for this `id`; one that did not get through is sent again later. */
   private async ringOnce(id: string, title: string, text: string, card?: string, again = PUSH_AGAIN_MS): Promise<void> {
     const { log, clock, effects } = this.env;
+    const mine = this.unstored.get(id);
+    if (mine && (mine.done || later(mine.at, again) > clock.now())) return;
     const sent = log.all(`SELECT at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE ? || ':%' AND data ->> 'phase' <> 'asked' ORDER BY pos`, id);
     const last = sent.at(-1);
     if (last && (last.phase !== 'failed' || later(String(last.at), again) > clock.now())) return;
-    await effects.ask('phone.push', `${id}:${sent.length}`, { title, text }, card);
+    const r = await effects.ask('phone.push', `${id}:${sent.length}`, { title, text }, card);
+    if (r.unstored) this.unstored.set(id, { at: clock.now(), done: r.phase !== 'failed' });
   }
 
   private question(l: Lit): string {

@@ -7,7 +7,7 @@ import { Keeper, sizeOf, type Limit } from './keeper.ts';
 import { EVENT_IN, SEEN_IN, upgrade, type EventRow, type SeenRow } from './writer.ts';
 
 const LOOKS_MS = 5000;
-/** The events of this alarm (its alert, its push, its question) are taken also when the queue for the disk is full: they tell of it. */
+/** The events of this alarm (its alert, its push, its question) have a share of the queue for the disk to themselves: they tell of it. */
 const DISK_ALARM = 'tiller-sick@daemon:disk';
 const LONG_AGO_MS = 10 * 60_000;
 
@@ -140,9 +140,10 @@ export class EventLog implements Log {
     // all are checked before the first is stored: a bad one also stops those before it inside a longer transaction
     const good = events.map((e) => ({ e, ...checked(e) }));
     return this.alone(() => {
-      if (this.keeper && !good.every((g) => g.ref.includes(DISK_ALARM))) {
+      if (this.keeper) {
         const bytes = good.reduce((n, g) => n + sizeOf([0, '', '', g.e.kind, g.card, g.ref, JSON.stringify(g.data), g.e.src ?? null]), 0);
-        if (!this.keeper.takes(this.rows, good.length, bytes)) throw new Error(`not stored: ${this.keeper.trouble() ?? 'too much waits for the disk'}`);
+        const alarm = good.every((g) => g.ref.includes(DISK_ALARM));
+        if (!this.keeper.takes(this.rows, good.length, bytes, alarm)) throw new Error(`not stored: ${this.keeper.trouble() ?? 'too much waits for the disk'}`);
       }
       let n = 0;
       for (const { e, card, ref, data } of good) {

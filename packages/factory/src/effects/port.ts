@@ -40,8 +40,9 @@ export class EffectPort implements Effects {
     }
     // asked by a Tiller that ended before it saw the result, or sent without an answer: how far it came is looked up
     if (open && !REPEATABLE.has(kind)) return this.keep(kind, id, this.lookUp(kind, id, card, args));
-    if (!open) this.store(kind, id, card, 'asked', args);
-    return this.keep(kind, id, this.perform(kind, id, card, () => this.doing(kind, args)));
+    const unstored = !open && !this.store(kind, id, card, 'asked', args);
+    const done = this.perform(kind, id, card, () => this.doing(kind, args));
+    return this.keep(kind, id, unstored ? done.then((r) => ({ ...r, unstored })) : done);
   }
 
   /** Every effect that has no end and is not at work here: looked up, or done when that does no harm. */
@@ -82,8 +83,19 @@ export class EffectPort implements Effects {
     return (this.log.events('effect', { ref: id }) as Stored<'effect'>[]).findLast((e) => e.data.phase === 'asked');
   }
 
-  private store(kind: EffectKind, id: string, card: string, phase: 'asked' | EffectResult['phase'], args: Record<string, unknown> = {}, result: Record<string, unknown> = {}): void {
-    this.log.append({ kind: 'effect', card, ref: id, data: { kind, phase, args, result } });
+  /**
+   * False: the log refused it, and it is a push to the phone, which goes out all the same: it may be what tells that the log
+   * refuses, and to ring twice does no harm. Everything else is not done unless it is stored.
+   */
+  private store(kind: EffectKind, id: string, card: string, phase: 'asked' | EffectResult['phase'], args: Record<string, unknown> = {}, result: Record<string, unknown> = {}): boolean {
+    try {
+      this.log.append({ kind: 'effect', card, ref: id, data: { kind, phase, args, result } });
+      return true;
+    } catch (e) {
+      if (kind !== 'phone.push') throw e;
+      console.error(`effects/${kind}: ${id} ${phase}; not stored: ${said(e)}`);
+      return false;
+    }
   }
 
   private async doing(kind: EffectKind, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -109,8 +121,7 @@ export class EffectPort implements Effects {
       if (e instanceof Unsure) return this.unsure(kind, id, card, e.message);
       [phase, result] = ['failed', { error: said(e) }];
     }
-    this.store(kind, id, card, phase, {}, result);
-    return { id, phase, result };
+    return this.store(kind, id, card, phase, {}, result) ? { id, phase, result } : { id, phase, result, unstored: true };
   }
 
   private async lookUp(kind: EffectKind, id: string, card: string, args: Record<string, unknown>): Promise<EffectResult> {

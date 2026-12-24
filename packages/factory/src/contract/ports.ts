@@ -84,7 +84,8 @@ export interface Outside {
 // ---- effects (part `work`): the only way out of Tiller ----
 
 export type EffectKind = (typeof EFFECTS)[number];
-export type EffectResult = { id: string; phase: 'done' | 'failed' | 'not_done' | 'unsure' | 'withheld'; result: Record<string, unknown> };
+/** `unstored`: the log refused to take it; only a push to the phone is done then, and who asks keeps count of it himself. */
+export type EffectResult = { id: string; phase: 'done' | 'failed' | 'not_done' | 'unsure' | 'withheld'; result: Record<string, unknown>; unstored?: true };
 
 /**
  * `ask` stores `effect asked`, does it, and stores how it ended. Beside the old Tiller the mode is `withheld`: everything

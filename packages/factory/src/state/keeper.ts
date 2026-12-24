@@ -10,6 +10,8 @@ const END_MS = 15_000;
 /** How much may wait for the disk before new events are refused. */
 export type Limit = { events: number; bytes: number };
 const LIMIT: Limit = { events: 20_000, bytes: 32e6 };
+/** The part of the limit that only the events of the disk alarm may use: its alert, a few pushes, its question. */
+const alarmShare = (l: Limit): Limit => ({ events: Math.min(10, Math.ceil(l.events / 5)), bytes: Math.min(20_000, l.bytes / 5) });
 export const sizeOf = (e: EventRow): number => e.reduce<number>((n, v) => n + (typeof v === 'string' ? v.length : 8), 0);
 
 export class Keeper {
@@ -22,6 +24,10 @@ export class Keeper {
   /** Writing has ended for good: the file has another writer. */
   private stopped: string | undefined;
   private ending = false;
+  /** Events that came after writing had ended. They are in memory only, so they count too. */
+  private lost = 0;
+  /** An event was refused since the queue was last empty. */
+  private refused = false;
 
   private limit = LIMIT;
   private constructor(private readonly file: string, take: (rows: EventRow[], seen: SeenRow[]) => void, ready: () => void, fail: (e: Error) => void) {
@@ -50,15 +56,24 @@ export class Keeper {
   idle(): boolean {
     return this.open.length === 0;
   }
+  /** What waits may grow to this with events that are not the disk alarm's. */
+  private room(): Limit {
+    const share = alarmShare(this.limit);
+    return { events: this.limit.events - share.events, bytes: this.limit.bytes - share.bytes };
+  }
   /**
-   * May `events` more wait for the disk? `already`: those of the running transaction. Into an empty queue one batch goes whole,
-   * however large; with a writer that stopped, nothing does.
+   * May `events` more wait for the disk? `already`: those of the running transaction. `alarm`: they tell of the disk, and may
+   * also use the share kept for that. Into an empty queue one batch goes whole, however large. With a writer that stopped,
+   * nothing does but that share of the alarm's, once.
    */
-  takes(already: EventRow[], events: number, bytes: number): boolean {
-    if (this.stopped) return false;
+  takes(already: EventRow[], events: number, bytes: number, alarm = false): boolean {
+    if (this.stopped) return alarm && this.lost + already.length + events <= alarmShare(this.limit).events;
     const h = this.held();
     const n = h.events + already.length;
-    return n === 0 || (n + events <= this.limit.events && h.bytes + already.reduce((a, e) => a + sizeOf(e), 0) + bytes <= this.limit.bytes);
+    const max = alarm ? this.limit : this.room();
+    const yes = n === 0 || (n + events <= max.events && h.bytes + already.reduce((a, e) => a + sizeOf(e), 0) + bytes <= max.bytes);
+    if (!yes && !alarm) this.refused = true;
+    return yes;
   }
 
   private start(read: boolean, first?: (m: FromWriter) => void, fail?: (e: Error) => void): Worker {
@@ -114,6 +129,7 @@ export class Keeper {
     if (!('done' in m)) return;
     this.failed = undefined;
     this.open = this.open.filter((o) => o.batch.n > m.done);
+    if (!this.open.length) this.refused = false;
     const now = this.waiting.filter((w) => w.n <= m.done);
     this.waiting = this.waiting.filter((w) => w.n > m.done);
     for (const w of now) w.done();
@@ -121,7 +137,10 @@ export class Keeper {
   }
 
   send(events: EventRow[], seen: SeenRow[]): void {
-    if (this.stopped) return this.refuse(events);
+    if (this.stopped) {
+      this.lost += events.length;
+      return this.refuse(events);
+    }
     const batch = { n: ++this.n, events, seen };
     this.open.push({ batch, at: Date.now(), bytes: events.reduce((n, e) => n + sizeOf(e), 0) });
     this.worker.ref();
@@ -136,7 +155,7 @@ export class Keeper {
   trouble(): string | undefined {
     if (this.stopped) return `the log is not written: ${this.stopped}. New entries are refused`;
     const h = this.held();
-    const full = h.events >= this.limit.events || h.bytes >= this.limit.bytes;
+    const full = this.refused || h.events >= this.room().events || h.bytes >= this.room().bytes;
     if (full) return `the log is not written and new entries are refused: ${h.events} wait for the disk${this.failed ? ` (${this.failed})` : ''}`;
     if (this.failed) return `the log is not written: ${this.failed}`;
     const s = this.open[0] ? Math.round((Date.now() - this.open[0].at) / 1000) : 0;
