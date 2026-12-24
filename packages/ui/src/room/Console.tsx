@@ -4,6 +4,7 @@ import type { Readout as R } from '@tiller/protocol';
 import { ago, big, fixed, gb, known, pct, since, splitWords, usd } from '../format.ts';
 import { Gauge, LevelBar, type Zone } from '../hud.tsx';
 import { unreadWord } from './jobs.ts';
+import { allHeavy } from './bays.ts';
 import { quotaNote, quotaRows, quotaTitle } from '../quota.ts';
 import type { Shown } from '../readout/Readout.tsx';
 import type { Fresh } from '../readout/readout.ts';
@@ -80,7 +81,7 @@ export function Console({ room }: { room: Room }) {
   const hit = ck ? ck.tokens.cache_hit_pct : gateway?.cache_hit_rate;
   const ceiling = room.meta?.drive?.ceiling;
   const seats = ceiling ?? 4;
-  const heavy = local?.heavy;
+  const heavy = allHeavy(machines);
   const slots = heavy && known(heavy) ? heavy.v.total : 8;
   const racks = ck?.runners?.total ?? 0;
   const tok = sh(or(ck?.tokens.out_per_s), big, is);

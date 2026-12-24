@@ -196,12 +196,17 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
       const disks = parts(/^disk:(.+):used_pct$/).map((mount) => ({ mount, used_pct: get(`disk:${mount}:used_pct`), size_gb: get(`disk:${mount}:size_gb`), free_gb: both(`disk:${mount}:size_gb`, `disk:${mount}:used_pct`, (size, used) => Math.round(size * (100 - used)) / 100) }));
       const full = disks.flatMap((d) => ('v' in d.used_pct ? [{ mount: d.mount, used_pct: d.used_pct.v }] : [])).sort((a, b) => b.used_pct - a.used_pct)[0];
       const heavy = both('heavy_used', 'heavy_total', (used) => used);
-      // `heavy_job:` by slot, `heavy_wait:` by process number
-      const calls = (name: 'heavy_job' | 'heavy_wait') => parts(new RegExp(`^${name}:(.+)$`)).map((k) => {
-        const [id, kind, card, repo] = k.split(':') as [string, V.JobKind, string, string?];
-        const start = n[`${name}:${k}`] as number;
+      // `heavy_job:` by slot, `heavy_wait:` by process number; `heavy_far*` is what this computer's `heavy` runs elsewhere
+      const callsIn = (of: Record<string, number>, prefix: string) => Object.keys(of).filter((k) => k.startsWith(prefix)).sort().map((key) => {
+        const [id, kind, card, repo] = key.slice(prefix.length).split(':') as [string, V.JobKind, string, string?];
+        const start = of[key] as number;
         return { id: Number(id), call: { kind, ...(card === '-' ? {} : { card }), ...(repo ? { repo } : {}), ...(start > 0 ? { since: new Date(start * 1000).toISOString() } : {}) } };
       });
+      const calls = (name: 'heavy_job' | 'heavy_wait') => callsIn(n, `${name}:`);
+      const here = newest(`machine:${o.machine}`);
+      const far = own || !here || age(here.at) > STALE / 1.67 ? {} : (here.value as Record<string, number>);
+      const farTotal = far[`heavy_far:${name}:total`];
+      const farJobs = callsIn(far, `heavy_far_job:${name}:`).map((c) => ({ slot: c.id, ...c.call }));
       const jobs = calls('heavy_job').sort((a, b) => a.id - b.id).map((c) => ({ slot: c.id, ...c.call }));
       // the longest wait first; one whose start is not said goes last
       const waiting = calls('heavy_wait').map((c) => c.call).sort((a, b) => (a.since ?? '~').localeCompare(b.since ?? '~'));
@@ -210,6 +215,7 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
         ...(gone ? { unreachable: { reason: last.error ?? 'failed' } } : {}),
         uptime_s: get('uptime_s'), load1: get('load1'), cores: get('cores'), cpu_pct: get('cpu_pct'), mem_used_pct: get('mem_used_pct'), mem_avail_gb: get('mem_avail_gb'), iowait_pct: get('iowait_pct'),
         ...(n.heavy_total ? { heavy: 'v' in heavy ? { v: { used: heavy.v, total: n.heavy_total, ...(n.heavy_queued === undefined ? {} : { queued: n.heavy_queued }), ...(jobs.length ? { jobs } : {}), ...(waiting.length ? { waiting } : {}) }, at: heavy.at } : heavy } : {}),
+        ...(farTotal && !n.heavy_total ? { heavy: { v: { used: farJobs.length, total: farTotal, ...(farJobs.length ? { jobs: farJobs } : {}) }, at: (here as Value).at } } : {}),
         disks,
         // containers are what the sites run in
         containers: (first ? parts(/^containers:([^:]+):total$/) : []).map((group) => ({ group, up: get(`containers:${group}:up`), total: get(`containers:${group}:total`), down: dead ? [] : parts(/^containers:([^:]+:down:.+)$/).flatMap((d) => (d.startsWith(`${group}:down:`) ? [d.slice(group.length + 6)] : [])) })),

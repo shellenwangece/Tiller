@@ -1,7 +1,7 @@
 // The factory drawing of the read-only page (REQ-550): Tiller's own plant (packages/world), fed from the read-only view.
 // What stands where comes from the same facts as on the cockpit; this file only puts the page's words on it. Pure.
 import { BENCH_CAP, HOLDER_COLOR, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
-import { bayIds } from '../room/bays.ts';
+import { bayIds, pooled } from '../room/bays.ts';
 import { deskOf } from '../room/desk.ts';
 import { bayTips, fanTip, fxWords, jobTip, queueTip, rackState, rackTip, slotHead, unreadWord, waitTips } from '../room/jobs.ts';
 import { yardGroup } from '../services/yard.ts';
@@ -20,7 +20,7 @@ export function layoutOf(v: RoView): Layout | null {
     stations: st(main),
     machines: baysOf(v).map((id) => {
       const heavy = v.machines.find((m) => m.name === id)?.heavy?.total;
-      return { id, runners: v.runners.rows.filter((r) => r.host === id).length, ...(id === v.machines.find((m) => m.heavy)?.name && heavy ? { heavy } : {}) };
+      return { id, runners: v.runners.rows.filter((r) => r.host === id).length, ...(heavy ? { heavy } : {}) };
     }),
     benches: seats(v.workers.length),
     meetings: 0,
@@ -90,7 +90,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     const w = card ? v.workers.find((x) => x.cards.includes(card)) : undefined;
     return w ? [w.lead ? t('协调员') : 'AI', w.model].filter(Boolean).join(' · ') : null;
   };
-  const heavy = v.machines.find((m) => m.heavy)?.heavy;
+  const heavy = pooled(baysOf(v), (id) => v.machines.find((m) => m.name === id)?.heavy ?? undefined);
   // the steps after the gate: one of them running is a release under way
   const gates = new Set(v.lines.flatMap((l) => l.stations.filter((s) => s.release === 'gate').map((s) => s.id)));
   return {
@@ -111,7 +111,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
       const disk = m.disks.reduce<number | null>((a, d) => (d.pct === null ? a : Math.max(a ?? 0, d.pct)), null);
       const text = `${t('磁盘')} ${disk === null ? '—' : `${Math.round(disk)}%`} · ${t('内存')} ${m.mem === null ? '—' : `${Math.round(m.mem)}%`} · CPU ${m.cpu === null ? '—' : `${Math.round(m.cpu)}%`}`;
       // the machine that owns the heavy slots: its jobs with a slot are drawn at their bays
-      return { id, label: id, text, runs, tips, ...(m.ai ? { ai: m.ai } : {}), ...(m.cpu !== null && m.fresh !== 'stale' ? { cpu: m.cpu } : {}), state: m.fresh === 'stale' ? ('bad' as const) : (disk ?? 0) >= 90 ? ('warn' as const) : ('ok' as const), ...(jobs.length ? { jobs } : {}), ...(m === v.machines.find((x) => x.heavy) ? { bayed: true } : {}) };
+      return { id, label: id, text, runs, tips, ...(m.ai ? { ai: m.ai } : {}), ...(m.cpu !== null && m.fresh !== 'stale' ? { cpu: m.cpu } : {}), state: m.fresh === 'stale' ? ('bad' as const) : (disk ?? 0) >= 90 ? ('warn' as const) : ('ok' as const), ...(jobs.length ? { jobs } : {}), ...(m.heavy ? { bayed: true } : {}) };
     }),
     racks: v.runners.rows.map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: rackState(r), ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}), tip: rackTip(t, now, r) })),
     ...(v.release.steps.some((s) => s.state === 'running' && !gates.has(s.id)) ? { releasing: true } : {}),
@@ -144,6 +144,6 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     waiting: gate?.waiting ?? 0,
     ...(gate ? { tray: { title: '', batch: [...Array.from({ length: gate.waiting }, (_, i) => ({ key: `w${i}`, ok: true })), ...Array.from({ length: gate.held }, (_, i) => ({ key: `h${i}`, ok: false }))], outside: [], outsideLabel: '' }, ...(gate.waiting ? { cage: { waits: !auto, label: `${t(auto ? '待上线' : '待放行')} ${gate.waiting}`, ...(gate.since ? { since: span(gate.since, v.at, t) } : {}) } } : {}) } : {}),
     ...(v.release.landed ? { launch: { id: `${v.release.landed.version}@${v.release.landed.at}`, ago_s: Math.max(0, (Date.parse(v.at) - Date.parse(v.release.landed.at)) / 1000) }, landed: Date.parse(v.at) - Date.parse(v.release.landed.at) < 3_600_000 ? v.release.landed.cards : 0 } : {}),
-    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: heavy.queued ? `${t('排队')} ${heavy.queued}` : '' } } : {}),
+    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who).map((tip, i) => (i && heavy.hosts[i] !== heavy.hosts[0] ? `${heavy.hosts[i]} · ${tip}` : tip)), label: t('重任务位'), queue: heavy.queued ? `${t('排队')} ${heavy.queued}` : '' } } : {}),
   };
 }

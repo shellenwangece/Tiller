@@ -67,6 +67,17 @@ describe('machines', () => {
     expect([mountOf(mounts, '/mnt/wsl/fast/trees'), mountOf(mounts, '/mnt/wsl/faster'), mountOf(mounts, '/home/a')]).toEqual(['/mnt/wsl/fast', '/mnt/wsl', '/']);
     expect([inodes('/x', 1000, 200), inodes('/x', 0, 0)]).toEqual([{ 'disk:/x:inodes_pct': 80 }, {}]);
   });
+  test('the slots on other computers are read from the list of them and their slot files', () => {
+    const state = makeTemp('heavy-far');
+    const [dir, away, config] = [join(state, 'slots'), join(state, 'remote'), join(state, 'machines')];
+    mkdirSync(dir);
+    mkdirSync(away);
+    writeFileSync(join(dir, 'slot.1.lock'), '');
+    writeFileSync(config, '# name ssh slots\nci-2 box 2\nw0 box 0\n');
+    writeFileSync(join(away, 'ci-2.2.meta'), `pid=${process.pid}\nstart=5\n`);
+    writeFileSync(join(away, 'ci-2.1.meta'), 'pid=999999999\n');
+    expect(heavySlots(dir, join(state, 'none'), config)).toEqual({ heavy_used: 0, heavy_total: 1, 'heavy_far:ci-2:total': 2, 'heavy_far_job:ci-2:2:unknown:-': 5 });
+  });
   test('a slot of a dead process is free; without a process list the queue is unknown', () => {
     const dir = makeTemp('heavy');
     const put = (name: string, text = ''): void => writeFileSync(join(dir, name), text);

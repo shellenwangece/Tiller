@@ -191,10 +191,10 @@ function heavyCall(proc: string, pid: string): string {
  * its value the second the slot was taken (0: not said). Read from its process; a slot whose process is not a `heavy` call
  * or cannot be read is in use all the same, its kind `unknown`.
  */
-function heavyJob(dir: string, file: string, proc: string): Numbers {
+function heavyJob(dir: string, file: string, proc: string, path = join(dir, file)): Numbers {
   let [call, start] = ['unknown:-', 0];
   try {
-    const meta = readFileSync(join(dir, file), 'utf8');
+    const meta = readFileSync(path, 'utf8');
     start = Number(/^start=(\d+)$/m.exec(meta)?.[1] ?? 0);
     call = heavyCall(proc, /^pid=(\d+)$/m.exec(meta)?.[1] ?? '-');
   } catch {
@@ -218,8 +218,34 @@ function heavyWait(proc: string, pid: string): Numbers {
   }
   return { [`heavy_wait:${pid}:${heavyCall(proc, pid)}`]: start };
 }
+/**
+ * The slots `heavy` has on other computers (REQ-687), from its list of them: `heavy_far:<name>:total`, and for a call that
+ * runs there `heavy_far_job:<name>:<slot>:<kind>:<card or ->[:<repo>]`. The name is the machine's name in the factory.
+ */
+function heavyFar(config: string | undefined, away: string, proc: string): Numbers {
+  const out: Numbers = {};
+  let list: string;
+  if (!config) return out;
+  try {
+    list = readFileSync(config, 'utf8');
+  } catch {
+    return out;
+  }
+  for (const line of list.split('\n')) {
+    const [name = '', , n = ''] = line.trim().split(/\s+/);
+    if (!/^[A-Za-z0-9_.-]+$/.test(name) || !/^[1-9]\d?$/.test(n)) continue;
+    out[`heavy_far:${name}:total`] = Number(n);
+    for (let slot = 1; slot <= Number(n); slot++) {
+      const file = join(away, `${name}.${slot}.meta`);
+      if (!existsSync(file) || !alive(file)) continue;
+      const [number, start] = Object.entries(heavyJob(away, `slot.${slot}.meta`, proc, file))[0] as [string, number];
+      out[number.replace(/^heavy_job:/, `heavy_far_job:${name}:`)] = start;
+    }
+  }
+  return out;
+}
 /** The slots of the `heavy` tool. A killed `heavy` leaves its file: a slot counts while its process lives. */
-export function heavySlots(dir: string, proc = '/proc'): Numbers {
+export function heavySlots(dir: string, proc = '/proc', config?: string): Numbers {
   let names: string[];
   try {
     names = readdirSync(dir);
@@ -246,7 +272,7 @@ export function heavySlots(dir: string, proc = '/proc'): Numbers {
   }
   const holders = new Set([...used.map((n) => join(dir, n)), ...elsewhere].map(pidOf));
   const queued = heavyWaiting(proc, holders);
-  return Object.assign({ heavy_used: used.length, heavy_total: total, ...(queued === undefined ? {} : { heavy_queued: queued.length }) }, ...used.map((n) => heavyJob(dir, n, proc)), ...(queued ?? []).map((pid) => heavyWait(proc, pid)));
+  return Object.assign(heavyFar(config, away, proc), { heavy_used: used.length, heavy_total: total, ...(queued === undefined ? {} : { heavy_queued: queued.length }) }, ...used.map((n) => heavyJob(dir, n, proc)), ...(queued ?? []).map((pid) => heavyWait(proc, pid)));
 }
 
 let before: Ticks | undefined;
@@ -266,7 +292,7 @@ async function thisMachine(folders: string[]): Promise<Numbers> {
       // the mount went away
     }
   }
-  return { ...out, ...heavySlots(join(process.env.HEAVY_STATE_DIR || join(homedir(), '.local/state/heavy'), 'slots')) };
+  return { ...out, ...heavySlots(join(process.env.HEAVY_STATE_DIR || join(homedir(), '.local/state/heavy'), 'slots'), '/proc', process.env.HEAVY_REMOTE_CONFIG || join(homedir(), '.config/heavy/machines')) };
 }
 
 export function machineJobs(o: OutsideSettings, self: string, send?: Transport, folders: string[] = []): Job[] {

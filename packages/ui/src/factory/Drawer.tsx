@@ -14,6 +14,7 @@ import { HOLD_WORD, TestRoom } from '../release/Release.tsx';
 import { ReleaseDrawer } from '../release/Journey.tsx';
 import { E2eSection } from '../e2e/E2e.tsx';
 import { waitsText } from '../lists/waits.ts';
+import { allHeavy } from '../room/bays.ts';
 
 type T = (zh: string) => string;
 
@@ -225,18 +226,19 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
     title = t('CI · E2E');
     body = <E2eSection view={ck?.e2e} t={t} now={p.now} open={p.openTicket} />;
   } else if (of.k === 'heavy') {
+    const pool = allHeavy(p.machines);
     const local = p.machines?.machines.find((x) => x.name === p.machines?.local) ?? p.machines?.machines[0];
     title = t('重任务位');
-    const jobs = local?.heavy && known(local.heavy) ? (local.heavy.v.jobs ?? []) : [];
-    const waiting = local?.heavy && known(local.heavy) ? (local.heavy.v.waiting ?? []) : [];
+    const jobs = pool && known(pool) ? (pool.v.jobs ?? []) : [];
+    const waiting = pool && known(pool) ? (pool.v.waiting ?? []) : [];
     const what = (j: { kind: keyof ReturnType<typeof fxWords>; card?: string; repo?: string }) => [fxWords(t)[j.kind], j.card ?? `${t('卡')}: ${t('看不出')}`, j.repo].filter(Boolean).join(' · ');
     body = (
       <>
         <div className="dnums">
           <Num label={t('在跑')}>
-            <Readout r={local?.heavy} fmt={(v) => `${v.used} / ${v.total}`} t={t} now={p.now} />
+            <Readout r={pool} fmt={(v) => `${v.used} / ${v.total}`} t={t} now={p.now} />
           </Num>
-          <Num label={t('排队')}>{local?.heavy && known(local.heavy) && local.heavy.v.queued !== undefined ? local.heavy.v.queued : <Readout r={{ unknown: 'not_supported' }} fmt={String} t={t} now={p.now} />}</Num>
+          <Num label={t('排队')}>{pool && known(pool) && pool.v.queued !== undefined ? pool.v.queued : <Readout r={{ unknown: 'not_supported' }} fmt={String} t={t} now={p.now} />}</Num>
         </div>
         <ul className="dlist" data-testid="drawer-jobs">
           {jobs.map((j) => (

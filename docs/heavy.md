@@ -24,6 +24,8 @@ w2      w2               1
 w3      w3               0
 ```
 
+A machine's name is its name in the factory: the factory draws its slots on that machine's platform.
+
 The first machine with a free slot that answers is used. Keep the numbers low on a machine that also runs CI, and do not
 list a production server.
 

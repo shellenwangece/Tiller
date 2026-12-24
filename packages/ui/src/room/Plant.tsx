@@ -10,13 +10,14 @@ import { ago, known, pct, since, ticketTitle } from '../format.ts';
 import { stepText } from '../agents/Agents.tsx';
 import { shortNames } from '../readonly/words.ts';
 import { waitedFor } from '../release/Journey.tsx';
-import { bayIds } from './bays.ts';
+import { allHeavy, bayIds } from './bays.ts';
 import { deskOf } from './desk.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { FlowLine, HealthView, ListId, ServicesView } from '../views.ts';
 import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackState, rackTip, slotHead, unreadWord, waitTips } from './jobs.ts';
 import { lineLabel, lineName, machineTone, type Room } from './room.tsx';
 import { aiName, aiOn, ROLE } from './who.ts';
+import type { MachinesView } from '../views.ts';
 
 type Equipment = NonNullable<WorldInput['equipment']>[number];
 /** How many of what runs on a machine its sign names; the rest is a count. */
@@ -78,7 +79,9 @@ function worldFrame(sub?: boolean): Box {
 }
 
 /** One row per line once the factory has more than one (c34 multi-line), else the one-line plate; benches, rooms, racks and buildings follow what is there. */
-export function useLayout({ flow, ck, meta, lines: defs, live, health, services, local, machines }: Room): Layout {
+const heavyTotal = (h: MachinesView['machines'][number]['heavy']) => (h && known(h) && h.v.total ? { heavy: h.v.total } : {});
+
+export function useLayout({ flow, ck, meta, lines: defs, live, health, services, machines }: Room): Layout {
   // a release step keeps its source, so the layout puts the batch's steps on the release road
   const plain = (xs: FlowLine['stations'] = []) => xs.map((x) => ({ id: x.id, kind: x.kind, ...(x.name ? { name: x.name } : {}), ...(x.release ? { release: x.release.source } : {}) }));
   const stations = plain(flow?.line?.stations);
@@ -88,24 +91,25 @@ export function useLayout({ flow, ck, meta, lines: defs, live, health, services,
   });
   const meetings = live.filter((r) => r.role === 'meeting').length;
   const runners = ck?.runners?.rows ?? [];
-  const heavy = local?.heavy && known(local.heavy) ? local.heavy.v.total : 0;
   const of = {
     lines, stations, meetings,
-    machines: bayIds((machines?.machines ?? []).map((m) => m.name), runners.map((r) => r.host), machines?.local).map((id) => ({ id, runners: runners.filter((r) => r.host === id).length, ...(id === local?.name && heavy ? { heavy } : {}) })),
+    machines: bayIds((machines?.machines ?? []).map((m) => m.name), runners.map((r) => r.host), machines?.local).map((id) => ({ id, runners: runners.filter((r) => r.host === id).length, ...heavyTotal(machines?.machines.find((m) => m.name === id)?.heavy) })),
     benches: live.length - meetings,
     services: new Set((services?.services ?? []).map((v) => svcGroup(v)[0])).size,
     prod: (health?.envs ?? []).some((e) => e.role === 'production'),
   };
   // the page of a project draws the plant of the whole factory with less in it, also when that is one line
   const many = lines.length > 1 || runners.length > 0 || of.machines.length > 1 || !!meta?.scope;
-  const key = JSON.stringify([of, many]);
+  const pool = allHeavy(machines);
+  const slots = pool && known(pool) ? pool.v.total : 0;
+  const key = JSON.stringify([of, many, slots]);
   const auto = !!ck?.release_journey?.versions?.auto;
-  return useMemo(() => (many && stations.length ? multiLineLayout({ ...of, auto }) : oneMachineWithBays(heavy)), [key, auto]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => (many && stations.length ? multiLineLayout({ ...of, auto }) : oneMachineWithBays(slots)), [key, auto]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Everything that stands in the plant right now. */
 export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined): WorldInput {
-  const { flow, ck, live, agents, lines: defs, machines, health, services, decisions, local, t, now, sh } = room;
+  const { flow, ck, live, agents, lines: defs, machines, health, services, decisions, t, now, sh } = room;
   const multi = !isSolo(layout);
   const main = flow?.line;
   const at = (line: string, station: string) => (multi ? `${line}/${station}` : station);
@@ -211,7 +215,10 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const held = new Map<string, number>();
   for (const w of Object.values(ck?.items ?? {})) held.set(w.holder, (held.get(w.holder) ?? 0) + 1);
   if (room.queue) held.set('you', room.queue.length);
-  const heavy = local?.heavy && known(local.heavy) ? local.heavy.v : undefined;
+  const pool = allHeavy(machines);
+  const heavy = pool && known(pool) ? (pool.v as typeof pool.v & { hosts?: string[] }) : undefined;
+  // a slot of another computer says which one
+  const away = (slot: number, tip: string) => (heavy?.hosts && heavy.hosts[slot - 1] !== here ? `${heavy.hosts[slot - 1]} · ${tip}` : tip);
   const gateId = main?.stations.find((s) => s.release?.source === 'gate')?.id;
   const flown = j?.landed ? Date.parse(j.landed.at) : 0;
   const short = shortNames((ck?.runners?.rows ?? []).map((r) => r.name));
@@ -261,7 +268,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       const others = m.disks.filter((d) => d !== worst).map((d) => `${d.mount} ${sh(d.used_pct, pct, o).text}${known(d.free_gb) ? ` ${t('剩')} ${Math.round(d.free_gb.v)}G` : ''}`);
       const avail = known(m.mem_avail_gb) ? ` ${t('剩')} ${Math.round(m.mem_avail_gb.v)}G` : '';
       const readings = [disk, ...others, `${t('内存')} ${sh(m.mem_used_pct, pct, o).text}${avail}`, cpu, `${t('磁盘等待')} ${sh(m.iowait_pct, pct, o).text}`, ...(known(m.age_s) ? [ago(m.age_s.v, t)] : [])];
-      return { id, label: name, text: layout.bays ? readings.join(' · ') : layout.benchSlots ? `${disk} · ${t('内存')} ${sh(m.mem_used_pct, pct, o).text}` : cpu,state: machineTone(m) || ('ok' as const), ...on, ...(known(m.cpu_pct) && m.freshness !== 'stale' ? { cpu: m.cpu_pct.v } : {}), ...(jobs.length ? { jobs } : {}), ...(id === local?.name ? { bayed: true } : {}), ...lit(`machine:${id}`) };
+      return { id, label: name, text: layout.bays ? readings.join(' · ') : layout.benchSlots ? `${disk} · ${t('内存')} ${sh(m.mem_used_pct, pct, o).text}` : cpu,state: machineTone(m) || ('ok' as const), ...on, ...(known(m.cpu_pct) && m.freshness !== 'stale' ? { cpu: m.cpu_pct.v } : {}), ...(jobs.length ? { jobs } : {}), ...(m.heavy ? { bayed: true } : {}), ...lit(`machine:${id}`) };
     }),
     fxWords: fxWords(t),
     ...(j?.stages.some((s) => s.state === 'running' && s.source !== 'gate') ? { releasing: true } : {}),
@@ -303,7 +310,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     ...(toRelease === undefined ? {} : { waiting: toRelease }),
     ...(layout.cage && j && (j.gate?.waiting || j.gate?.held) ? { cage: { waits: !auto && !!j.gate.waiting, label: `${t(auto ? '待上线' : '待放行')} ${j.gate.waiting ?? 0}`, ...(j.gate.since ? { since: `${t('最久等了')} ${waitedFor(j.gate.since, now, t)}` } : {}), sub: `${t('待验收')} ${j.gate.held ?? 0} · ${t('框外')} ${j.outside.length}` } } : {}),
     ...(j?.landed ? { launch: { id: `${j.landed.sha}@${j.landed.at}`, ago_s: Math.max(0, (now - flown) / 1000) }, landed: now - flown < 3_600_000 ? j.landed.cards.length : 0 } : {}),
-    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
+    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: away(j.slot, jobTip(t, now, slotHead(t, j.slot), j, who(j.card))) })) } : {}), tips: bayTips(t, now, heavy, who).map((tip, i) => away(i + 1, tip)), label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
     ...(j ? { tray: { title: t('这一批'), batch: j.batch.filter((b) => !b.verified || !b.step || b.step === gateId).map((b) => ({ key: b.key, ok: b.verified })), outside: j.outside.map((b) => ({ key: b.key })), outsideLabel: t('框外'), okLabel: t('已验收'), todoLabel: t('待验收') } } : {}),
     // real equipment of the right-hand platforms: the sites (test, production) and the connected services
     equipment: [
