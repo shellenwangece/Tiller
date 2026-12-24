@@ -193,7 +193,7 @@ export type Part = {
   doers?: Partial<Record<EffectKind, Doer>>;
   observers?: Partial<Record<EffectKind, Observer>>;
   /** Called every `every_ms`, and after an event of one of `on`. Never twice at the same time; an error goes to `fault`. */
-  rounds?: { name: string; every_ms: number; on?: readonly Kind[]; run(): Promise<void> | void }[];
+  rounds?: { name: string; every_ms: number; /** A round that runs longer is told and let go (rounds.ts). */ limit_ms: number; on?: readonly Kind[]; run(): Promise<void> | void }[];
   /** The views that differ by project (projects.ts), as they are for one. */
   of?(project: string): Part['views'];
 };

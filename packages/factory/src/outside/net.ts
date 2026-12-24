@@ -5,42 +5,13 @@ import { Agent, request } from 'node:https';
 import { request as plain } from 'node:http';
 import { createServer, type Server, setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { connect } from 'node:tls';
+import { loop } from './loop.ts';
 
 // Node gives each address of a host 250 ms to connect. At load 57 that fails every time ("fetch failed", 12-23 02:30).
 setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 const agent = new Agent({ keepAlive: true, maxSockets: 8, timeout: 60_000 });
 
-const TICK = 250;
-/** How far behind this process was. One timer, never stopped by the readings it judges. */
-class Loop {
-  private last = performance.now();
-  private spent = 0;
-  private readonly marks: { at: number; late: number }[] = [];
-  private readonly waits = new Set<{ until: number; stop: () => void }>();
-  constructor() {
-    setInterval(() => this.tick(), TICK).unref();
-  }
-  tick(now = performance.now()): void {
-    const late = now - this.last - TICK;
-    if (late > 500) this.marks.push({ at: now, late });
-    while (this.marks[0] && this.marks[0].at < now - 600_000) this.marks.shift();
-    // a stall counts as one tick: the answers that came during it are read before the next one
-    this.spent += Math.min(now - this.last, 2 * TICK);
-    this.last = now;
-    for (const w of this.waits) if (this.spent >= w.until) w.stop();
-  }
-  /** The longest stall since `start` (performance.now), in ms. */
-  since(start: number): number {
-    return Math.round(Math.max(0, performance.now() - this.last - TICK, ...this.marks.filter((m) => m.at >= start).map((m) => m.late)));
-  }
-  /** Calls `stop` after `ms` in which this process was running. Returns how to call it off. */
-  limit(ms: number, stop: () => void): () => void {
-    const w = { until: this.spent + ms, stop: () => (this.waits.delete(w), stop()) };
-    this.waits.add(w);
-    return () => void this.waits.delete(w);
-  }
-}
-export const loop = new Loop();
+export { loop };
 
 export type Answer = { status: number; headers: Record<string, string | undefined>; body: string; /** Nothing changed since we asked last. */ same?: boolean };
 export type Ask = { url: string; headers?: Record<string, string>; body?: string; limit_ms?: number; /** Judges the address that was reached, before anything is sent. Throws to stop. */ gate?: (address: string) => Promise<void> };

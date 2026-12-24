@@ -1,6 +1,8 @@
-import { REPEATABLE, Unsure, type Doer, type EffectKind, type EffectResult, type Effects, type Log, type Observer } from '../contract/ports.ts';
+import { REPEATABLE, Unsure, type Doer, type EffectKind, type EffectResult, type Effects, type Log, type Observed, type Observer } from '../contract/ports.ts';
 import type { Stored } from '../contract/events.ts';
+import { loop } from '../outside/loop.ts';
 
+const LOOK_LIMIT_MS = 10 * 60_000;
 /** So long not known; then the coordinator hears of it, once. */
 const TELL_AFTER_MS = 30 * 60_000;
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 2000);
@@ -11,7 +13,7 @@ export class EffectPort implements Effects {
   private readonly doers = new Map<EffectKind, Doer>();
   private readonly observers = new Map<EffectKind, Observer>();
 
-  constructor(private readonly log: Log, readonly mode: 'live' | 'withheld', private readonly now: () => string = () => new Date().toISOString()) {}
+  constructor(private readonly log: Log, readonly mode: 'live' | 'withheld', private readonly now: () => string = () => new Date().toISOString(), private readonly lookMs = LOOK_LIMIT_MS) {}
 
   register(doers: Partial<Record<EffectKind, Doer>>, observers: Partial<Record<EffectKind, Observer>> = {}): void {
     for (const [kind, doer] of Object.entries(doers)) this.doers.set(kind as EffectKind, doer);
@@ -92,7 +94,7 @@ export class EffectPort implements Effects {
     const asked = this.asked(id);
     const observer = this.observers.get(kind);
     if (!observer) return this.unsure(kind, id, card, `nobody can look up ${kind}`);
-    const seen = await observer(asked?.data.args ?? args, asked?.at ?? this.now()).catch((e: unknown) => ({ is: 'unknown' as const, why: said(e) }));
+    const seen = await this.look(kind, id, () => observer(asked?.data.args ?? args, asked?.at ?? this.now()));
     switch (seen.is) {
       case 'carry_on':
         return this.perform(kind, id, card, seen.run);
@@ -106,6 +108,23 @@ export class EffectPort implements Effects {
         return { id, phase: seen.is, result };
       }
     }
+  }
+
+  /** A lookup only reads, so one that never returns can be let go: it is told, and the next round looks again. */
+  private look(kind: EffectKind, id: string, read: () => Promise<Observed>): Promise<Observed> {
+    return new Promise((resolve) => {
+      const off = loop.limit(this.lookMs, () => {
+        const why = `the lookup of ${id} ran over its limit of ${this.lookMs / 1000} s; it was let go`;
+        this.log.append({ kind: 'self', ref: 'stuck', data: { text: `effects/${kind}: ${why}` } });
+        resolve({ is: 'unknown', why });
+      });
+      void read()
+        .catch((e: unknown): Observed => ({ is: 'unknown', why: said(e) }))
+        .then((seen) => {
+          off();
+          resolve(seen);
+        });
+    });
   }
 
   /** Written when it is new; who has to know hears of one that stays so. */

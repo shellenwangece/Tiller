@@ -100,12 +100,13 @@ export function makeState(env: Env): Part {
     },
     doers: { 'phone.push': pushDoer(process.env.TILLER_NTFY_URL) },
     rounds: [
-      { name: 'alerts', every_ms: 15_000, on: ['message', 'answer', 'self'], run: () => alerts.round() },
+      { name: 'alerts', every_ms: 15_000, limit_ms: 5 * 60_000, on:['message', 'answer', 'self'], run: () => alerts.round() },
       // the dispatcher writes this after each of its rounds (work/dispatch.ts); this one is for when it hangs. Not on a lease
       // event: at that moment nobody could have started yet
-      { name: 'idle', every_ms: 60_000, run: () => void log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow(env) } } }) },
-      { name: 'states', every_ms: 10 * 60_000, run: () => check.states() },
-      { name: 'check', every_ms: CHECK_EVERY_MS, run: () => check.round() },
+      { name: 'idle', every_ms: 60_000, limit_ms: 5 * 60_000, run:() => void log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow(env) } } }) },
+      { name: 'states', every_ms: 10 * 60_000, limit_ms: 5 * 60_000, run: () => check.states() },
+      // asks the sources one after the other, many of them
+      { name: 'check', every_ms: CHECK_EVERY_MS, limit_ms: 30 * 60_000, run:() => check.round() },
     ],
   };
 }

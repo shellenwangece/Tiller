@@ -42,7 +42,9 @@ export type ToMain =
   | { t: 'open'; streams: number }
   /** `flag`: WAITS, then exactly one of TAKEN (the main thread runs it) and WITHDRAWN (the caller was told "not taken"). */
   | { t: 'command'; n: number; name: string; body: Record<string, unknown>; who: Caller; flag: Int32Array }
-  | { t: 'age'; ui: Age; code: Age; started?: string };
+  | { t: 'age'; ui: Age; code: Age; started?: string }
+  /** A task of this thread ran over its limit (rounds.ts). */
+  | { t: 'stuck'; key: string; text: string };
 
 export const WAITS = 0;
 export const TAKEN = 1;

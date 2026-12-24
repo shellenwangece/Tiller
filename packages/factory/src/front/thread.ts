@@ -10,6 +10,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { Caller } from '../contract/ports.ts';
+import { every } from '../rounds.ts';
 import { BuildWatch, NOTICE_PATH, noticeJs, staleLine, withNotice } from './age.ts';
 import { Door, NOT_YOURS, Sessions, WATCH_JS, WATCH_PATH, bears, esc, readCookie, safeEqual, withWatch } from './login.ts';
 import { NOT_TAKEN, WAITS, WITHDRAWN, type PatchText, type ThreadData, type ToMain, type ToThread } from './wire.ts';
@@ -335,7 +336,7 @@ async function phone(req: IncomingMessage, res: ServerResponse): Promise<void> {
 // ---- start and end ----
 
 const servers = [serve(answer), ...(data.phone ? [serve(phone)] : [])];
-const ageTimer = setInterval(() => void lookAtBuilds(), 3_000);
+const stopAges = every('web/age', 3_000, { limit_ms: 60_000, run: lookAtBuilds }, (key, text) => tell({ t: 'stuck', key, text }));
 
 async function close(): Promise<void> {
   closing = true;
@@ -346,7 +347,7 @@ async function close(): Promise<void> {
     if (c.withdraw()) c.answer(NOT_TAKEN.status, NOT_TAKEN.body);
     else c.res.destroy();
   }
-  clearInterval(ageTimer);
+  stopAges();
   for (const s of streams) s.res.destroy();
   for (const s of servers) s.close();
   await sleep(100);
@@ -397,6 +398,6 @@ try {
 } catch (e) {
   tell({ t: 'failed', code: (e as NodeJS.ErrnoException).code, message: (e as Error).message });
   for (const s of servers) s.close();
-  clearInterval(ageTimer);
+  stopAges();
   port.close();
 }

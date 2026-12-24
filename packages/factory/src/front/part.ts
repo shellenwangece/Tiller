@@ -206,12 +206,13 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     doers: { 'coordinator.wake': waker.wake, 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
     observers: { 'coordinator.wake': waker.observe },
     rounds: [
-      { name: 'files', every_ms: 15_000, on: WRITES_FILES, run: () => files.write() },
-      { name: 'cards.json', every_ms: 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },
-      { name: 'waits', every_ms: 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
-      { name: 'coordinator', every_ms: 15_000, on: ['message', 'answer', 'alert'], run: () => waker.round() },
-      { name: 'heartbeat', every_ms: 60_000, run: () => beat.ping() },
-      { name: 'update', every_ms: 3_000, run: update },
+      { name: 'files', every_ms: 15_000, limit_ms: 5 * 60_000, on: WRITES_FILES, run: () => files.write() },
+      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },
+      { name: 'waits', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
+      { name: 'coordinator', every_ms: 15_000, limit_ms: 10 * 60_000, on: ['message', 'answer', 'alert'], run: () => waker.round() },
+      { name: 'heartbeat', every_ms: 60_000, limit_ms: 2 * 60_000, run: () => beat.ping() },
+      // building and checking a new version takes several steps of minutes, at times twice
+      { name: 'update', every_ms: 3_000, limit_ms: 45 * 60_000, run: update },
     ],
   };
 }

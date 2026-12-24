@@ -71,6 +71,7 @@ export type WebOptions = Omit<ThreadData, 'started'> & {
   fault: Fault;
   beat: () => Omit<Extract<ToThread, { t: 'beat' }>, 't'>;
   onAge?: (age: { ui: Age; code: Age }) => void;
+  onStuck?: (key: string, text: string) => void;
   /** Shortest time between two pushes of one view. */
   gapMs?: number;
 };
@@ -113,7 +114,7 @@ export class Web {
   /** Resolves when the port answers. Rejects with the listen error's `code`. */
   listen(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const { board: _b, command: _c, fault: _f, beat: _l, onAge: _a, gapMs: _g, ...data } = this.o;
+      const { board: _b, command: _c, fault: _f, beat: _l, onAge: _a, onStuck: _s, gapMs: _g,...data } = this.o;
       const w = new Worker(new URL('./thread.ts', import.meta.url), { workerData: { ...data, port: this.port, ...(this.started ? { started: this.started } : {}) } satisfies ThreadData });
       this.thread = w;
       this.gone = new Promise((r) => w.once('exit', () => r()));
@@ -160,7 +161,7 @@ export class Web {
     else if (m.t === 'age') {
       this.started ??= m.started;
       return this.o.onAge?.({ ui: m.ui, code: m.code });
-    }
+    } else if (m.t === 'stuck') return this.o.onStuck?.(m.key, m.text);
     this.walk();
   }
 

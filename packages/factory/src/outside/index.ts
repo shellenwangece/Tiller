@@ -53,5 +53,5 @@ export function partOf(env: Inside, reader: Reader): Part {
       },
     };
   };
-  return { name: 'outside', ...jobs, of, views: { ...(Object.fromEntries(views) as Part['views']), ...jobs.views }, rounds: [...jobs.rounds, { name: 'arrivals', every_ms: 60_000, on: ['build', 'pull'], run: () => reader.arrivals() }] };
+  return { name: 'outside', ...jobs, of, views: { ...(Object.fromEntries(views) as Part['views']), ...jobs.views }, rounds: [...jobs.rounds, { name: 'arrivals', every_ms: 60_000, limit_ms: 30 * 60_000,on: ['build', 'pull'], run: () => reader.arrivals() }] };
 }

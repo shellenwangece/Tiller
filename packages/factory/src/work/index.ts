@@ -38,9 +38,9 @@ export function makeWork(o: WorkOptions): { effects: EffectPort; attempts: Worke
     commands: { ...driveCommands({ ...seen, live: o.mode === 'live' }), ...verifyCommands({ log: o.log, settings: o.settings, workers: attempts, home: o.home, run }) },
     observers: attempts.observers(),
     rounds: [
-      { name: 'dispatch', every_ms: 5_000, on: ['card', 'field', 'pull', 'arrived', 'build', 'lease_end', 'verdict', 'sent_back', 'wait_end', 'answer', 'setting', 'review', 'run'], run: () => dispatcher.round() },
-      // not waited for: what is carried on may take as long as a release
-      { name: 'effects', every_ms: 30_000, run: () => void effects.settle().catch((e: unknown) => o.fault('effects', e)) },
+      { name: 'dispatch', every_ms: 5_000, limit_ms: 10 * 60_000, on: ['card', 'field', 'pull', 'arrived', 'build', 'lease_end', 'verdict', 'sent_back', 'wait_end', 'answer', 'setting', 'review', 'run'], run: () => dispatcher.round() },
+      // not waited for: what is carried on may take as long as a release. A lookup that hangs has its own limit (effects/port.ts)
+      { name: 'effects', every_ms: 30_000, limit_ms: 10 * 60_000, run: () => void effects.settle().catch((e: unknown) => o.fault('effects', e)) },
     ],
   };
   effects.register(part.doers ?? {}, part.observers);

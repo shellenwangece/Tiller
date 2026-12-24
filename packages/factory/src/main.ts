@@ -12,6 +12,7 @@ import { makeFront } from './front/part.ts';
 import { Asked } from './front/questions.ts';
 import { Board, Web } from './front/web.ts';
 import type { Age } from './front/wire.ts';
+import { Rounds } from './rounds.ts';
 import { SteadyClock } from './state/clock.ts';
 import { EventLog } from './state/log.ts';
 
@@ -35,14 +36,18 @@ export type StartOptions = {
   gapMs?: number;
   heartbeatMs?: number;
   takeMs?: number;
+  /** A test's way to every round, also to those of the parts made here. */
+  tune?: (key: string, r: Round) => Round;
   /** Ends this process so that the service manager starts it again. */
   restart?: () => void;
 };
-export type Running = { port: number; phonePort: number | undefined; url: string; env: Env; web: Web; board: Board; /** The first views are there. */ ready: Promise<void>; /** Every event is in the views an open page has. */ readonly caughtUp: boolean; close(): Promise<void> };
+type Round = NonNullable<Part['rounds']>[number];
+export type Running ={ port: number; phonePort: number | undefined; url: string; env: Env; web: Web; board: Board; /** The first views are there. */ ready: Promise<void>; /** Every event is in the views an open page has. */ readonly caughtUp: boolean; close(): Promise<void> };
 
 /** Views that change with the clock alone are made again this often. */
 const AGAIN_MS = 15_000;
 const FAULT_EVERY_MS = 60_000;
+const RING_EVERY_MS = 30 * 60_000;
 const factoryDir = (f: Factory, name: string): string => join(f.dir, name);
 
 /** `settings.json`, read again when it changes. The object stays the same one, so every part sees the new values. */
@@ -102,6 +107,8 @@ export async function start(o: StartOptions): Promise<Running> {
     }
   };
   const board = new Board(() => parts, fault, () => projectNames(settings.now));
+  /** A task that ran over its limit. Set when the log is there. */
+  let overdue: (key: string, text: string) => void = (key, text) => console.error(`stuck: ${key}: ${text}`);
 
   /** Who may send what is decided here, by the way it came in; what it does is the part's. */
   async function command(name: string, body: Record<string, unknown>, who: Caller): Promise<{ status: number; body: unknown }> {
@@ -130,7 +137,7 @@ export async function start(o: StartOptions): Promise<Running> {
     factory: { id: o.factory.id, name: o.factory.name, ...(o.factory.key ? { key: o.factory.key } : {}) }, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.takeMs ? { takeMs: o.takeMs } : {}), ...(o.phone ? { phone: o.phone } : {}), ...(o.gapMs === undefined ? {} : { gapMs: o.gapMs }),
     beat: () => ({ last_tick: lastTick, ...(log?.trouble() ? { trouble: `记录写不进磁盘：${log.trouble()} · The log is not written` } : {}) }),
     // only the installed service can be started again, and it is given the way to
-    ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => void (age = a),
+    ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => void (age = a), onStuck: (key, text) => overdue(key, text),
   });
   const timers: ReturnType<typeof setInterval>[] = [];
   /** A start that did not get the home leaves the files of the one that has it. */
@@ -163,21 +170,23 @@ export async function start(o: StartOptions): Promise<Running> {
     // a clean end takes its file along
     if (died) log.append({ kind: 'self', ref: 'crash', data: { text: died } });
 
-    // ---- rounds: each by its own clock and after its events, never twice at the same time ----
-    const again = new Set<string>();
-    const busy = new Set<string>();
-    const round = (key: string, r: NonNullable<Part['rounds']>[number]): void => {
-      if (closing) return;
-      if (busy.has(key)) return void again.add(key);
-      busy.add(key);
-      void (async () => r.run())()
-        .catch((e: unknown) => void (closing || fault(key, e)))
-        .finally(() => {
-          busy.delete(key);
-          if (again.delete(key)) setImmediate(() => round(key, r));
-        });
+    // ---- rounds: each by its own clock and after its events, never twice at the same time, none for ever ----
+    let rang = -Infinity;
+    overdue = (key, text) => {
+      console.error(`stuck: ${key}: ${text}`);
+      try {
+        store.append({ kind: 'self', ref: 'stuck', data: { text: `${key}: ${text}` } });
+        // the alerts tell of every other round; of their own hang only this can, should the next one hang too
+        if (key !== 'state/alerts' || performance.now() - rang < RING_EVERY_MS) return;
+        rang = performance.now();
+        void env.effects.ask('phone.push', `push:stuck:${key}:${clock.now()}`, { title: 'Tiller: tiller-sick', text: `${key}: ${text}` }).catch((e: unknown) => fault('stuck push', e));
+      } catch (e) {
+        fault('stuck', e);
+      }
     };
-    const rounds = parts.flatMap((p) => (p.rounds ?? []).map((r) => ({ key: `${p.name}/${r.name}`, r })));
+    const runner = new Rounds({ now: () => clock.now(), fault, overdue: (key, text) => overdue(key, text), closing: () => closing });
+    const round = (key: string, r: Round): void => runner.run(key, r);
+    const rounds = parts.flatMap((p) => (p.rounds ?? []).map((r) => ({ key: `${p.name}/${r.name}`, r }))).map(({ key, r }) => ({ key, r: o.tune ? o.tune(key, r) : r }));
     for (const { key, r } of rounds) timers.push(setInterval(() => round(key, r), r.every_ms));
     store.onChange((kinds: ReadonlySet<Kind>) => {
       // after the answer of the command that wrote it; a listener must not fail what is stored
@@ -206,7 +215,7 @@ export async function start(o: StartOptions): Promise<Running> {
     return {
       port: web.port, phonePort: web.phonePort, url: `http://127.0.0.1:${web.port}`, env, web, board, ready: web.ready,
       get caughtUp() {
-        return !web.waiting && busy.size === 0;
+        return !web.waiting && runner.running === 0;
       },
       async close() {
         if (closing) return;

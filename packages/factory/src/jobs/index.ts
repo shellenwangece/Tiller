@@ -57,13 +57,16 @@ export function makeJobs(env: Omit<Env, 'outside'>, reader: Reader): Jobs {
     observers: { clean: (args, at) => cleaner().observer(args, at), ...releases.observers, ...merges.observers, ...reviews.observers, ...landings.observers },
     commands: { 'release/start': releases.start },
     rounds: [
-      { name: 'nightly', every_ms: 15 * 60_000, run: () => nightly.round() },
-      { name: 'release', every_ms: 60_000, on: ['build', 'arrived', 'pull', 'run', 'verdict', 'sent_back', 'dropped', 'answer', 'lease_end', 'nightly'], run: () => releases.round() },
-      { name: 'merge', every_ms: 60_000, on: ['pull', 'answer', 'lease_end'], run: () => merges.round() },
-      { name: 'land', every_ms: 60_000, on: ['pull', 'lease_end'], run: () => landings.round() },
-      { name: 'review', every_ms: 60_000, on: ['pull'], run: () => reviews.round() },
-      { name: 'clean',every_ms: 60_000, run: () => (settings().janitor ? cleaner().due() : undefined) },
-      { name: 'idle', every_ms: 30_000, run: () => (settings().janitor?.leftovers ? cleaner().leftovers.sample() : undefined) },
+      { name: 'nightly', every_ms: 15 * 60_000, limit_ms: 20 * 60_000, run: () => nightly.round() },
+      { name: 'release', every_ms: 60_000, limit_ms: 30 * 60_000, on: ['build', 'arrived', 'pull', 'run', 'verdict', 'sent_back', 'dropped', 'answer', 'lease_end', 'nightly'], run: () => releases.round() },
+      { name: 'merge', every_ms: 60_000, limit_ms: 30 * 60_000, on: ['pull', 'answer', 'lease_end'], run: () => merges.round() },
+      // one landing alone may take four hours (effects/land.ts)
+      { name: 'land', every_ms: 60_000, limit_ms: 5 * 60 * 60_000, on: ['pull', 'lease_end'], run: () => landings.round() },
+      // prepares a folder for each review it starts
+      { name: 'review', every_ms: 60_000, limit_ms: 60 * 60_000, on: ['pull'], run: () => reviews.round() },
+      // many folders one after the other, then docker
+      { name: 'clean',every_ms: 60_000, limit_ms: 4 * 60 * 60_000, run: () => (settings().janitor ? cleaner().due() : undefined) },
+      { name: 'idle', every_ms: 30_000, limit_ms: 10 * 60_000, run:() => (settings().janitor?.leftovers ? cleaner().leftovers.sample() : undefined) },
     ],
   };
 }

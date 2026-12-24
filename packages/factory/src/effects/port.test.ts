@@ -82,6 +82,18 @@ test('not known is not failed: it stays open until the outside says, is never do
   log.close();
 });
 
+test('a lookup that never returns is let go and told, and the next one looks again', async () => {
+  const log = open();
+  log.append({ kind: 'effect', ref: 'm', data: { kind: 'pr.merge', phase: 'asked' } });
+  const port = new EffectPort(log, 'live', clock.now, 100);
+  let n = 0;
+  port.register({}, { 'pr.merge': () => (++n === 1 ? new Promise<never>(() => undefined) : Promise.resolve({ is: 'done', result: {} })) });
+  expect(await port.settle()).toMatchObject([{ phase: 'unsure', result: { why: expect.stringContaining('over its limit of 0.1 s') } }]);
+  expect(log.events('self', { ref: 'stuck' }).map((e) => e.data.text)).toEqual([expect.stringMatching(/^effects\/pr\.merge: .*over its limit of 0\.1 s/)]);
+  expect((await port.settle()).map((r) => r.phase)).toEqual(['done']);
+  log.close();
+});
+
 test('what a copy holds of the live one is neither looked up nor done', async () => {
   const log = open();
   log.append({ kind: 'effect', ref: 'u', data: { kind: 'worktree.remove', phase: 'asked' } });

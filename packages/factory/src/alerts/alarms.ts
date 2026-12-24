@@ -10,6 +10,7 @@ import type { WaitFor } from '../state/places.ts';
 import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
 import { agentHeld, coordinatorWaits, movedAt } from './coordinator.ts';
+import { hung } from './hung.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -370,6 +371,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       if (wrong) row('states', wrong.since, `${String(wrong.value.n)} cards were in a wrong state until all were judged anew: ${((wrong.value.cards ?? []) as { card: string }[]).slice(0, 5).map((c) => c.card).join(', ')}`);
       const crashes = l.all(`SELECT at FROM event WHERE kind = 'self' AND ref = 'crash' AND at > ? ORDER BY at`, ago(now, 30 * MIN));
       if (crashes.length) row('crash', String(crashes[0]?.at), `Tiller fell over ${crashes.length} times in half an hour`);
+      for (const h of hung(l, ago(now, 30 * MIN))) row(`stuck:${h.place}`, h.since, h.text);
       // one error is a line in the log (at most one a minute for a place); the same place again and again is somebody's work
       const failing = l.one(`SELECT substr(data ->> 'text', 1, instr(data ->> 'text', ': ') - 1) AS place, min(at) AS since, count(*) AS n FROM event
         WHERE kind = 'self' AND ref = 'fault' AND at > ? GROUP BY 1 HAVING n >= 3 ORDER BY since LIMIT 1`, ago(now, 10 * MIN));

@@ -19,8 +19,8 @@ import { siteJobs, UptimeRobot } from './sites.ts';
 import { usageJobs } from './usage.ts';
 
 export type Job = { source: string; every_ms: () => number; read: () => Promise<EventIn[]> };
-/** `ask`: the number of the question this line answers. */
-export type Line = Reading & { ask?: number };
+/** `ask`: the number of the question this line answers. `stuck`: the source did not end within its limit. */
+export type Line = Reading & { ask?: number; stuck?: string };
 export type Question = { ask: number; source: string; repo?: string; build?: string; merges?: string[]; tests?: string[]; runs?: string[] };
 
 /** One look at a source. No answer leaves `answered_at` out: that is "not known", never "bad". */
@@ -35,6 +35,38 @@ export async function look(source: string, read: () => Promise<EventIn[]>): Prom
     const error = e instanceof Refused || e instanceof NoAnswer ? e.message : String(e).slice(0, 300);
     return { source, asked_at, late_ms: loop.since(start), ...(e instanceof Refused && e.status > 0 ? answered() : {}), ok: false, error, events: [] };
   }
+}
+
+/** A source that takes longer is told and asked again: its requests have limits of their own, far below this one. */
+const JOB_LIMIT_MS = 10 * 60_000;
+
+/** Reads one source for ever in its rhythm, also after a read that never ends; what that one brings late is dropped. */
+export function keep(j: Job, out: (l: Line) => void, limit_ms = JOB_LIMIT_MS): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let ok_at: string | undefined;
+  const round = async (): Promise<void> => {
+    const started = new Date().toISOString();
+    let off = (): void => undefined;
+    const late = new Promise<Line>((resolve) => {
+      off = loop.limit(limit_ms, () => {
+        const stuck = `started ${started}, last success ${ok_at ?? 'none since the start'}, over its limit of ${limit_ms / 1000} s; it was let go`;
+        resolve({ source: j.source, asked_at: started, late_ms: 0, ok: false, error: 'no end within its limit', events: [], stuck });
+      });
+    });
+    const r: Line = await Promise.race([look(j.source, j.read), late]);
+    off();
+    if (stopped) return;
+    if (r.ok) ok_at = new Date().toISOString();
+    out(r);
+    // no answer: soon again, for a page that says "not known" should not say so for long
+    timer = setTimeout(() => void round(), r.ok ? j.every_ms() : Math.min(j.every_ms(), 60_000));
+  };
+  void round();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }
 
 export function readings(s: Start): { jobs: Job[]; one: (q: Question) => Promise<EventIn[]> } {
@@ -86,14 +118,8 @@ function main(): void {
   const begin = (s: Start): void => {
     const made = readings(s);
     one = made.one;
-    const round = async (j: Job): Promise<void> => {
-      const r = await look(j.source, j.read);
-      out(r);
-      // no answer: soon again, for a page that says "not known" should not say so for long
-      setTimeout(round, r.ok ? j.every_ms() : Math.min(j.every_ms(), 60_000), j);
-    };
     // not all at the same moment
-    made.jobs.forEach((j, i) => setTimeout(round, i * 150, j));
+    made.jobs.forEach((j, i) => setTimeout(() => keep(j, out), i * 150));
   };
   createInterface({ input: process.stdin })
     .on('line', (line) => {
