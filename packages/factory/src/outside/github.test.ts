@@ -211,6 +211,16 @@ test('a busy runner whose job cannot be asked: the whole read failed, no "busy w
   expect((await github.runners()).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true } }]);
 });
 
+test('a job that runs in a run GitHub calls queued is named', async () => {
+  const { github } = fake(() => [], {
+    '/actions/runners?': { runners: [{ name: 'box', status: 'online', busy: true }] },
+    '/actions/runs?status=in_progress': { workflow_runs: [] },
+    '/actions/runs?status=queued': { workflow_runs: [{ id: 7, name: 'CI', head_branch: 'req-7-1' }] },
+    '/actions/runs/7/': { jobs: [{ name: 'Typecheck', status: 'in_progress', runner_name: 'box' }] },
+  });
+  expect((await github.runners()).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true, what: 'typecheck', card: 'REQ-7' } }]);
+});
+
 test('one pull request, asked now', async () => {
   const { github } = fake(() => [pull()]);
   expect(await github.pull('#1')).toMatchObject([{ ref: 'acme/web#1', data: { state: 'open', checks: 'green' } }]);

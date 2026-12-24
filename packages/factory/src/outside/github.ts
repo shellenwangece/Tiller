@@ -382,7 +382,9 @@ export class Github {
 
   /** Which job each busy runner runs now. A runner nothing is said about keeps an unknown job. */
   private async atWork(): Promise<Map<string, { what: JobKind; card?: string; since?: string }>> {
-    const { workflow_runs } = await this.rest<{ workflow_runs: Run[] }>('/actions/runs?status=in_progress&per_page=20');
+    // GitHub calls a run "queued" while some of its jobs run and others still wait for a runner
+    const workflow_runs: Run[] = [];
+    for (const status of ['in_progress', 'queued']) workflow_runs.push(...(await this.rest<{ workflow_runs: Run[] }>(`/actions/runs?status=${status}&per_page=20`)).workflow_runs);
     const out = new Map<string, { what: JobKind; card?: string; since?: string }>();
     for (const run of workflow_runs) {
       const { jobs } = await this.rest<{ jobs: { name?: string; status?: string; runner_name?: string | null; started_at?: string | null }[] }>(`/actions/runs/${run.id}/jobs?per_page=100`);
