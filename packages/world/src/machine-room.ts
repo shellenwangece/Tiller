@@ -2,6 +2,7 @@
 // last update. A cabinet with nothing to do gets nothing: idle is still. Its fan turns with its load, a job's parcel
 // slides in from the card's crate and back, waiting jobs stand in a line before the first bay. Under the pointer each
 // of these says what it is, in the words the page gave.
+import { FAN } from './footprint.ts';
 import type { Vec3 } from './layout.ts';
 import { badge, fan, FX_COLOR, PARCEL, settle, smoke, type Box, type FxKind, type JobKind } from './jobfx.ts';
 import type { World, WorldInput } from './world.ts';
@@ -57,8 +58,8 @@ export class MachineRoom {
       const kinds: Kind[] = m.bayed && bayed.size ? [] : (m.jobs ?? []).map((j) => ({ ...j }));
       if (m.ai) kinds.push({ kind: 'ai', n: m.ai, ...(m.tips?.ai ? { tip: m.tips.ai } : {}) });
       if (m.state === 'bad') kinds.push({ kind: 'fault', ...(m.tips?.fault ? { tip: m.tips.fault } : {}) });
-      // on a platform the first rack stands right of the unit: the fan goes in front of it, to the left
-      units.push({ at: e, kinds, cpu: m.cpu ?? null, warn: m.state === 'warn', ...(platforms ? { fanAt: [-1.6, 3] as [number, number] } : {}), ...(m.tips?.fan ? { fanTip: m.tips.fan } : {}) });
+      // on a platform the fan is as big as the cabinet and has floor of its own left of it (footprint.ts)
+      units.push({ at: e, kinds, cpu: m.cpu ?? null, warn: m.state === 'warn', ...(platforms ? { fanAt: [FAN.dx, FAN.dz] as [number, number] } : {}),...(m.tips?.fan ? { fanTip: m.tips.fan } : {}) });
     }
     for (const r of input.racks ?? []) {
       const e = racks.get(r.id);
@@ -103,6 +104,23 @@ export class MachineRoom {
       if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.tip;
     }
     return undefined;
+  }
+
+  /** The big fans of the platforms. Drawn before everything that stands, so none hides a cabinet, a rack or a person. */
+  drawFans(): void {
+    for (const u of this.units) if (u.fanAt) this.fanOf(u, u.fanAt[0], u.fanAt[1], FAN.half, FAN.top, FAN.r * this.w.K);
+  }
+
+  /** A fan on its base: `half` the base's side, `top` its height, `r` the disc in pixels. Smoke over a hot one. */
+  private fanOf(u: Unit, dx: number, dz: number, half: number, top: number, r: number): void {
+    const w = this.w;
+    const [x, z] = [u.at.x + dx, u.at.z + dz];
+    const cpu = u.cpu ?? null;
+    w.prism(x - half, z - half, x + half, z + half, 0.5, top, '#5b6474');
+    const fx = w.SX(x, top + 0.02, z);
+    const fy = w.SY(x, top + 0.02, z);
+    fan(w.ctx, fx, fy, r, cpu, w.t);
+    if (cpu !== null && cpu > 90) smoke(w.ctx, fx, fy - 0.48 * r, 0.8 * r, w.t);
   }
 
   /** `taken`: the labels over the drawing (stage pixels); no badge is put under one. */
@@ -179,14 +197,10 @@ export class MachineRoom {
         }
       }
       hit(x, y + 2, z, 2.6, 4, u.tip);
-      if (u.cpu !== undefined) {
-        const [dx, dz] = u.fanAt ?? [2.7, 1.3];
-        w.prism(x + dx - 0.7, z + dz - 0.7, x + dx + 0.7, z + dz + 0.7, 0.5, 1.3, '#5b6474');
-        const fx = w.SX(x + dx, 1.32, z + dz);
-        const fy = w.SY(x + dx, 1.32, z + dz);
-        fan(c, fx, fy, Math.max(5, 0.62 * K), u.cpu, t);
-        if (u.cpu !== null && u.cpu > 90) smoke(c, fx, fy - 0.3 * K, Math.max(4, 0.5 * K), t);
-        hit(x + dx, 1.1, z + dz, 1.8, 1.4, u.fanTip);
+      if (u.fanAt) hit(x + u.fanAt[0], FAN.top, z + u.fanAt[1], 2 * FAN.half, 2 * FAN.r, u.fanTip);
+      else if (u.cpu !== undefined) {
+        this.fanOf(u, 2.7, 1.3, 0.7, 1.3, Math.max(5, 0.62 * K));
+        hit(x + 2.7, 1.1, z + 1.3, 1.8, 1.4, u.fanTip);
       }
     }
     // the pictures last, over every fan and ring

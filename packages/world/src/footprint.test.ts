@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Campus, type BigKind, type Pen } from './campus.ts';
-import { bigFoot, BELT_CLEAR, CLEAR, benchBox, footprints, GROW, houseFoot, MACHINE, multiLineLayout, overlaps, RACK, resolveLine, roomBox, runBoxes, sizeOf, slab, SLOT, stationBox, type Box, type Size } from './index.ts';
+import { bigFoot, BELT_CLEAR, CLEAR, benchBox, FAN, footprints, GROW, houseFoot, MACHINE, MACHINE_AT, multiLineLayout, overlaps, RACK, resolveLine, roomBox, runBoxes, sizeOf, slab, SLOT, stationBox, type Box, type Size } from './index.ts';
 import { drawStation, MODEL_TOP, type Model } from './stations.ts';
 
 /** A plant as busy as it gets: four lines, four CI machines with heavy slots, meetings, many services, AI benches. */
@@ -113,6 +113,13 @@ function recorder() {
 const ground = (b: Box, fx: number, fz: number): Box => [fx + (b[0] - fx) / GROW, fz + (b[1] - fz) / GROW, fx + (b[2] - fx) / GROW, fz + (b[3] - fz) / GROW];
 
 describe('the footprints cover what is drawn', () => {
+  test("a machine's fan stands wholly on its machine's floor, left of the cabinet (REQ-694)", () => {
+    // from the cabinet's middle: the fan's base, and the floor the machine has
+    expect(FAN.dx - FAN.half).toBeGreaterThanOrEqual(-MACHINE_AT - MACHINE[0] / 2);
+    expect(Math.abs(FAN.dz) + FAN.half).toBeLessThanOrEqual(MACHINE[1] / 2);
+    expect(FAN.r).toBeLessThanOrEqual(FAN.half);
+    expect(FAN.dx + FAN.half).toBeLessThan(-2.5);
+  });
   test('every station model', () => {
     for (const m of Object.keys(MODEL_TOP) as Model[]) {
       const r = recorder();
@@ -160,7 +167,7 @@ describe('what stands in an island is spread evenly over it (REQ-691)', () => {
         const plot: Item[] = w[1] > b.box[1] && w[3] < b.box[3] ? [{ at: [(w[0] + w[2]) / 2, (w[1] + w[3]) / 2], size: sizeOf(w) }] : [];
         // the belt runs through the platform (REQ-679): it is one of the things on it
         const belt: Item = { at: [(b.box[0] + b.box[2]) / 2, b.dock![2]], size: [b.box[2] - b.box[0], 1.8] };
-        expect(lean(b.box, [of(b.machine, MACHINE), ...b.racks.map((r) => of(r, RACK)), belt, ...slots.map((h) => of(h, SLOT)), ...plot]), b.id).toBeLessThan(0.01);
+        expect(lean(b.box, [of([b.machine[0] - MACHINE_AT, 0, b.machine[2]], MACHINE),...b.racks.map((r) => of(r, RACK)), belt, ...slots.map((h) => of(h, SLOT)), ...plot]), b.id).toBeLessThan(0.01);
       }
       // the platforms, one after another on the belt, stand together in the middle of the machine room
       const room = zone('room');

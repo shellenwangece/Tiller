@@ -91,8 +91,13 @@ export function footprints(L: Layout): Footprint[] {
 
 // ── inside an island, platform, room or yard: one rule for where its things stand ──
 export type Size = [number, number];
+/** A machine's fan on its platform, about as big as the cabinet (REQ-694): where it stands from the cabinet's middle,
+ * the radius of its disc, and half the side of its base. */
+export const FAN = { dx: -7, dz: 0.5, r: 2.8, half: 3, top: 3 };
+/** The cabinet stands this far right of the middle of its floor; the fan has the left of it. */
+export const MACHINE_AT = 3;
 /** What stands on a machine's platform: the unit with its fan, a runner rack with its name, a heavy-job bay. */
-export const MACHINE: Size = [8, 8];
+export const MACHINE: Size = [14, 8];
 export const RACK: Size = [6.4, 8];
 /** Deep enough that the job's picture and its AI stay clear of the row behind. */
 export const SLOT: Size = [7, 10];

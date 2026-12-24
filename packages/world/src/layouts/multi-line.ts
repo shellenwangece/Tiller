@@ -9,7 +9,7 @@
 // thing is pushed until it is clear of all placed before it (footprint.ts).
 import { resolveLine, type Layout, type LinePlace, type Scenery, type StationPlace, type Vec3, type ZonePlace } from '../layout.ts';
 import { modelOf } from '../stations.ts';
-import { bigFoot, BELT_CLEAR, benchBox, CLEAR, GROW, grown, houseFoot, grid, MACHINE, need, overlaps, push, RACK, roomBox, sizeOf, SLOT, spread, runBoxes, stackBox, stationBox, tankBox, type Box, type Size, type Taken } from '../footprint.ts';
+import { bigFoot, BELT_CLEAR, benchBox, CLEAR, GROW, grown, houseFoot, grid, MACHINE, MACHINE_AT, need, overlaps, push, RACK, roomBox, sizeOf, SLOT, spread, runBoxes, stackBox, stationBox, tankBox, type Box, type Size, type Taken } from '../footprint.ts';
 
 /** Line colours and the sprite colour variant of each (c34 bake: base blue, violet, mint, amber, red). */
 export const LINE_COLORS: { css: string; variant: string; crate: string }[] = [
@@ -55,6 +55,8 @@ const SIDE_GAP = 2;
 const BAY_GAP = 4;
 /** Floor between the belt through a platform and what stands behind and in front of it, so no parcel is hidden. */
 const BELT_AIR = 6;
+/** The dock on the belt stands this far right of its cabinet: its arm stays clear of the fan left of it. */
+const DOCK_ASIDE = 3;
 /** Half the width of the belt. */
 const BELT_HALF = 0.9;
 /** Floor in front of a platform for the AIs that wait for CI. */
@@ -296,7 +298,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     for (const m of all) {
       const x1 = x0 + widthOf(m);
       const row = (z: number, things: Size[]) => spread([x0, z, x1, z + Math.max(...things.map((t) => t[1]))], [things])[0]!.map(([x, zm]) => [x, 0, zm] as Vec3);
-      const [unit, ...racks] = row(zUnit, unitRow(m));
+      const [floor, ...racks] = row(zUnit, unitRow(m));
+      const unit: Vec3 = [floor![0] + MACHINE_AT, 0, floor![2]];
       let front = trunkZ + BELT_HALF;
       slotRows(m).forEach((things, r) => {
         const z = front + (r ? BAY_GAP : BELT_AIR);
@@ -310,7 +313,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       }
       const bottom = front + BAY_GAP;
       roomBottom = Math.max(roomBottom, bottom);
-      bays.push({ id: m.id, box: [x0, zTop, x1, bottom], machine: unit!, racks, dock: [unit![0], 0, trunkZ] });
+      bays.push({ id: m.id, box: [x0, zTop, x1, bottom], machine: unit, racks, dock: [unit[0] + DOCK_ASIDE, 0, trunkZ] });
       take([x0, zTop, x1, bottom]);
       x0 = x1 + CLEAR;
     }

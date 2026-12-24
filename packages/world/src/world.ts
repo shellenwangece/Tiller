@@ -3144,6 +3144,7 @@ export class World {
     const depth = (e: Ent) => e.x * this.SIN + e.z * this.COS + (e.bias ?? 0);
     this.ents.sort((a, b) => depth(a) - depth(b));
     const K = this.K;
+    this.room.drawFans();
     for (const e of this.ents) {
       if (e.hide) continue;
       if (e.small) {
