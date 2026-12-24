@@ -130,6 +130,14 @@ describe('heavy on another computer', () => {
     expect(readdirSync(join(w.root, 'state/remote')).filter((n) => n.endsWith('.meta'))).toEqual([]);
   });
 
+  test.each([['busy', { HEAVY_TEST_CPU_PCT: '100' }], ['short of memory', { HEAVY_MIN_GB: '999999' }]])('with a free slot and this computer %s, the call runs there', { timeout: SPAWN_TIMEOUT }, async (_, more) => {
+    const w = await world();
+    const call = w.heavy(['npx', 'vitest', 'run'], { HEAVY_LOAD_WAIT: '600', ...more });
+    expect(await call.done).toBe(0);
+    expect(call.got.out).toContain('there: npx vitest run');
+    expect(call.got.err).toContain('running on w1');
+  });
+
   test('a call that is stopped here removes its container there', { timeout: SPAWN_TIMEOUT }, async () => {
     const w = await world();
     put(join(w.root, 'hang'), '');

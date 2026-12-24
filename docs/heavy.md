@@ -9,7 +9,8 @@ install -m 755 scripts/heavy ~/.local/bin/heavy
 
 ## Other computers
 
-When every slot is taken, some calls run in Docker on another computer: the tree goes there over `rsync`, output and
+When this computer has no room for a call (every slot taken, busy, or short of memory), some calls run in Docker on
+another computer: the tree goes there over `rsync`, output and
 exit status come back.
 
 ### The list of machines

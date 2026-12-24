@@ -23,7 +23,8 @@
 # (CPU >= 90% or disk wait >= 40, see "Gate" below). Busy: re-check every 15 s for at most HEAVY_LOAD_WAIT
 # (default 600 s), then run anyway and print one line.
 #
-# Other computers (REQ-687, docs/heavy.md): when every local slot is taken, a vitest, tsc, lint or build call may run
+# Other computers (REQ-687, docs/heavy.md): when this one has no room for a call (every slot taken, busy, or short of
+# memory), a vitest, tsc, lint or build call may run
 # in Docker on a machine of ~/.config/heavy/machines. Without that file nothing leaves this computer. HEAVY_REMOTE=0
 # turns it off for a call.
 
@@ -313,7 +314,7 @@ remote_run() {
       echo "heavy: $name could not be prepared, waiting for a local slot" >&2
       remote_off=1
     else
-      echo "heavy: local slots full, running on $name" >&2
+      echo "heavy: no room here, running on $name" >&2
       remote_wait timeout "${HEAVY_REMOTE_TIMEOUT:-1800}" ssh "${ssh_opts[@]}" "$dest" bash -s < <(remote_command "$@") 5<&- 6>&- 7>&-
       rc=$?
       case "$rc" in
@@ -348,6 +349,12 @@ if [ "${HEAVY_REMOTE:-1}" != 0 ] && [ -r "$remote_config" ] && remote_eligible "
   esac
 fi
 remote_next=0
+# Asked whenever this computer refuses a call; returns only when the call did not run over there.
+try_remote() {
+  [ -z "$remote_off" ] && [ "$SECONDS" -ge "$remote_next" ] || return 0
+  remote_run "$@"
+  remote_next=$((SECONDS + remote_retry))
+}
 
 load_waited=
 load_start=$SECONDS
@@ -388,10 +395,7 @@ while :; do
 
   if [ -z "$slot" ]; then
     exec 9>&-
-    if [ -z "$remote_off" ] && [ "$SECONDS" -ge "$remote_next" ]; then
-      remote_run "$@"
-      remote_next=$((SECONDS + remote_retry))
-    fi
+    try_remote "$@"
     [ -n "$told_slots" ] || echo "heavy: waiting for another heavy task to finish" >&2
     told_slots=1
     sleep 2
@@ -431,6 +435,7 @@ while :; do
   if [ -n "$reason" ]; then
     exec 8>&-
     exec 9>&-
+    try_remote "$@"
     case "$reason" in
       load)
         [ -n "$load_waited" ] || echo "heavy: waiting, machine busy: $gate_reason" >&2
