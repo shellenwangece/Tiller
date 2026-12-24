@@ -9,6 +9,7 @@ import { SPAWN_TIMEOUT, WAIT_TIMEOUT } from '../../../../tools/test-setup/timeou
 import { waitFor } from '../../../../tools/test-setup/wait.ts';
 import { EffectPort } from '../../../factory/src/effects/port.ts';
 import type { Run } from '../../../factory/src/effects/run.ts';
+import { loop } from '../../../factory/src/outside/loop.ts';
 import { every } from '../../../factory/src/rounds.ts';
 import { EventLog } from '../../../factory/src/state/log.ts';
 import { Leftovers, ownPids, procStart } from './clean-left.ts';
@@ -84,16 +85,27 @@ test('a look that never returns is told, and the next round looks again', async 
   let wake: ((pids: number[]) => void) | undefined;
   const pids = (): Promise<number[]> => (++n === 1 ? new Promise((r) => (wake = r)) : Promise.resolve([]));
   const left = new Leftovers({ log, clock: { now: () => new Date().toISOString() }, effects: new EffectPort(log, 'live'), run: async () => ({ exit: 1, out: '', err: '' }), home: root, settings: () => undefined, repos: () => [], fault: () => undefined, pids, look_ms: 100 });
+  // the limits run out only when the test says so: on a busy machine a look that does return can take longer than them
+  const limits = new Map<number, () => void>();
+  const limit = vi.spyOn(loop, 'limit').mockImplementation((ms, end) => {
+    limits.set(ms, end);
+    return () => void (limits.get(ms) === end && limits.delete(ms));
+  });
   const stuck: string[] = [];
   const stop = every('outside/idle', 50, { limit_ms: 200, run: () => left.sample() }, (key) => stuck.push(key));
   try {
-    await vi.waitFor(() => expect([stuck, n > 1]).toEqual([['outside/idle'], true]), { timeout: WAIT_TIMEOUT });
+    await vi.waitFor(() => expect(n).toBe(1), { timeout: WAIT_TIMEOUT });
+    // the look's limit, then the round's: the one that never returns is let go
+    for (const ms of [100, 200]) limits.get(ms)?.();
+    await vi.waitFor(() => expect(n).toBeGreaterThan(1), { timeout: WAIT_TIMEOUT });
+    expect(stuck).toEqual(['outside/idle']);
     // the one that was let go wakes after all: it ends, and the next ones go on
     wake?.([]);
     const had = n;
     await vi.waitFor(() => expect(n).toBeGreaterThan(had + 1), { timeout: WAIT_TIMEOUT });
   } finally {
     stop();
+    limit.mockRestore();
     log.close();
   }
 });
