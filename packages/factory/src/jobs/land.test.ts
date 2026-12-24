@@ -1,9 +1,11 @@
 // Tiller lands a handed-over branch itself: through the real start rule, the real reader of a repository without a remote and
 // a stand-in for the landing command that keeps the same record.
-import { rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { afterEach, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
+import { waitFor } from '../../../../tools/test-setup/wait.ts';
+import { landId, toLand } from '../state/landing.ts';
 import { cardsIn } from '../contract/names.ts';
 import type { Outside } from '../contract/ports.ts';
 import { run } from '../effects/run.ts';
@@ -24,7 +26,7 @@ line() { printf '\\n{"at":"%s","branch":"%s","tip":"%s","verdict":"%s","merged":
 git merge -q --no-ff -m "Merge branch $b" "$b" && line landed "$(git rev-parse HEAD)"
 `;
 
-async function ready(): Promise<{ landings: Landings }> {
+async function ready(): Promise<{ landings: Landings; effects: ReturnType<Stand['work']>['effects'] }> {
   s = await standIn(makeTemp('factory-land-'));
   const repo = s.settings.repos[0];
   if (!repo) throw new Error('no repository');
@@ -42,11 +44,32 @@ async function ready(): Promise<{ landings: Landings }> {
   };
   const { effects } = s.work();
   const landings = new Landings({ home: s.at('home'), log: s.log, effects, outside, clock: s.clock, settings: s.settings, run, scope: [] });
-  effects.register(landings.doers);
+  effects.register(landings.doers, landings.observers);
   s.card('A-1', 'tool');
   await s.until('handed over', () => s.state('A-1') === 'to_merge');
-  return { landings };
+  return { landings, effects };
 }
+
+test('a landing whose end nobody saw: not begun, still at work, or done; it is not run a second time', slow, async () => {
+  const { landings, effects } = await ready();
+  const p = toLand(s.log)[0];
+  if (!p) throw new Error('nothing to land');
+  const args = { repo: p.repo, branch: p.branch, head: p.head };
+  const asked = (id: string): void => void s.log.append({ kind: 'effect', card: p.card, ref: id, data: { kind: 'branch.land', phase: 'asked', args, result: {} } });
+  const phases = async (): Promise<string[]> => (await effects.settle()).map((r) => r.phase);
+  asked(`${landId(p.ref, p.head)}1`);
+  expect(await phases()).toEqual(['not_done']);
+  asked(`${landId(p.ref, p.head)}2`);
+  s.plan('land', `echo . >> "$PLAN/runs"; while [ ! -e "$PLAN/go" ]; do sleep 0.1; done\n${LAND}`);
+  // the command of a Tiller that ended: it lives on
+  const left = landings.doers['branch.land'](args);
+  await waitFor(() => existsSync(s.at('plan', 'runs')), 'the command');
+  expect(await phases()).toEqual(['unsure']);
+  s.plan('go', '');
+  await left;
+  expect(await phases()).toEqual(['done']);
+  expect([readFileSync(s.at('plan', 'runs'), 'utf8'), s.state('A-1')]).toEqual(['.\n', 'to_verify']);
+});
 const reasons = (): string[] => inboxRows(s.log).map((r) => r.reason);
 
 test('a finished branch is landed without anybody, and the card goes on to its verifier', slow, async () => {

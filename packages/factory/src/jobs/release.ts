@@ -2,7 +2,7 @@
 // the test site. By itself starts only what the settings ask for: the test site where they name its workflow, a release
 // where `release.auto` is set (release-auto.ts).
 import { join } from 'node:path';
-import type { Answer, Caller, Command, Doer, Env } from '../contract/ports.ts';
+import type { Answer, Caller, Command, Doer, Env, Observed, Observer } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
 import { GithubWrites } from '../effects/github.ts';
 import type { Run as Exec } from '../effects/run.ts';
@@ -20,6 +20,8 @@ import { versionsOf } from './versions.ts';
 export type ReleaseDeps = Omit<Env, 'attempts'> & { run: Exec; jobs: () => JobSettings; github?: RoadDeps['github'] & Pick<GithubWrites, 'dispatch' | 'repeat'>; /** How long a stage of a rehearsal stays lit, and the pause between two looks. */ step_ms?: number; wait?: (ms: number) => Promise<void> };
 const no = (status: number, code: string, more: object = {}): Answer => ({ status, body: { code, ...more } });
 const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
+/** As long as the road waits for the run of a deploy. */
+const SEEN_MS = 5 * 60_000;
 
 export class Releases {
   private readonly history: History;
@@ -50,7 +52,7 @@ export class Releases {
   }
 
   async round(): Promise<void> {
-    closeLeft(this.d.log, (r) => this.walking.has(r));
+    closeLeft(this.d.log, (r) => this.walking.has(r) || this.open(r));
     const target = this.target();
     if (!target) return;
     await prepare(this.d.log, target, this.d.jobs().release.branch, this.history, this.now);
@@ -204,6 +206,68 @@ export class Releases {
     if (how && !early && next.action === 'deploy') await this.d.effects.ask('deploy.test', `deploy.test:${next.sha}:${this.now}`, { sha: next.sha, items: next.items });
   }
 
+  private road(sha: string, t: Target, github: RoadDeps['github']): ReturnType<typeof liveRoad> {
+    return liveRoad({ log: this.d.log, outside: this.d.outside, github, now: () => this.now, wait: (ms) => this.wait(ms), repo: t.repo.id, branch: this.d.jobs().release.branch, env: t.env }, sha);
+  }
+
+  private async walkLive(id: string, sha: string, by: string, runner: ReturnType<typeof liveRoad>, before: Run | undefined): Promise<Record<string, unknown>> {
+    this.walking.add(id);
+    try {
+      const r = await walk(this.d.log, { run: id, candidate: sha, live: true, by, runner, ...(before ? { before } : {}) });
+      if (!r.ok) throw new Error(`${r.stage}: ${r.error}`);
+      return { run: id };
+    } finally {
+      this.walking.delete(id);
+    }
+  }
+
+  /** Asked, and no end: the run is not closed before it was looked up. */
+  private open(run: string): boolean {
+    return this.d.log.one(`SELECT 1 AS x FROM (SELECT ref, max(pos) AS pos, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND data ->> 'kind' = 'release.production' GROUP BY ref) l
+      JOIN event a ON a.kind = 'effect' AND a.ref = l.ref AND a.data ->> 'phase' = 'asked' WHERE l.phase IN ('asked', 'unsure') AND a.data ->> '$.args.run' = ?`, run) !== undefined;
+  }
+
+  /** A start that was sent has a run within a few minutes; one that has none then did not get through. */
+  private started(found: boolean, at: string, result: Record<string, unknown>): Observed {
+    if (found) return { is: 'done', result };
+    return this.now - Date.parse(at) < SEEN_MS ? { is: 'running' } : { is: 'failed', error: `no run was seen within ${SEEN_MS / 60_000} min of the start` };
+  }
+
+  readonly observers = {
+    /** A merge into production's branch is never done from here: only what follows one, which only looks. */
+    'release.production': (async ({ run, candidate }) => {
+      const t = this.target();
+      if (!t) return { is: 'unknown', why: 'no release is set up in the settings any more' };
+      const before = runsOf(this.d.log).find((r) => r.id === run);
+      if (!before) return { is: 'not_done' };
+      if (before.outcome !== 'running') return before.outcome === 'done' ? { is: 'done', result: { run } } : { is: 'failed', error: `${before.failed_stage ?? 'the run'} failed` };
+      const sha = String(candidate);
+      if (!(await this.github.holds(t.repo.id, this.d.jobs().release.branch, sha))) return { is: 'not_done' };
+      const never = async (): Promise<never> => {
+        throw new Error('the branch of production holds the version, but GitHub does not say how it was merged');
+      };
+      return { is: 'carry_on', run: () => this.walkLive(before.id, sha, 'tiller', this.road(sha, t, { holds: (...a) => this.github.holds(...a), releasePull: never, merge: never }), before) };
+    }) as Observer,
+    'deploy.test': (async ({ sha }, at) => {
+      const [t, how] = [this.target(), this.d.jobs().deploy_test];
+      if (!t || !how) return { is: 'unknown', why: 'no workflow for the test site in the settings' };
+      const seen = await this.d.outside.ask(`runs:${t.repo.id}`, 60_000);
+      if (!seen.ok) return { is: 'unknown', why: `GitHub did not answer: ${seen.error ?? 'no answer'}` };
+      const found = this.d.log.one(`SELECT 1 AS x FROM (SELECT min(at) AS first FROM event WHERE kind = 'run' AND data ->> 'repo' = ?1 AND data ->> 'what' = 'deploy' AND data ->> 'branch' = ?2 GROUP BY ref) WHERE first >= ?3`, t.repo.id, how.ref, at);
+      return this.started(found !== undefined, at, { sha });
+    }) as Observer,
+    'run.repeat': (async ({ run, sha }, at) => {
+      const refs = isText(run) ? [run] : this.d.log.all(`SELECT DISTINCT ref FROM event WHERE kind = 'run' AND data ->> 'what' NOT IN ('deploy', 'e2e') AND data ->> 'sha' = ?`, isText(sha) ? sha : null).map((r) => String(r.ref));
+      if (!refs.length) return { is: 'not_done' };
+      for (const repo of new Set(refs.map((r) => r.slice(0, r.lastIndexOf(':'))))) {
+        const seen = await this.d.outside.ask(`runs:${repo}`, 60_000);
+        if (!seen.ok) return { is: 'unknown', why: `GitHub did not answer: ${seen.error ?? 'no answer'}` };
+      }
+      const again = refs.filter((ref) => this.d.log.one(`SELECT 1 AS x FROM event WHERE kind = 'run' AND ref = ? AND at >= ? AND data ->> 'state' <> 'red'`, ref, at) !== undefined);
+      return this.started(again.length > 0, at, { runs: again });
+    }) as Observer,
+  };
+
   readonly doers = {
     'deploy.test': (async ({ sha }) => {
       const [t, how] = [this.target(), this.d.jobs().deploy_test];
@@ -216,21 +280,12 @@ export class Releases {
     }) as Doer,
     'release.production': (async ({ run, candidate, by, retry_of }) => {
       const t = this.target();
-      const { live, branch } = this.d.jobs().release;
-      if (!t || !live) throw new Error('a release from here is switched off');
+      if (!t || !this.d.jobs().release.live) throw new Error('a release from here is switched off');
       const [id, sha] = [String(run), String(candidate)];
       const before = runsOf(this.d.log).find((r) => r.id === retry_of);
       // what the run before left is of its version, and is not carried over to another
       if (before && before.candidate !== sha) throw new Error(`the run before was of another version, ${before.candidate.slice(0, 7)}`);
-      const road = liveRoad({ log: this.d.log, outside: this.d.outside, github: this.github, now: () => this.now, wait: (ms) => this.wait(ms), repo: t.repo.id, branch, env: t.env }, sha);
-      this.walking.add(id);
-      try {
-        const r = await walk(this.d.log, { run: id, candidate: sha, live: true, by: String(by), runner: road, ...(before ? { before } : {}) });
-        if (!r.ok) throw new Error(`${r.stage}: ${r.error}`);
-        return { run: id };
-      } finally {
-        this.walking.delete(id);
-      }
+      return this.walkLive(id, sha, String(by), this.road(sha, t, this.github), before);
     }) as Doer,
     'run.repeat': (async ({ run, sha, command }) => {
       if (command !== undefined && command !== 'rerun_checks') throw new Error(`nobody does ${String(command)}`);

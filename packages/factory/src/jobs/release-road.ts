@@ -1,6 +1,6 @@
 // The road of a release: pull request, its checks, the merge, the start of the deploy, the build, and the version seen in
 // production. Each stage is an event, so the page shows where it stands and a second try knows what is done.
-import type { Log, Outside } from '../contract/ports.ts';
+import { Unsure, type Log, type Outside } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
 import type { GithubWrites } from '../effects/github.ts';
 
@@ -73,7 +73,7 @@ export async function walk(log: Log, w: Walk): Promise<{ ok: boolean; stage?: St
   return { ok: true };
 }
 
-/** A run whose Tiller ended on the way: how far the stage came is not known, so a person tries again. */
+/** A run whose Tiller ended on the way, with nothing left to look up (`walking`): it did not get through, so a person tries again. */
 export function closeLeft(log: Log, walking: (run: string) => boolean): void {
   for (const r of runsOf(log).filter((x) => x.outcome === 'running' && !walking(x.id))) {
     const at = r.stages.find((s) => s.state === 'running')?.stage;
@@ -126,7 +126,16 @@ export function liveRoad(d: RoadDeps, candidate: string): Runner {
         // a Tiller that ended in the middle may have merged it: that merge is the one, and there is no second
         await d.outside.ask(`pull:${d.repo}#${n}`, 60_000);
         const p = last('pull', `${d.repo}#${n}`);
-        if (p?.state !== 'merged' || typeof p.merge !== 'string') return d.github.merge(d.repo, n, candidate);
+        if (p?.state !== 'merged' || typeof p.merge !== 'string') {
+          return d.github.merge(d.repo, n, candidate).catch(async (e: unknown) => {
+            if (!(e instanceof Unsure)) throw e;
+            // no answer is not a no: GitHub is asked before anything is called failed
+            await d.outside.ask(`pull:${d.repo}#${n}`, 60_000);
+            const now = last('pull', `${d.repo}#${n}`);
+            if (now?.state === 'merged' && now.head === candidate && typeof now.merge === 'string') return now.merge;
+            throw e;
+          });
+        }
         // GitHub refuses to merge a head that moved; one merged by somebody else is looked at here
         if (p.head !== candidate) throw new Error(`#${n} was merged with another version, ${String(p.head).slice(0, 7)}`);
         return p.merge;

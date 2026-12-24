@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
@@ -31,7 +32,7 @@ describe('who may judge', () => {
     for (const a of ['A-1.1', 'A-2.1']) await s.work().attempts.stop(a, 'person');
   });
 
-  test('the same effect twice is done once, also after a restart; one that nobody saw the end of has failed', slow, async () => {
+  test('the same effect twice is done once, also after a restart; one that nobody saw the end of is not done again', slow, async () => {
     await open();
     let n = 0;
     const doer = { clean: async () => ({ n: ++n }) };
@@ -41,8 +42,24 @@ describe('who may judge', () => {
     s.work().effects.register(doer);
     expect((await s.work().effects.ask('clean', 'c1', {})).result).toEqual({ n: 1 });
     s.log.append({ kind: 'effect', ref: 'c2', data: { kind: 'clean', phase: 'asked' } });
-    expect((await s.work().effects.ask('clean', 'c2', {})).phase).toBe('failed');
+    expect((await s.work().effects.ask('clean', 'c2', {})).phase).toBe('unsure');
     expect(n).toBe(1);
+  });
+
+  test('a start whose end nobody saw: done when the agent left its end, not done when it never ran; no second one', slow, async () => {
+    await open();
+    const { effects, attempts } = s.work();
+    const asked = (kind: 'agent.start' | 'agent.tell' | 'worktree.make', id: string, args: Record<string, unknown>): void => void s.log.append({ kind: 'effect', ref: id, data: { kind, phase: 'asked', args, result: {} } });
+    const exit = attempts.files('A-9.1', 1).exit;
+    mkdirSync(dirname(exit), { recursive: true });
+    writeFileSync(exit, 'exited 0\n');
+    asked('agent.start', 'A-9.1:start', { attempt: 'A-9.1' });
+    asked('agent.tell', 'A-9.2:tell:2', { attempt: 'A-9.2', n: 2 });
+    asked('worktree.make', 'A-9.1:tree', {});
+    // the folder of a run that is over goes; one that a later run works in stays
+    s.log.append({ kind: 'lease', card: 'A-8', ref: 'A-8.1', data: { role: 'build', by: 'tiller', worktree: s.at('plan'), unit: 'tiller-a-8-1' } });
+    for (const [id, path] of [['free', s.at('nowhere')], ['taken', s.at('plan')]]) s.log.append({ kind: 'effect', ref: id as string, data: { kind: 'worktree.remove', phase: 'asked', args: { repo: s.at('nowhere'), path }, result: {} } });
+    expect((await effects.settle()).map((r) => r.phase)).toEqual(['done', 'not_done', 'not_done', 'done', 'not_done']);
   });
 
   test('sent again because the answer was lost: the verdict stands, once; a disk that is behind makes it "in doubt"', slow, async () => {

@@ -1,9 +1,9 @@
 // The cleaning. A round looks at what piles up on this machine and asks for the removal of what may go; the one that
 // removes looks at each thing again right before, by the same rules, so what changed since the plan stays.
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import type { Clock, Doer, Effects, Log, RepoSettings } from '../contract/ports.ts';
+import type { Clock, Doer, Effects, Log, Observer, RepoSettings } from '../contract/ports.ts';
 import { dropBranch, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
 import type { Run } from '../effects/run.ts';
 import { Leftovers } from './clean-left.ts';
@@ -173,6 +173,12 @@ export class Cleaner {
     const line = r.exit === 0 ? r.out.split('\n').find((l) => l.includes('"Build Cache"')) : undefined;
     return line === undefined ? undefined : sizeGb(String((JSON.parse(line) as { Size?: string }).Size));
   }
+
+  /** What is gone was cleaned. The rest is not: the next round judges it again from what is there then. */
+  readonly observer: Observer = async ({ what, path, paths }) => {
+    const gone = what === 'worktree' ? [String(path)] : (what === 'temp' || what === 'scratch') && strings(paths) ? paths : [];
+    return gone.length && !gone.some((p) => existsSync(p)) ? { is: 'done', result: { n: gone.length } } : { is: 'not_done' };
+  };
 
   /** `clean`: the one place where something goes. What it may touch stands in the settings, not in what it is handed. */
   readonly doer: Doer = async (args) => {

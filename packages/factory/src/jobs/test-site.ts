@@ -21,6 +21,8 @@ export function testSite(log: Log, t: Target, now: number): Site {
   const waiting = merged.map((r) => ({ key: String(r.card), title: titleOf(log, String(r.card)), merged_at: String(r.at) }));
   const runs = log.all(`SELECT data ->> 'state' AS state, data ->> 'sha' AS sha, min(at) AS first, max(pos) AS pos FROM event WHERE kind = 'run' AND data ->> 'repo' = ?1 AND data ->> 'what' = 'deploy' AND data ->> 'branch' = ?2 GROUP BY ref`, repo, base);
   const ours = log.all(`SELECT ref, at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE 'deploy.test:%'`);
+  // how each of them stands now
+  const phases = new Map(ours.map((e) => [e.ref, e.phase]));
   const failed = new Set(runs.filter((r) => r.state === 'red').map((r) => String(r.sha)));
   const now_ = buildsOf(log, t.from)[0]?.sha;
   const since = now_ && log.one(`SELECT min(at) AS at FROM event WHERE kind = 'build' AND ref = ?1 AND data ->> 'sha' = ?2`, t.from, now_)?.at;
@@ -31,7 +33,8 @@ export function testSite(log: Log, t: Target, now: number): Site {
     const hold = (reason: Extract<Site['decision'], { action: 'hold' }>['reason'], retry_at?: string): Site['decision'] => ({ action: 'hold', reason, ...(retry_at ? { retry_at } : {}) });
     if (!waiting.length) return hold('nothing_waiting');
     if (verifierThere(log, repo)) return hold('verifier_present');
-    if (runs.some((r) => r.state === 'running' && now - Date.parse(String(r.first)) < QUEUED_MS)) return hold('run_queued');
+    // also a start of ours that nobody knows the end of yet: it is not started a second time
+    if (runs.some((r) => r.state === 'running' && now - Date.parse(String(r.first)) < QUEUED_MS) || [...phases.values()].some((p) => p === 'asked' || p === 'unsure')) return hold('run_queued');
     if (last && now < Date.parse(last) + SPACING_MS) return hold('too_soon', new Date(Date.parse(last) + SPACING_MS).toISOString());
     if (!head) return hold('no_head');
     if (failed.has(head) || ours.some((e) => e.phase === 'failed' && String(e.ref).startsWith(`deploy.test:${head}:`))) return hold('failed_before');

@@ -204,6 +204,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     of: (project) => ({ meta: () => metaOf(project), decisions: () => decisionsOf(project), 'cockpit.needs_you': () => needsOf(project), rulings: () => rulingsOfProject(project), ro: () => phoneView(project) }),
     reads: { meta: ['setting', 'lease', 'lease_end', 'card', 'field', 'question', 'answer', 'wait', 'wait_end', 'verdict', 'dropped', 'arrived', 'build', 'pull'], talk: TALK, rulings: ['ruling'] },
     doers: { 'coordinator.wake': waker.wake, 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
+    observers: { 'coordinator.wake': waker.observe },
     rounds: [
       { name: 'files', every_ms: 15_000, on: WRITES_FILES, run: () => files.write() },
       { name: 'cards.json', every_ms: 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },

@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Doer, Env, RepoSettings, Settings } from '../contract/ports.ts';
+import type { Doer, Env, Observer, RepoSettings, Settings } from '../contract/ports.ts';
 import type { GithubWrites } from '../effects/github.ts';
 import { must, type Run } from '../effects/run.ts';
 import { dropReviewTree, reviewTree } from '../effects/tree.ts';
@@ -12,7 +12,7 @@ import { endOf, pathOf, type Units } from '../effects/units.ts';
 import { REVIEW_BRIEF } from '../outside/overhead.ts';
 import type { JobSettings } from './settings.ts';
 
-export type ReviewDeps = Pick<Env, 'log' | 'effects' | 'clock' | 'home' | 'fault'> & { settings: Settings; jobs: () => JobSettings; run: Run; units: Units; github: Pick<GithubWrites, 'comment'> };
+export type ReviewDeps = Pick<Env, 'log' | 'effects' | 'clock' | 'home' | 'fault'> & { settings: Settings; jobs: () => JobSettings; run: Run; units: Units; github: Pick<GithubWrites, 'comment' | 'commented'> };
 type Due = { ref: string; head: string; branch: string; base: string; cards: string[] };
 type State = 'running' | 'passed' | 'not_ok' | 'failed' | 'dropped';
 type Running = { pull: string; head: string; at: string };
@@ -93,6 +93,8 @@ export class Reviews {
     // no end of the start: a Tiller ended while it was being done
     if (asked?.data.phase !== 'done') {
       const r = await effects.ask('pr.review', id, asked?.data.args ?? {});
+      // whether it runs is not known: nothing is stopped, the next round looks again
+      if (r.phase === 'unsure') return;
       if (r.phase !== 'done') {
         // it may have got as far as the unit
         await units.stop(files.unit);
@@ -119,6 +121,7 @@ export class Reviews {
       return this.end(pull, head, 'failed', { why: !e ? 'it stopped with the machine' : e.code !== '0' ? `codex ${e.how} with ${e.code}, see ${files.file('err')}` : 'its answer has no verdict for this commit', ...(text ? { report } : {}) });
     }
     const r = await effects.ask('pr.comment', `pr.comment:${pull}:${head}`, { ref: pull, body: text.slice(0, COMMENT_CHARS) });
+    if (r.phase === 'unsure') return;
     if (r.phase !== 'done') return this.end(pull, head, 'failed', { why: `it passed, but the record was not written: ${String(r.result.error ?? r.phase)}`, report });
     return this.end(pull, head, 'passed', { report });
   }
@@ -132,6 +135,21 @@ export class Reviews {
     if (!existsSync(path)) return;
     await dropReviewTree(this.d.run, { repo: this.repoOf(repo).path, path }).catch((e: unknown) => this.d.fault('review', e));
   }
+
+  readonly observers = {
+    'pr.review': (async (args) => {
+      const p = args as Due;
+      const files = this.at(p.ref, p.head);
+      if (existsSync(files.file('exit'))) return { is: 'done', result: {} };
+      const alive = await this.d.units.alive(files.unit);
+      if (alive === 'unknown') return { is: 'unknown', why: `systemd does not say whether ${files.unit} runs` };
+      return alive === 'yes' ? { is: 'done', result: {} } : { is: 'not_done' };
+    }) as Observer,
+    'pr.comment': (async ({ ref, body }, at) => {
+      const [, repo = '', n = ''] = /^(.+)#(\d+)$/.exec(String(ref)) ?? [];
+      return (await this.d.github.commented(repo, Number(n), String(body), at)) ? { is: 'done', result: {} } : { is: 'not_done' };
+    }) as Observer,
+  };
 
   readonly doers = {
     'pr.review': (async (args) => {

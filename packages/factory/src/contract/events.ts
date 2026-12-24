@@ -100,7 +100,8 @@ export const EVENTS = {
   /** ref: `code@thing`. Lit only with evidence and a witness, both fresh (contract/ports.ts, Alarm). */
   alert: z.strictObject({ code: z.enum(ALERTS), on: id, phase: z.enum(['lit', 'given', 'cleared']), text: text.default(''), evidence: z.array(text).default([]), witness: z.strictObject({ from: id, at: iso, says: z.enum(['yes', 'no', 'unknown']) }).optional(), to: id.optional(), until: iso.optional() }),
   /** ref: the effect. `withheld`: beside the old Tiller, or switched off; nothing left this process. */
-  effect: z.strictObject({ kind: z.enum(EFFECTS), phase: z.enum(['asked', 'done', 'failed', 'withheld']), args: z.record(z.string(), z.unknown()).default({}), result: z.record(z.string(), z.unknown()).default({}) }),
+  /** `unsure`: nobody knows yet how it ended, it is being checked outside. `not_done`: it was checked, and it did not happen. */
+  effect: z.strictObject({ kind: z.enum(EFFECTS), phase: z.enum(['asked', 'unsure', 'done', 'failed', 'not_done', 'withheld']), args: z.record(z.string(), z.unknown()).default({}), result: z.record(z.string(), z.unknown()).default({}) }),
   /** ref: the run of the release. */
   release: z.strictObject({ stage: z.enum(['pr', 'pr_ci', 'merge', 'trigger', 'build', 'rocket', 'end']), state: z.enum(['running', 'ok', 'failed']), candidate: sha, live: z.boolean(), by, detail: text.default('') }),
   /** ref: what was cleaned. */

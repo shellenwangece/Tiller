@@ -1,5 +1,6 @@
 // What Tiller changes on GitHub: it starts a workflow, repeats a run, merges finished work and a release, and writes a review on a pull request. Tests hand in a
 // `fetch` of their own; nothing here runs unless the effects are live.
+import { Unsure } from '../contract/ports.ts';
 import { run as realRun, must, type Run } from './run.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -15,9 +16,14 @@ export class GithubWrites {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`not a repository: ${repo}`);
     const token = await (this.o.token ?? (() => must(this.o.run ?? realRun, 'gh', ['auth', 'token'])))();
     const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
-    const r = await (this.o.fetch ?? fetch)(`${API}/repos/${repo}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(LIMIT_MS) });
-    const text = await r.text();
-    return { status: r.status, body: (text ? (JSON.parse(text) as Record<string, unknown>) : {}) };
+    try {
+      const r = await (this.o.fetch ?? fetch)(`${API}/repos/${repo}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(LIMIT_MS) });
+      const text = await r.text();
+      return { status: r.status, body: (text ? (JSON.parse(text) as Record<string, unknown>) : {}) };
+    } catch (e) {
+      // a change that was sent and not answered may have happened all the same
+      throw method === 'GET' ? e : new Unsure(`GitHub did not answer: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   private async done(what: string, method: Method,repo: string, path: string, body?: object): Promise<Record<string, unknown>> {
     const r = await this.ask(method, repo, path, body);
@@ -64,6 +70,11 @@ export class GithubWrites {
   /** A comment in the conversation of a pull request. */
   async comment(repo: string, n: number, body: string): Promise<void> {
     await this.done(`comment on #${n}`, 'POST', repo, `/issues/${n}/comments`, { body });
+  }
+  /** A comment with exactly this text was written since `since`. */
+  async commented(repo: string, n: number, body: string, since: string): Promise<boolean> {
+    const comments = (await this.done(`comments on #${n}`, 'GET', repo, `/issues/${n}/comments?per_page=100&since=${encodeURIComponent(since)}`)) as unknown as { body?: string }[];
+    return comments.some((c) => c.body === body);
   }
   /** Only while it still is at `sha`, and never a branch others are merged into. */
   async dropBranch(repo: string, branch: string, sha: string): Promise<void> {

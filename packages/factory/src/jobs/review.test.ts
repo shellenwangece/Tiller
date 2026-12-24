@@ -33,9 +33,10 @@ function stand(o: { mode?: 'live' | 'withheld'; review?: boolean; home?: string 
       if (hub.commentFails) throw new Error('GitHub answered 403');
       hub.comments.push(`#${n} ${body}`);
     },
+    commented: async (_: string, n: number, body: string) => hub.comments.includes(`#${n} ${body}`),
   };
   const reviews = new Reviews({ log, effects, clock, home, settings, jobs: () => jobs, run, units, github, fault: (_, e) => { throw e; } });
-  effects.register(reviews.doers);
+  effects.register(reviews.doers, reviews.observers);
   const put = (...e: EventIn[]): void => void log.append(...e);
   const pull = (n: number, more: object = {}): EventIn => ({ kind: 'pull', ref: `me/web#${n}`, data: { repo: 'me/web', state: 'open', head: sha(String(n)), base: 'dev', branch: `a-${n}`, cards: [`A-${n}`], checks: 'green', held: ['review_missing'], ...more } });
   /** Codex ends, with this as its answer. */
@@ -45,10 +46,24 @@ function stand(o: { mode?: 'live' | 'withheld'; review?: boolean; home?: string 
     writeFileSync(unit.exit, `exited ${code}\n`);
   };
   const rows = (): string[] => inboxRows(log).map((r) => r.text);
-  return { log, home, hub, reviews, put, pull, answers, rows, later: (min: number) => void (tick += min * 60_000) };
+  return { log, home, hub, effects, reviews, put, pull, answers, rows, later: (min: number) => void (tick += min * 60_000) };
 }
 
 describe('the review Tiller starts itself', () => {
+  test('killed between asked and the result: a unit that runs and a comment that stands are done, neither is made again', async () => {
+    const s = stand();
+    const [ref, head] = ['me/web#1', sha('1')];
+    const p = { ref, head, branch: 'a-1', base: 'dev', cards: ['A-1'] };
+    const asked = (kind: 'pr.review' | 'pr.comment', args: object): void => s.put({ kind: 'effect', ref: `${kind}:${ref}:${head}`, data: { kind, phase: 'asked', args: args as Record<string, unknown>, result: {} } });
+    s.put(s.pull(1));
+    asked('pr.review', p);
+    expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['done']);
+    s.hub.comments.push('#1 write-time review: OK');
+    asked('pr.comment', { ref, body: 'write-time review: OK' });
+    expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['done']);
+    expect([s.hub.units.length, s.hub.comments.length, s.hub.alive]).toEqual([0, 1, 'yes']);
+  });
+
   test('one that waits for a review without a record gets one, once, and nobody is called while it runs', async () => {
     const s = stand();
     s.put(s.pull(1), s.pull(2, { held: ['hold_label'] }), s.pull(3));

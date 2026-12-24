@@ -80,11 +80,11 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
       return { source, asked_at: clock.now(), answered_at: clock.now(), late_ms: 0, ok: true, events: [] };
     },
   };
-  const effects = new EffectPort(log, o.mode ?? 'live');
+  let effects = new EffectPort(log, o.mode ?? 'live', () => clock.now());
   const faults: string[] = [];
   const make = (): Releases => new Releases({ log, clock, home, settings, effects, outside, questions: new Asked(log), run, jobs: () => jobs, github, step_ms: 0, wait: async () => void (tick += 60_000), fault: (w, e) => void faults.push(`${w}: ${String(e)}`) });
   let r = make();
-  effects.register(r.doers);
+  effects.register(r.doers, r.observers);
   await r.passphrase.set(PASS);
 
   /** A card whose pull request was squashed into dev. */
@@ -102,11 +102,20 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
   build('production', base);
   const asked = new Asked(log);
   return {
-    git, log, hub, put, commit, card, accept, build, runOf, base, faults, asked, jobs, effects,
+    git, log, hub, put, commit, card, accept, build, runOf, base, faults, asked, jobs, github,
     get r() {
       return r;
     },
+    get effects() {
+      return effects;
+    },
     again: () => (r = make()),
+    /** A new process over the same log: nothing that ran is known to it. */
+    restart: () => {
+      effects = new EffectPort(log, o.mode ?? 'live', () => clock.now());
+      r = make();
+      effects.register(r.doers, r.observers);
+    },
     later: (min: number) => void (tick += min * 60_000),
     gate: () => r.pipeline()?.gate,
     runs: () => r.pipeline()?.runs ?? [],

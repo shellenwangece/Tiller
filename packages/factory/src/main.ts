@@ -17,7 +17,7 @@ import { EventLog } from './state/log.ts';
 
 /** The other parts, each made once. `work` also owns the two ports the others use; `outside` runs a process of its own. */
 export type Makers = {
-  work(o: { home: string; clock: Clock; log: Log; outside: Outside; settings: Settings; mode: Effects['mode']; url: string; fault: Env['fault'] }): { effects: Effects & { register(doers: NonNullable<Part['doers']>): void }; attempts: Attempts; part: Part };
+  work(o: { home: string; clock: Clock; log: Log; outside: Outside; settings: Settings; mode: Effects['mode']; url: string; fault: Env['fault'] }): { effects: Effects & { register(doers: NonNullable<Part['doers']>, observers?: Part['observers']): void }; attempts: Attempts; part: Part };
   state(env: Env): Part;
   outside(env: Omit<Env, 'outside'>): { outside: Outside; part: Part; close?(): Promise<void> | void };
 };
@@ -158,7 +158,7 @@ export async function start(o: StartOptions): Promise<Running> {
     closeReaders = out.close;
     const front = makeFront(env, { tillerHome: o.home, factory: o.factory, look: (key, project) => board.get(key, project), ask: async (name, body, who) => (await parts.map((p) => p.commands?.[name]).find(Boolean)?.(body, who)) ?? { status: 404, body: {} }, age: () => age, root: ROOT, ...(o.restart ? { restart: o.restart } : {}) });
     parts = [front, o.makers.state(env), work.part, out.part];
-    for (const p of parts) if (p.doers) work.effects.register(p.doers);
+    for (const p of parts) work.effects.register(p.doers ?? {}, p.observers);
     log.append({ kind: 'self', ref: 'start', data: { text: `${o.version}, ${mode}${o.live && no ? `: ${no}` : ''}` } });
     // a clean end takes its file along
     if (died) log.append({ kind: 'self', ref: 'crash', data: { text: died } });

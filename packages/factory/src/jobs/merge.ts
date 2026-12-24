@@ -1,6 +1,6 @@
 // Tiller merges the finished pull requests into the base that the settings name (`outside.github.automerge`). Whether one is
 // free is the reader's to say (`ready`); here: an open P0 card goes first, one at a time, and a look right before the merge.
-import type { Doer, Env, Log, Settings } from '../contract/ports.ts';
+import type { Doer, Env, Log, Observer, Settings } from '../contract/ports.ts';
 import type { GithubWrites } from '../effects/github.ts';
 import { OtherMerges } from './merge-others.ts';
 import type { JobSettings } from './settings.ts';
@@ -54,9 +54,10 @@ export function mergeBlocks(log: Log, settings: Settings, a: Auto | undefined): 
 export async function attempt({ log, effects, clock }: MergeDeps, p: { ref: string; head: string }) {
   const last = tried(log, p);
   const now = Date.parse(clock.now());
-  // asked and no end: the port knows whether it still runs, or was cut off
-  const id = last?.phase === 'asked' ? last.id : `pr.merge:${p.ref}:${p.head}:${now}`;
-  if (last && last.phase !== 'asked') {
+  // asked and no end: the port knows whether it still runs, or looks up how far it came
+  const open = last?.phase === 'asked' || last?.phase === 'unsure';
+  const id = last && open ? last.id : `pr.merge:${p.ref}:${p.head}:${now}`;
+  if (last && !open) {
     if (last.phase === 'done' && last.sha) return undefined;
     if (last.phase === 'withheld' && effects.mode === 'withheld') return undefined;
     if (last.phase !== 'withheld' && now - Date.parse(last.at) < AGAIN_MS) return undefined;
@@ -81,6 +82,19 @@ export class Merges {
       if (p && goesFirst(log, p, p0Open(log, settings, a.repo))) await attempt(this.d, p);
     }
   }
+
+  /** GitHub says whether it was merged: the same for the own repository and for the others. */
+  readonly observers = {
+    'pr.merge': (async ({ ref, head }) => {
+      const seen = await this.d.outside.ask(`pull:${String(ref)}`, LOOK_MS);
+      if (!seen.ok) return { is: 'unknown', why: `GitHub did not answer: ${seen.error ?? 'no answer'}` };
+      const p = this.d.log.events('pull', { ref: String(ref) }).at(-1)?.data;
+      if (!p) return { is: 'unknown', why: `${String(ref)} is not read` };
+      if (p.state === 'open' || p.state === 'draft') return { is: 'not_done' };
+      if (p.state === 'merged' && p.head === head) return { is: 'done', result: { sha: p.merge ?? head } };
+      return { is: 'failed', error: p.state === 'merged' ? `${String(ref)} was merged with another version` : `${String(ref)} was closed without a merge` };
+    }) as Observer,
+  };
 
   readonly doers = {
     'pr.merge': (async (args, ...more) => {

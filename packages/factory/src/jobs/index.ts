@@ -15,7 +15,7 @@ import { Releases } from './release.ts';
 import { Reviews } from './review.ts';
 import { JobSettings } from './settings.ts';
 
-export type Jobs = Required<Pick<Part, 'views' | 'reads' | 'doers' | 'rounds' | 'commands' | 'of'>>;
+export type Jobs = Required<Pick<Part, 'views' | 'reads' | 'doers' | 'observers' | 'rounds' | 'commands' | 'of'>>;
 /** What moves a release or a card. Not the readings and the use of AI, which come all the time. */
 const WORK = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'build', 'arrived', 'run', 'question', 'answer', 'wait', 'wait_end', 'effect', 'release', 'nightly', 'setting', 'carried'] as const;
 
@@ -54,6 +54,7 @@ export function makeJobs(env: Omit<Env, 'outside'>, reader: Reader): Jobs {
     views: { 'cockpit.e2e': () => nightly.view(), 'cockpit.release': () => releases.ahead(), 'cockpit.release_journey': () => releases.journey(), 'cockpit.release_pipeline': () => releases.pipeline() },
     reads: { 'cockpit.e2e': WORK, 'cockpit.release': WORK, 'cockpit.release_journey': WORK, 'cockpit.release_pipeline': WORK },
     doers: { clean: (args) => cleaner().doer(args), ...releases.doers, ...merges.doers, ...reviews.doers, ...landings.doers },
+    observers: { clean: (args, at) => cleaner().observer(args, at), ...releases.observers, ...merges.observers, ...reviews.observers, ...landings.observers },
     commands: { 'release/start': releases.start },
     rounds: [
       { name: 'nightly', every_ms: 15 * 60_000, run: () => nightly.round() },

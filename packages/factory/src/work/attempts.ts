@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { NEVER_STARTED, type Attempts, type Clock, type Doer, type Effects, type End, type Log, type Outside, type RepoSettings, type Settings } from '../contract/ports.ts';
+import { NEVER_STARTED, type Attempts, type Clock, type Doer, type Effects, type End, type Log, type Observed, type Observer, type Outside, type RepoSettings, type Settings } from '../contract/ports.ts';
 import { browserProblem } from '../effects/browser-check.ts';
 import type { Host, RemoteTree } from '../effects/remote.ts';
 import type { Run } from '../effects/run.ts';
@@ -503,6 +503,36 @@ export class Workers implements Attempts {
   }
 
   // ---- the doers ----
+
+  /** An agent ran when it left its end in a file or systemd knows it. A worktree nobody waits for any more is made again by the next start. */
+  observers(): Record<'worktree.make' | 'worktree.remove' | 'agent.start' | 'agent.tell', Observer> {
+    const ran = async (args: Record<string, unknown>): Promise<Observed> => {
+      const attempt = String(args.attempt);
+      const n = Number(args.n ?? 1);
+      if (existsSync(this.files(attempt, n).exit)) return { is: 'done', result: {} };
+      const l = this.leaseOf(attempt);
+      if (!l) return { is: 'not_done' };
+      const alive = (await this.unitsOf(l.machine)?.alive(`${l.unit}-${n}`)) ?? 'unknown';
+      if (alive === 'unknown') return { is: 'unknown', why: `systemd does not say whether ${l.unit}-${n} runs` };
+      return alive === 'yes' ? { is: 'done', result: { unit: `${l.unit}-${n}` } } : { is: 'not_done' };
+    };
+    return {
+      'worktree.make': async () => ({ is: 'not_done' }),
+      // a later run of the branch works in the same folder: then it stays
+      'worktree.remove': async (args) => (this.open().some((l) => l.worktree === args.path) ? { is: 'not_done' } : { is: 'carry_on', run: () => this.doers()['worktree.remove'](args) }),
+      'agent.start': ran,
+      // words the run was given are not given a second time
+      'agent.tell': async (args, at) => {
+        const seen = await ran(args);
+        const card = this.d.log.one('SELECT card FROM lease WHERE attempt = ?', String(args.attempt))?.card;
+        if (seen.is === 'done' && card) {
+          const before = new Set(this.d.log.events('told', { card: String(card) }).filter((t) => t.data.text && t.at <= at).map((t) => t.ref));
+          this.gave(String(card), String(args.attempt), untold(this.d.log, String(card)).filter((w) => before.has(w.ref)));
+        }
+        return seen;
+      },
+    };
+  }
 
   doers(): Record<'worktree.make' | 'worktree.remove' | 'agent.start' | 'agent.stop' | 'agent.tell', Doer> {
     const { run } = this.d;

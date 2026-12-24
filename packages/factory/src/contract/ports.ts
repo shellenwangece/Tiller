@@ -82,11 +82,12 @@ export interface Outside {
 // ---- effects (part `work`): the only way out of Tiller ----
 
 export type EffectKind = (typeof EFFECTS)[number];
-export type EffectResult = { id: string; phase: 'done' | 'failed' | 'withheld'; result: Record<string, unknown> };
+export type EffectResult = { id: string; phase: 'done' | 'failed' | 'not_done' | 'unsure' | 'withheld'; result: Record<string, unknown> };
 
 /**
  * `ask` stores `effect asked`, does it, and stores how it ended. Beside the old Tiller the mode is `withheld`: everything
- * is stored and nothing happens. The same `id` is never done twice, also after a restart.
+ * is stored and nothing happens. The same `id` is never done twice, also after a restart: what a Tiller that ended left
+ * open, or what got no answer, is looked up outside (`Observer`). Only what does no harm twice is done again (`REPEATABLE`).
  */
 export interface Effects {
   readonly mode: 'live' | 'withheld';
@@ -94,6 +95,24 @@ export interface Effects {
 }
 /** One kind of effect. The part that owns the kind registers it; see EFFECT_OWNER. */
 export type Doer = (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
+
+/**
+ * What the outside says about an effect that was asked and has no end. `running`: it is still at work there. `unknown`:
+ * there was no answer, so nothing is concluded. `carry_on`: what is left of it is safe to do now.
+ */
+export type Observed =
+  | { is: 'done'; result: Record<string, unknown> }
+  | { is: 'failed'; error: string }
+  | { is: 'not_done' }
+  | { is: 'running' }
+  | { is: 'unknown'; why: string }
+  | { is: 'carry_on'; run: () => Promise<Record<string, unknown>> };
+/** Looks only, changes nothing outside. `at`: when it was asked. */
+export type Observer = (args: Record<string, unknown>, at: string) => Promise<Observed>;
+/** Done a second time, these change nothing or do no harm (to ring the phone twice); after a restart they are simply done. */
+export const REPEATABLE: ReadonlySet<EffectKind> = new Set<EffectKind>(['agent.stop','self.update', 'phone.push', 'phone.page']);
+/** Thrown by a doer that sent a change and got no answer: whether it happened is not known. */
+export class Unsure extends Error {}
 
 export const EFFECT_OWNER: Record<EffectKind, PartName> = {
   'worktree.make': 'work', 'worktree.remove': 'work', 'agent.start': 'work', 'agent.stop': 'work', 'agent.tell': 'work',
@@ -172,6 +191,7 @@ export type Part = {
   /** Kinds of events after which a view is made again. Default: all. */
   reads?: { [K in keyof Shapes]?: readonly Kind[] };
   doers?: Partial<Record<EffectKind, Doer>>;
+  observers?: Partial<Record<EffectKind, Observer>>;
   /** Called every `every_ms`, and after an event of one of `on`. Never twice at the same time; an error goes to `fault`. */
   rounds?: { name: string; every_ms: number; on?: readonly Kind[]; run(): Promise<void> | void }[];
   /** The views that differ by project (projects.ts), as they are for one. */

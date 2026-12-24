@@ -54,7 +54,7 @@ function stand(o: { mode?: 'live' | 'withheld'; settings?: Partial<CleanSettings
   const repos = [{ id: 'local/tool', path: at('repo'), base: 'main', local: true }] as unknown as RepoSettings[];
   const faults: string[] = [];
   const cleaner = new Cleaner({ log, clock, effects, run, home: at('home'), settings: () => settings, repos: () => repos, fault: (w, e) => void faults.push(`${w}: ${String(e)}`), ...(o.files ? { files: o.files } : {}) });
-  effects.register({ clean: cleaner.doer });
+  effects.register({ clean: cleaner.doer }, { clean: cleaner.observer });
   const tree = (branch: string, more: { from?: string; commit?: boolean; merged?: boolean } = {}): string => {
     const p = at('trees', branch);
     git(at('repo'), 'worktree', 'add', '-q', '-b', branch, p, more.from ?? 'main');
@@ -385,6 +385,16 @@ describe('temp folders', { timeout: SPAWN_TIMEOUT }, () => {
     await s.cleaner.round();
     expect(existsSync(again)).toBe(true);
   });
+});
+
+test('a removal whose end nobody saw: what is gone was removed, what stands is left for the next round', { timeout: SPAWN_TIMEOUT }, async () => {
+  const s = stand();
+  mkdirSync(s.at('tmp', 'stays'));
+  const asked = (id: string, path: string): unknown => s.put({ kind: 'effect', ref: id, data: { kind: 'clean', phase: 'asked', args: { what: 'temp', paths: [path] }, result: {} } });
+  asked('gone', s.at('tmp', 'gone'));
+  asked('stays', s.at('tmp', 'stays'));
+  expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['done', 'not_done']);
+  expect([existsSync(s.at('tmp', 'stays')), s.called]).toEqual([true, []]);
 });
 
 test('the build cache is pruned over its cap and only then; without an answer its size is left out', { timeout: SPAWN_TIMEOUT }, async () => {

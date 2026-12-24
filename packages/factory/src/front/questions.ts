@@ -245,7 +245,7 @@ export function questionPart({ log, clock, effects, asked, factory, releasable }
     const row = s && !s.end ? decision(s).evidence.find((e) => e.id === b.row) : undefined;
     if (!s || !row?.close_with) return no(404, 'no_such_row', 'nothing to do for this row');
     const r = await effects.ask('run.repeat', `close_gap:${s.ref}:${s.revision}:${row.id}`, { command: row.close_with.command, sha: row.as_of ?? null }, s.card || undefined);
-    const status = r.phase === 'withheld' ? 'suppressed' : r.phase === 'done' ? 'completed' : 'failed';
+    const status = r.phase === 'withheld' ? 'suppressed' : r.phase === 'done' ? 'completed' : r.phase === 'unsure' ? 'unverified' : 'failed';
     return { status: 200, body: { mode: mode(), status, ...(status === 'suppressed' ? { would_have: row.close_with.command } : status === 'failed' ? { error: String(r.result.error ?? 'failed') } : {}) } };
   }
   return { decisions, needsYou, resolve, askUser, withdraw, record, acceptChange, cleanCandidate, closeGap };

@@ -1,49 +1,122 @@
-import type { Doer, EffectKind, EffectResult, Effects, Log } from '../contract/ports.ts';
+import { REPEATABLE, Unsure, type Doer, type EffectKind, type EffectResult, type Effects, type Log, type Observer } from '../contract/ports.ts';
 import type { Stored } from '../contract/events.ts';
+
+/** So long not known; then the coordinator hears of it, once. */
+const TELL_AFTER_MS = 30 * 60_000;
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 2000);
 
 /** The only way out of Tiller. What is asked is stored before it is done, so after a crash nothing is done a second time. */
 export class EffectPort implements Effects {
   private readonly running = new Map<string, Promise<EffectResult>>();
   private readonly doers = new Map<EffectKind, Doer>();
+  private readonly observers = new Map<EffectKind, Observer>();
 
-  constructor(private readonly log: Log, readonly mode: 'live' | 'withheld') {}
+  constructor(private readonly log: Log, readonly mode: 'live' | 'withheld', private readonly now: () => string = () => new Date().toISOString()) {}
 
-  register(doers: Partial<Record<EffectKind, Doer>>): void {
+  register(doers: Partial<Record<EffectKind, Doer>>, observers: Partial<Record<EffectKind, Observer>> = {}): void {
     for (const [kind, doer] of Object.entries(doers)) this.doers.set(kind as EffectKind, doer);
+    for (const [kind, observer] of Object.entries(observers)) this.observers.set(kind as EffectKind, observer);
   }
 
   ask(kind: EffectKind, id: string, args: Record<string, unknown>, card = ''): Promise<EffectResult> {
     const going = this.running.get(id);
     if (going) return going;
-    const store = (phase: 'asked' | EffectResult['phase'], result: Record<string, unknown> = {}): void =>
-      void this.log.append({ kind: 'effect', card, ref: id, data: { kind, phase, args: phase === 'asked' || phase === 'withheld' ? args : {}, result } });
     const last = this.log.latest('effect', { ref: id }) as Stored<'effect'> | undefined;
-    if (last && last.data.phase !== 'asked') return Promise.resolve({ id, phase: last.data.phase, result: last.data.result });
+    const open = last?.data.phase === 'asked' || last?.data.phase === 'unsure';
+    if (last && !open) return Promise.resolve({ id, phase: last.data.phase as EffectResult['phase'], result: last.data.result });
     const ended = (phase: EffectResult['phase'], result: Record<string, unknown>): EffectResult => {
-      store(phase, result);
+      this.store(kind, id, card, phase, phase === 'withheld' ? args : {}, result);
       return { id, phase, result };
     };
-    // asked by a Tiller that ended before it saw the result: nobody knows how far it came
-    if (last) return Promise.resolve(ended('failed', { error: 'Tiller ended while this was being done' }));
-    if (this.mode === 'withheld') return Promise.resolve(ended('withheld', {}));
-    store('asked');
-    const work = (async (): Promise<EffectResult> => {
-      try {
-        const doer = this.doers.get(kind);
-        if (!doer) throw new Error(`nobody does ${kind}`);
-        // on the disk first: a Tiller that dies now must find that it was asked
-        // the phone rings all the same: a disk that is full is what it has to tell, and to ring twice does no harm
-        await this.log.stored().catch((e: unknown) => {
-          if (kind !== 'phone.push') throw e;
-        });
-        return ended('done', await doer(args));
-      } catch (e) {
-        return ended('failed', { error: (e instanceof Error ? e.message : String(e)).slice(0, 2000) });
-      } finally {
-        this.running.delete(id);
+    if (this.mode === 'withheld') {
+      // the history of a copy: what the live Tiller left open is neither looked up nor done from here
+      return Promise.resolve(open ? { id, phase: 'unsure', result: {} } : ended('withheld', {}));
+    }
+    // asked by a Tiller that ended before it saw the result, or sent without an answer: how far it came is looked up
+    if (open && !REPEATABLE.has(kind)) return this.keep(id, this.lookUp(kind, id, card, args));
+    if (!open) this.store(kind, id, card, 'asked', args);
+    return this.keep(id, this.perform(kind, id, card, () => this.doing(kind, args)));
+  }
+
+  /** Every effect that has no end and is not at work here: looked up, or done when that does no harm. */
+  settle(): Promise<EffectResult[]> {
+    if (this.mode !== 'live') return Promise.resolve([]);
+    const open = this.log.all(`SELECT ref, card, data ->> 'kind' AS kind FROM (SELECT ref, card, data, max(pos) AS pos FROM event WHERE kind = 'effect' GROUP BY ref)
+      WHERE data ->> 'phase' IN ('asked', 'unsure') ORDER BY pos`);
+    return Promise.all(open.filter((r) => !this.running.has(String(r.ref))).map((r) => {
+      const id = String(r.ref);
+      const args = this.asked(id)?.data.args ?? {};
+      return this.ask(String(r.kind) as EffectKind, id, args, r.card ? String(r.card) : '');
+    }));
+  }
+
+  private keep(id: string, work: Promise<EffectResult>): Promise<EffectResult> {
+    const kept = work.finally(() => this.running.delete(id));
+    this.running.set(id, kept);
+    return kept;
+  }
+
+  private asked(id: string): Stored<'effect'> | undefined {
+    return (this.log.events('effect', { ref: id }) as Stored<'effect'>[]).findLast((e) => e.data.phase === 'asked');
+  }
+
+  private store(kind: EffectKind, id: string, card: string, phase: 'asked' | EffectResult['phase'], args: Record<string, unknown> = {}, result: Record<string, unknown> = {}): void {
+    this.log.append({ kind: 'effect', card, ref: id, data: { kind, phase, args, result } });
+  }
+
+  private async doing(kind: EffectKind, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const doer = this.doers.get(kind);
+    if (!doer) throw new Error(`nobody does ${kind}`);
+    // on the disk first: a Tiller that dies now must find that it was asked
+    // the phone rings all the same: a disk that is full is what it has to tell, and to ring twice does no harm
+    await this.log.stored().catch((e: unknown) => {
+      if (kind !== 'phone.push') throw e;
+    });
+    return doer(args);
+  }
+
+  private async perform(kind: EffectKind, id: string, card: string, work: () => Promise<Record<string, unknown>>): Promise<EffectResult> {
+    let phase: EffectResult['phase'] = 'done';
+    let result: Record<string, unknown>;
+    try {
+      result = await work();
+    } catch (e) {
+      if (e instanceof Unsure) return this.unsure(kind, id, card, e.message);
+      [phase, result] = ['failed', { error: said(e) }];
+    }
+    this.store(kind, id, card, phase, {}, result);
+    return { id, phase, result };
+  }
+
+  private async lookUp(kind: EffectKind, id: string, card: string, args: Record<string, unknown>): Promise<EffectResult> {
+    const asked = this.asked(id);
+    const observer = this.observers.get(kind);
+    if (!observer) return this.unsure(kind, id, card, `nobody can look up ${kind}`);
+    const seen = await observer(asked?.data.args ?? args, asked?.at ?? this.now()).catch((e: unknown) => ({ is: 'unknown' as const, why: said(e) }));
+    switch (seen.is) {
+      case 'carry_on':
+        return this.perform(kind, id, card, seen.run);
+      case 'running':
+        return this.unsure(kind, id, card, 'it is still at work');
+      case 'unknown':
+        return this.unsure(kind, id, card, seen.why);
+      default: {
+        const result = seen.is === 'done' ? seen.result : { error: seen.is === 'failed' ? seen.error : 'not done: Tiller ended before it happened' };
+        this.store(kind, id, card, seen.is, {}, result);
+        return { id, phase: seen.is, result };
       }
-    })();
-    this.running.set(id, work);
-    return work;
+    }
+  }
+
+  /** Written when it is new; who has to know hears of one that stays so. */
+  private unsure(kind: EffectKind, id: string, card: string, why: string): EffectResult {
+    const result = { why: why.slice(0, 2000) };
+    if (this.log.latest('effect', { ref: id })?.data.phase !== 'unsure') this.store(kind, id, card, 'unsure', {}, result);
+    const at = this.asked(id)?.at;
+    if (at && Date.parse(this.now()) - Date.parse(at) > TELL_AFTER_MS) {
+      const src = `unsure:${id}`;
+      this.log.appendIfNew({ kind: 'message', card, ref: src, src, data: { by: 'tiller', kind: 'message', text: `${kind} (${id}), asked ${at}: not known whether it happened, ${why.slice(0, 300)}. It is not done again; look outside.` } });
+    }
+    return { id, phase: 'unsure', result };
   }
 }

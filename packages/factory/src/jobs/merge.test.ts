@@ -34,15 +34,24 @@ function stand(o: { mode?: 'live' | 'withheld'; merge?: boolean; base?: string }
   };
   const questions = new Asked(log);
   const merges = new Merges({ log, effects, outside, clock, settings, jobs: () => jobs, github, questions });
-  effects.register(merges.doers);
+  effects.register(merges.doers, merges.observers);
   const put = (...e: EventIn[]): void => void log.append(...e);
   const pull = (n: number, more: object = {}): EventIn => ({ kind: 'pull', ref: `me/web#${n}`, data: { repo: 'me/web', state: 'open', head: sha(String(n)), base: 'dev', branch: `a-${n}`, cards: [`A-${n}`], checks: 'green', ...(('state' in more) ? {} : { ready: true }), ...more } });
   const p0 = (card: string, more: Record<string, string> = {}): void =>
     put({ kind: 'card', card, data: { by: 'person' } }, ...Object.entries({ priority: 'P0', verify: 'v', ...more }).map(([ref, value]): EventIn => ({ kind: 'field', card, ref, data: { value, by: 'person' } })));
-  return { log, hub, merges, jobs, put, pull, p0, later: (min: number) => void (tick += min * 60_000) };
+  return { log, hub, merges, jobs, effects, put, pull, p0, later: (min: number) => void (tick += min * 60_000) };
 }
 
 describe('the merging', () => {
+  test('killed between asked and the result: a merge that GitHub shows is done, not failed, and not made again', async () => {
+    const s = stand();
+    const [ref, head] = ['me/web#1', sha('1')];
+    const id = `pr.merge:${ref}:${head}:1`;
+    s.put({ kind: 'effect', ref: id, data: { kind: 'pr.merge', phase: 'asked', args: { ref, head }, result: {} } }, s.pull(1, { state: 'merged', merge: sha('f') }));
+    expect(await s.effects.ask('pr.merge', id, { ref, head })).toMatchObject({ phase: 'done', result: { sha: sha('f') } });
+    expect(s.hub.calls.filter((c) => c.startsWith('squash'))).toEqual([]);
+  });
+
   test('what is ready goes in after one more look, and its branch goes; what is not stays', async () => {
     const s = stand();
     s.put(s.pull(1), s.pull(2, { ready: false }), s.pull(3, { base: 'main' }));

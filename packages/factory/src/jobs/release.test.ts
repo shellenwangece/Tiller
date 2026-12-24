@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import { waitFor } from '../../../../tools/test-setup/wait.ts';
 import { alarms } from '../alerts/alarms.ts';
-import type { Env } from '../contract/ports.ts';
+import { Unsure, type Env } from '../contract/ports.ts';
 import { GithubWrites } from '../effects/github.ts';
 import{ liveRoad, runsOf } from './release-road.ts';
 import { PASS, stand } from './testing/release.ts';
@@ -228,7 +228,7 @@ describe('a release, with a stand-in for GitHub', { timeout: SPAWN_TIMEOUT }, ()
     expect([started(s), merges(s)]).toEqual([0, 1]);
   });
 
-  test('Tiller ends in the middle, at any stage: the second try ends well, with one merge and no start of its own', async () => {
+  test('Tiller ends in the middle, at any stage: what was merged is carried to its end, what was not is failed and tried again; one merge, no start of its own', async () => {
     for (const at of ['pr', 'merge', 'trigger', 'build', 'rocket']) {
       const s = await stand();
       await s.ready();
@@ -252,13 +252,22 @@ describe('a release, with a stand-in for GitHub', { timeout: SPAWN_TIMEOUT }, ()
         s.put({ kind: 'pull', ref: 'me/web#901', data: { repo: 'me/web', state: 'merged', head: s.git('rev-parse', 'dev'), base: 'main', branch: 'release/x', cards: [], merge: s.hub.merge } });
         s.runOf(s.hub.merge, 'deploy', at === 'rocket' ? 'green' : 'running', 'main');
       }
-      s.again();
-      s.effects.register(s.r.doers);
+      const merged = s.hub.merge !== '';
+      s.github.holds = async () => merged;
+      s.restart();
+      // not looked up yet: the run stays open, and no other one starts
       await s.r.round();
-      expect(s.runs()[0], at).toMatchObject({ outcome: 'failed', failed_stage: at });
-      expect((await s.start({ mode: 'live', passphrase: PASS, retry_of: s.runs()[0]?.id })).status, at).toBe(200);
-      await waitFor(() => s.runs()[0]?.outcome === 'done', `the second try after ${at}`);
-      expect([at, started(s), merges(s)]).toEqual([at, 0, 1]);
+      expect([at, s.runs()[0]?.outcome]).toEqual([at, 'running']);
+      await s.effects.settle();
+      await s.r.round();
+      if (!merged) {
+        expect(s.runs()[0], at).toMatchObject({ outcome: 'failed', failed_stage: at });
+        expect(s.log.events('effect').at(-1)?.data.phase, at).toBe('not_done');
+        s.github.holds = async () => false;
+        expect((await s.start({ mode: 'live', passphrase: PASS, retry_of: s.runs()[0]?.id })).status, at).toBe(200);
+      }
+      await waitFor(() => s.runs()[0]?.outcome === 'done', `the end after ${at}`);
+      expect([at, started(s), merges(s), s.runs().length]).toEqual([at, 0, 1, merged ? 1 : 2]);
     }
   });
 
@@ -410,6 +419,27 @@ describe('the test site', { timeout: SPAWN_TIMEOUT }, () => {
     expect([say(), s.r.pipeline()?.test_site.verifiable]).toEqual(['nothing_waiting', ['REQ-1']]);
   });
 
+  test('a start whose end nobody saw: done when its run is there, failed when none comes, never started again', async () => {
+    const s = await stand({ jobs });
+    const sha = s.card('REQ-1', { accepted: false });
+    s.runOf(sha, 'check', 'green');
+    s.later(20);
+    const asked = (id: string): void => s.put({ kind: 'effect', ref: id, data: { kind: 'deploy.test', phase: 'asked', args: { sha }, result: {} } });
+    asked('deploy.test:one');
+    expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['unsure']);
+    // while that is open, the rule starts no other one
+    s.later(20);
+    await s.r.round();
+    expect(s.r.pipeline()?.test_site.decision).toMatchObject({ action: 'hold', reason: 'run_queued' });
+    s.runOf(sha, 'deploy', 'running');
+    expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['done']);
+    s.later(1);
+    asked('deploy.test:two');
+    s.later(6);
+    expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['failed']);
+    expect(s.hub.calls).toEqual([]);
+  });
+
   test('with `after`, nothing is deployed there until production runs that commit', async () => {
     const first = 'a'.repeat(40);
     const s = await stand({ jobs: { deploy_test: { ...jobs.deploy_test, after: first } } });
@@ -441,6 +471,29 @@ describe('the test site', { timeout: SPAWN_TIMEOUT }, () => {
       expect(s.hub.calls).toEqual([]);
     }
   });
+});
+
+test('a repeat whose end nobody saw: done when the run goes again, and not sent twice', { timeout: SPAWN_TIMEOUT }, async () => {
+  const s = await stand();
+  s.runOf(s.base, 'check', 'red');
+  const ref = String(s.log.events('run').at(-1)?.ref);
+  s.put({ kind: 'effect', ref: 'repeat:x', data: { kind: 'run.repeat', phase: 'asked', args: { run: ref }, result: {} } });
+  expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['unsure']);
+  s.put({ kind: 'run', ref, data: { repo: 'me/web', workflow: 'check', branch: 'dev', sha: s.base, state: 'running', what: 'check' } });
+  expect([(await s.effects.settle()).map((r) => r.phase), s.hub.calls]).toEqual([['done'], []]);
+});
+
+test('no answer to the merge of a release is not a no: GitHub is asked before the stage is called failed', { timeout: SPAWN_TIMEOUT }, async () => {
+  const s = await stand();
+  await s.ready();
+  const { merge } = s.github;
+  s.github.merge = async (...a) => {
+    await merge(...a);
+    throw new Unsure('GitHub did not answer');
+  };
+  await s.start({ mode: 'live', passphrase: PASS });
+  await waitFor(() => s.runs()[0]?.outcome === 'done', 'the release');
+  expect(s.hub.calls.filter((c) => c.startsWith('merge'))).toHaveLength(1);
 });
 
 test('failed checks run again, by run or by commit', { timeout: SPAWN_TIMEOUT }, async () => {

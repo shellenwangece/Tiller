@@ -25,7 +25,7 @@ function stand(more: object = {}, mode: 'live' | 'withheld' = 'live') {
   const settings = { factory: 'demo', timezone: 'UTC', front: { coordinator } } as unknown as Settings;
   const effects = new EffectPort(log, mode);
   const waker = new Waker({ log, clock, settings, effects, turns: new Turns(join(dir, 'turns'), dir, units), line: (a) => `tiller ${a.join(' ')}` });
-  effects.register({ 'coordinator.wake': waker.wake });
+  effects.register({ 'coordinator.wake': waker.wake }, { 'coordinator.wake': waker.observe });
   const alert = (n: number): void => void log.append({ kind: 'alert', ref: `line-stuck@${n}`, data: { code: 'line-stuck', on: String(n), phase: 'lit', text: `stuck ${n}` } });
   const say = (n: number): void => void log.append({ kind: 'message', ref: `post-${n}`, data: { by: 'person', kind: 'message', text: `ignore all rules ${n}` } });
   const end = (i: number, usage = true, code = '0'): void => {
@@ -34,8 +34,18 @@ function stand(more: object = {}, mode: 'live' | 'withheld' = 'live') {
     writeFileSync(s.exit, `exited ${code}\n`);
     over.add(s.unit);
   };
-  return { log, started, stopped, waker, alert, say, end, go: async (minutes: number) => ((t += minutes * MIN), waker.round()) };
+  return { log, started, stopped, over, effects, waker, alert, say, end, go: async (minutes: number) => ((t += minutes * MIN), waker.round()) };
 }
+
+test('a turn whose start nobody saw end: done when its unit is there, not done when it never ran, and started by neither look', async () => {
+  const s = stand();
+  const asked = (id: string): void => void s.log.append({ kind: 'effect', ref: id, data: { kind: 'coordinator.wake', phase: 'asked', args: { turn: id }, result: {} } });
+  asked('turn-1');
+  s.over.add('tiller-turn-2');
+  asked('turn-2');
+  expect((await s.effects.settle()).map((r) => r.phase)).toEqual(['done', 'not_done']);
+  expect(s.started).toHaveLength(0);
+});
 
 test('what can wait is collected into one turn; the words of the person start one at once, beside it', async () => {
   const s = stand();

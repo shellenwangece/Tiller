@@ -21,7 +21,7 @@ export type WorkOptions = {
 /** The part `work`, and the two ports it owns: main.ts puts them into the `Env` of the others and registers their doers. */
 export function makeWork(o: WorkOptions): { effects: EffectPort; attempts: Workers; dispatcher: Dispatcher; part: Part } {
   const run = o.mode === 'live' ? (o.run ?? realRun) : lookOnly(o.run ?? realRun);
-  const effects = new EffectPort(o.log, o.mode);
+  const effects = new EffectPort(o.log, o.mode, () => o.clock.now());
   const uptime = o.uptime ?? ((): number => performance.now());
   const attempts = new Workers({ ...o, uptime, run, effects, units: o.units ?? systemd(run) });
   const machine = o.machine ?? ((): Machine => ({ mem_gb: freemem() / 2 ** 30, disk_gb: freeGb(o.home) }));
@@ -36,8 +36,13 @@ export function makeWork(o: WorkOptions): { effects: EffectPort; attempts: Worke
     },
     doers: attempts.doers(),
     commands: { ...driveCommands({ ...seen, live: o.mode === 'live' }), ...verifyCommands({ log: o.log, settings: o.settings, workers: attempts, home: o.home, run }) },
-    rounds: [{ name: 'dispatch', every_ms: 5_000, on: ['card', 'field', 'pull', 'arrived', 'build', 'lease_end', 'verdict', 'sent_back', 'wait_end', 'answer', 'setting', 'review', 'run'], run: () => dispatcher.round() }],
+    observers: attempts.observers(),
+    rounds: [
+      { name: 'dispatch', every_ms: 5_000, on: ['card', 'field', 'pull', 'arrived', 'build', 'lease_end', 'verdict', 'sent_back', 'wait_end', 'answer', 'setting', 'review', 'run'], run: () => dispatcher.round() },
+      // not waited for: what is carried on may take as long as a release
+      { name: 'effects', every_ms: 30_000, run: () => void effects.settle().catch((e: unknown) => o.fault('effects', e)) },
+    ],
   };
-  effects.register(part.doers ?? {});
+  effects.register(part.doers ?? {}, part.observers);
   return { effects, attempts, dispatcher, part };
 }

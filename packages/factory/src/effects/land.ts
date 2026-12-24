@@ -1,6 +1,6 @@
 // Runs the landing command of a repository. It moves the base and takes minutes, and a landing of Tiller's own repository
 // restarts Tiller half way: so it runs in a scope of its own and writes into a file, and neither ends with the service.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Run } from './run.ts';
 
@@ -16,11 +16,26 @@ export async function landBranch(run: Run, o: LandOrder): Promise<{ exit: number
   // the branch and the file are words of their own: no shell reads them as more
   const [program = '', ...args] = [...o.scope, 'sh', '-c', `exec > "$2" 2>&1; ${o.command} "$1"`, 'land', o.branch, o.log];
   const r = await run(program, args, { cwd: o.cwd, env: o.env, limit_ms: LIMIT_MS });
-  let said = '';
+  return { exit: r.exit, output: `${saidSince(o.log, 0) ?? ''}${r.err}`.trim().slice(-KEEP) };
+}
+
+/** What the command wrote, if it began to after `since`; undefined: it did not get as far as the file. */
+export function saidSince(log: string, since: number): string | undefined {
   try {
-    said = readFileSync(o.log, 'utf8');
+    // a file time may be a tick behind the clock
+    return statSync(log).mtimeMs < since - 1000 ? undefined : readFileSync(log, 'utf8').trim().slice(-KEEP);
   } catch {
-    /* it did not get as far as the file */
+    return undefined;
   }
-  return { exit: r.exit, output: `${said}${r.err}`.trim().slice(-KEEP) };
+}
+
+/** The command of this landing is still at work, whoever started it: its shell has the branch and the file as last words. */
+export function landing(log: string, branch: string): boolean {
+  return readdirSync('/proc').filter((n) => /^\d+$/.test(n)).some((pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, 'utf8').endsWith(`\0land\0${branch}\0${log}\0`);
+    } catch {
+      return false; // gone, or somebody else's
+    }
+  });
 }

@@ -2,7 +2,7 @@
 // starts when the oldest has waited long enough, or at once for what is urgent, and takes everything that is open. The
 // limits hold back only what can wait. No model is asked whether one is needed, and no row is given to two turns.
 import type { Stored } from '../contract/events.ts';
-import type { Answer, Clock, Doer, Effects, Log, Settings } from '../contract/ports.ts';
+import type { Answer, Clock, Doer, Effects, Log, Observer, Settings } from '../contract/ports.ts';
 import { shownName } from '../contract/projects.ts';
 import type { Shapes } from '../contract/shapes.ts';
 import { STEP_NAMES, type State } from '../contract/states.ts';
@@ -117,6 +117,13 @@ export class Waker {
     const r = await effects.ask('coordinator.wake', id, { turn: id, model, rows: about });
     if (r.phase !== 'done') log.append({ kind: 'turn', ref: id, data: { phase: 'ended', why: 'no_answer' } });
   }
+  /** A turn ran when systemd knows it or it left its end. */
+  readonly observe: Observer = async (args) => {
+    const turn = String(args.turn);
+    const alive = await this.d.turns.alive(turn);
+    if (alive === 'unknown') return { is: 'unknown', why: `systemd does not say whether ${turn} runs` };
+    return alive === 'yes' || this.d.turns.end(turn).how !== 'gone' ? { is: 'done', result: {} } : { is: 'not_done' };
+  };
   readonly wake: Doer = async (args) => {
     const ids = new Set(args.rows as string[]);
     await this.d.turns.start(String(args.turn), this.set as CoordinatorSettings, String(args.model), this.summary(inboxRows(this.d.log).filter((r) => ids.has(r.id))));
