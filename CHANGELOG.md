@@ -19,6 +19,7 @@
 
 ### Added
 
+- Cards that wait wrongly: a merge that changes only tests, documents or CI no longer waits for the test site; a card that waits for a shelved card stands in `待协调`; a worker’s wait for the coordinator ends once the coordinator names the cards to wait for.
 - The `heavy` queue is part of the repository (`scripts/heavy`), and with every local slot taken it runs vitest, tsc, lint and build calls in Docker on a computer of a local list (`docs/heavy.md`, REQ-687).
 - `npm run waiting` shows what share of their tokens workers and verifiers spend on waiting and looking again, by kind of command, and the brief of a verifier says to make no call that only waits (`docs/waiting.md`, REQ-677).
 - The machine room has one named platform per physical machine, with its CI runners, readings and what runs on it; what holds a heavy slot is listed by name and card beside that machine's platform (REQ-657).

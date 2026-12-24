@@ -23,6 +23,7 @@ export function bucketOf(p: Place, now: string, attempts: Partial<Pick<Attempts,
     // a pull request, a run or a deploy ends it by itself; past its time somebody has to look why it is not there
     if (why === 'event') return p.waits?.at && p.waits.at <= now ? as('stuck', { for: 'wait_due', at: p.waits.at }) : as('step');
     // a head is reviewed once: Tiller has no next step for one that did not pass
+    if (why === 'awaits_parked') return as('stuck');
     if (why === 'coordinator') return p.review_failed ? as('stuck', { for: 'review_failed' }) : as('stuck');
     // only an open card holds another: a dropped or missing one is no wait (states.sql, 'after')
     if (why !== 'worker' && why !== 'verify') return as('step');

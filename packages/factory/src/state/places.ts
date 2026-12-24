@@ -17,7 +17,7 @@ type Holder = 'ai' | 'machine' | 'queued' | 'parked' | 'you' | 'outside' | 'none
  * Every reason a card can wait for. A new one is added here, and then the build asks who watches it: alerts/alarms.ts.
  * A refusal to start is no reason of its own: it is the `why` of a wait.
  */
-export type WaitFor = 'worker' | 'verify' | 'cards' | 'wait' | 'event' | 'checks_on_head' | 'landing' | 'staging_batch' | 'production' | 'backmerge' | 'release' | 'coordinator' | 'review_failed' | 'no_time' | 'wait_due' | 'failed' | 'no_clauses' | 'no_rule';
+export type WaitFor = 'worker' | 'verify' | 'cards' | 'awaits_parked' | 'wait' | 'event' | 'checks_on_head' | 'landing' | 'staging_batch' | 'production' | 'backmerge' | 'release' | 'coordinator' | 'review_failed' | 'no_time' | 'wait_due' | 'failed' | 'no_clauses' | 'no_rule';
 type Waits = Omit<NonNullable<Row['waits']>, 'for'> & { for?: WaitFor };
 type Step = { at: string; station: string };
 export type Place = {
@@ -132,7 +132,21 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
       steps: mine, ...(unpassed.has(c.card) ? { review_failed: true } : {}), begun, can_start: q?.role === 'build', waited: listOf(f.depends_on?.value).length > 0, verify: c.verify,
     });
   }
+  deadWaits(out);
   return out;
+}
+
+/** A card that waits for a shelved one goes on by nobody's doing, nor does one that waits for it: somebody has to look. */
+function deadWaits(places: Map<string, Place>): void {
+  for (let more = true; more; ) {
+    more = false;
+    for (const p of places.values()) {
+      if (p.waits?.for !== 'cards') continue;
+      if (!p.waits.on?.some((k) => places.get(k)?.holder === 'parked' || places.get(k)?.waits?.for === 'awaits_parked')) continue;
+      p.waits = { for: 'awaits_parked', on: p.waits.on };
+      more = true;
+    }
+  }
 }
 
 type Told = { /** The last build that held it, of those that are no site. */ env?: string; steps: Step[]; rounds: number; first_work?: string; accepted?: string; merged?: string; live?: string; back?: string };

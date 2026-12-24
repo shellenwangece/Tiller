@@ -18,6 +18,9 @@ const HARMLESS = /^(src\/__tests__|e2e|docs)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 /** A changed line that says who may do or see something, whatever the file is called. */
 const PERMISSION_LINE =
   /\b(requiredPermissions|requireMoney|requireTechnician|accountLevel|isSuperAdmin|isAdmin|isOwner|hidesMoney|hidesProfit)\b|\bPermission(Action|Subject)\.|\b(withAuth|withApiAuth|withSuperAdmin|outsideWorkshopScope|hasPermission|hasAllPermissions|isOwnerOnlyDelete|seesMoney|seesProfit|membershipSeesMoney|maySeeMoney|mayAccess|mayRead\w*|mayWriteUpload|mayUploadVia)\s*[(<]|\brole\s*[!=]==?\s*['"]/;
+/** No file of it is in what the test site runs: tests, documents, the workflows of CI and the notes at the root. */
+const OFF_SITE = /^(\.github\/|[^/]*\.md$)/;
+export const offSite = (paths: string[]): boolean => paths.length > 0 && paths.every((p) => HARMLESS.test(p) || OFF_SITE.test(p));
 const NOT_CODE = /^(\/\/|\*( |\/|$)|import[ {*])/;
 
 const glob = (g: string): RegExp => new RegExp(`^${g.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*\*\/|\*\*|\*/g, (m) => (m === '**/' ? '(?:.*/)?' : m === '**' ? '.*' : '[^/]*'))}$`);

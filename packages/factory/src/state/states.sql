@@ -19,7 +19,7 @@ CREATE TEMP VIEW lease AS
 -- Each pull request as it was last seen. `head_pos`: when its newest commit was first seen.
 CREATE TEMP VIEW pull AS
   SELECT l.ref, l.data ->> 'repo' AS repo, l.data ->> 'state' AS state, l.data ->> 'head' AS head, l.data ->> 'merge' AS merge_sha,
-    l.data ->> 'checks' AS checks, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at, l.data ->> 'base' AS base, l.data ->> 'branch' AS branch,
+    l.data ->> 'checks' AS checks, l.data ->> 'off_site' AS off_site, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at, l.data ->> 'base' AS base, l.data ->> 'branch' AS branch,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'head' = l.data ->> 'head') AS head_pos,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'merge' = l.data ->> 'merge') AS merged_pos,
     (SELECT min(h.at) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'merge' = l.data ->> 'merge') AS merged_at,
@@ -76,7 +76,7 @@ CREATE TEMP VIEW any_merge AS
   SELECT r.card, p.ref, p.repo, p.merge_sha, p.merged_at AS at, p.merged_pos AS pos, p.merged_pos > max(r.start, r.created) AS now,
     CASE WHEN s.production IS NULL THEN 1 ELSE EXISTS (SELECT 1 FROM arrived a WHERE a.env = s.production AND a.merge_sha = p.merge_sha) END AS in_production,
     CASE WHEN p.ref IN (SELECT ref FROM hot) THEN EXISTS (SELECT 1 FROM runs_now a WHERE a.env = s.production AND a.merge_sha = p.merge_sha)
-      WHEN s.test_site IS NULL OR EXISTS (SELECT 1 FROM field f WHERE f.card = r.card AND f.name = 'deploy' AND f.value = 'none') THEN 1
+      WHEN s.test_site IS NULL OR EXISTS (SELECT 1 FROM field f WHERE f.card = r.card AND f.name = 'deploy' AND f.value = 'none') OR p.off_site = 1 THEN 1
       ELSE EXISTS (SELECT 1 FROM runs_now a WHERE a.env = s.test_site AND a.merge_sha = p.merge_sha) END AS on_test,
     p.ref IN (SELECT ref FROM hot) AS hot,
     p.ref IN (SELECT ref FROM hot) AND NOT EXISTS (SELECT 1 FROM arrived a WHERE a.env = 'base:' || p.repo AND a.merge_sha = p.merge_sha)
@@ -202,7 +202,9 @@ CREATE TEMP VIEW label AS
   -- until its time; one that names no time, card or person (a pull request, a run, a deploy) until somebody or waitsThatEnd ends it
   UNION ALL SELECT w.card, 'not_before', coalesce(w.until, w.check_at, '') FROM wait w WHERE w.kind = 'wait'
     AND (w.until > now() OR w.until IS NULL AND w.person IS NULL AND coalesce(json_array_length(w.cards), 0) = 0)
+  -- the coordinator's wait is over once they name the cards to wait for: when those are done the card goes on by itself
   UNION ALL SELECT w.card, 'waits_for_person', w.person FROM wait w WHERE w.kind = 'wait' AND w.person IS NOT NULL
+    AND NOT (w.person = 'coordinator' AND EXISTS (SELECT 1 FROM field f WHERE f.card = w.card AND f.name = 'depends_on' AND f.pos > w.pos AND f.value NOT IN ('', '[]')))
   UNION ALL SELECT w.card, 'after', o.card FROM wait w, json_each(w.cards) d JOIN card o ON o.card = d.value WHERE w.kind = 'wait' AND o.state NOT IN ('done', 'to_release', 'dropped')
   UNION ALL SELECT f.card, 'after', o.card FROM field f, json_each(iif(json_valid(f.value), f.value, '[]')) d JOIN card o ON o.card = d.value WHERE f.name = 'depends_on' AND o.state NOT IN ('done', 'to_release', 'dropped')
   UNION ALL SELECT card, 'on_hold', value FROM now_hold

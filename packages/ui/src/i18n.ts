@@ -933,7 +933,7 @@ const EN: Record<string, string> = {
   '磁盘不够': 'disk low',
   '额度不够': 'no quota left',
   '等 CI': 'for CI',
-  '等测试站': 'for the test site',
+  '等测试站': 'for the test site', '等的卡搁置了': 'for a shelved card',
   '等上生产': 'for production',
   '等合回 dev': 'to merge back into dev',
   '合回 dev': 'Back into dev',

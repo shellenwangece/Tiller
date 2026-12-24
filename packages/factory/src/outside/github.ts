@@ -8,7 +8,7 @@ import { cardOf, ciKind } from './job-kind.ts';
 import type { Heads } from './local.ts';
 import type { Source } from './net.ts';
 import { Refused } from './net.ts';
-import { type Changed, type Risk, risksOf } from './risk.ts';
+import { offSite, type Changed, type Risk, risksOf } from './risk.ts';
 import { HOLD_LABELS, type OutsideSettings } from './settings.ts';
 import type { Job } from './reader.ts';
 
@@ -20,12 +20,15 @@ export type Pull = {
   number: number; title: string; isDraft: boolean; state: 'OPEN' | 'CLOSED' | 'MERGED'; headRefName: string; headRefOid: string; baseRefName: string;
   createdAt: string; updatedAt: string; mergedAt: string | null; closedAt: string | null; mergeCommit: { oid: string } | null;
   body?: string; isCrossRepository?: boolean;
+  files?: { totalCount: number; nodes: { path: string }[] } | null;
   mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'; labels?: { nodes: { name: string }[] }; comments?: { nodes: Comment[] };
   commits?: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: Check[] } } | null } }[] };
 };
 type Run = { id: number; run_attempt?: number; name?: string | null; path?: string; head_sha: string; head_branch?: string | null; display_title?: string | null; status: string; conclusion: string | null; created_at: string; run_started_at?: string | null; updated_at: string };
 
 const BASIC = 'number title isDraft state headRefName headRefOid baseRefName createdAt updatedAt mergedAt closedAt mergeCommit{oid}';
+/** Asked of ended pull requests only: a merge that changes nothing the test site runs does not wait for it. */
+const FILES = 'files(first:100){totalCount nodes{path}}';
 // What is asked inside a list inside a list counts for every place it could take: one more level here cost 60 points a time and
 // used up the limit of all workers (12-23 04:09). A new field that is a list: measure `cost` first.
 const FULL = `${BASIC} body mergeable isCrossRepository labels(first:20){nodes{name}} comments(last:60){nodes{databaseId body createdAt author{login}}}
@@ -92,6 +95,9 @@ type OwnWork = (heads: ReadonlyMap<string, string[]>, merged: (commits: string[]
 /** Branches others are merged into. */
 const BASES: ReadonlySet<string> = new Set(['main', 'master', 'dev', 'HEAD']);
 
+/** Not so when GitHub did not list every file. */
+const allOffSite = (p: Pull): boolean => !!p.files && p.files.totalCount === p.files.nodes.length && offSite(p.files.nodes.map((f) => f.path));
+
 export class Github {
   /** The last word on conflicts for a head on its base: GitHub forgets it now and then and works it out again. */
   private readonly conflicts = new Map<string, boolean>();
@@ -151,7 +157,7 @@ export class Github {
     this.news = true; // until all of it was read
     type Page = { nodes: Pull[]; pageInfo: { hasNextPage: boolean; endCursor: string } };
     const started = new Date(this.now() - 300_000).toISOString();
-    const ended = (after = ''): string => `done:pullRequests(states:[MERGED,CLOSED],first:50,${after}${NEWEST}){nodes{${BASIC}} pageInfo{hasNextPage endCursor}}`;
+    const ended = (after = ''): string => `done:pullRequests(states:[MERGED,CLOSED],first:50,${after}${NEWEST}){nodes{${BASIC} ${FILES}} pageInfo{hasNextPage endCursor}}`;
     const r = await this.query<{ open: { nodes: Pull[] }; done: Page }>(`open:pullRequests(states:OPEN,first:60,${NEWEST}){nodes{${FULL}}} ${ended()}`);
     const done = [...r.done.nodes];
     for (let page = r.done; page.pageInfo.hasNextPage && (done.at(-1)?.updatedAt ?? '') > this.o.since && done.length < 2000; ) {
@@ -170,8 +176,8 @@ export class Github {
   async pull(which: string): Promise<EventIn[]> {
     const n = /^#(\d+)$/.exec(which)?.[1];
     const read = async (): Promise<Pull[]> => {
-      if (n) return [(await this.query<{ one: Pull }>(`one:pullRequest(number:${n}){${FULL}}`)).one];
-      return (await this.query<{ of: { nodes: Pull[] } }>(`of:pullRequests(headRefName:${JSON.stringify(which.slice(1))},first:10,${NEWEST}){nodes{${FULL}}}`)).of.nodes.reverse();
+      if (n) return [(await this.query<{ one: Pull }>(`one:pullRequest(number:${n}){${FULL} ${FILES}}`)).one];
+      return (await this.query<{ of: { nodes: Pull[] } }>(`of:pullRequests(headRefName:${JSON.stringify(which.slice(1))},first:10,${NEWEST}){nodes{${FULL} ${FILES}}}`)).of.nodes.reverse();
     };
     let found = await read();
     for (let i = 0; i < 4 && found.some((p) => p.state === 'OPEN' && p.mergeable === 'UNKNOWN'); i++) {
@@ -194,7 +200,7 @@ export class Github {
           this.landed.add(p.headRefOid);
           this.notYet.clear();
         }
-        out.push({ kind: 'pull', ref, ...iso(merged ? p.mergedAt : p.closedAt), data: { ...base, state: merged ? 'merged' : 'closed', ...(p.mergeCommit ? { merge: p.mergeCommit.oid } : {}) } });
+        out.push({ kind: 'pull', ref, ...iso(merged ? p.mergedAt : p.closedAt), data: { ...base, state: merged ? 'merged' : 'closed', ...(p.mergeCommit ? { merge: p.mergeCommit.oid } : {}), ...(merged && allOffSite(p) ? { off_site: true } : {}) } });
         continue;
       }
       const auto = this.o.automerge?.repo === this.repo && this.o.automerge.base === p.baseRefName ? this.o.automerge : undefined;

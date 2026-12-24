@@ -67,6 +67,7 @@ type Watch = { ms: number } | { by: string };
  */
 const WAITS: Record<WaitFor, Watch> = {
   cards: { ms: 24 * HOUR },
+  awaits_parked: { ms: HOUR },
   staging_batch: { ms: 4 * HOUR },
   checks_on_head: { ms: 2 * HOUR },
   production: { ms: 2 * HOUR },

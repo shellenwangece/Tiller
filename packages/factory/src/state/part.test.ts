@@ -305,3 +305,21 @@ test('a wait on a deploy, a pull request or a run stands under 等条件, and pa
   f.later(20);
   expect(lists()).toEqual([[], ['A-1 wait_due']]);
 });
+
+test('a card that waits for a shelved one, directly or through another, is the coordinator’s: nothing would ever end it', () => {
+  const f = factory(...card('A-1', { hold: 'later' }), ...card('A-2', { depends_on: ['A-1'] }), ...card('A-3', { depends_on: ['A-2'] }));
+  expect(f.view('cockpit.lists').stuck.map((r) => `${r.key} ${r.waits?.for}`)).toEqual(['A-2 awaits_parked', 'A-3 awaits_parked']);
+});
+
+test('a worker’s wait for the coordinator ends once they name the card to wait for, and that card is done', () => {
+  const f = factory(...card('A-1'), ...card('A-2'), [-60, { kind: 'lease', card: 'A-2', ref: 'A-2.1', data: { role: 'build', by: 'tiller' } }],
+    [-50, { kind: 'wait', card: 'A-2', data: { by: 'A-2.1', person: 'coordinator' } }], [-49, { kind: 'lease_end', card: 'A-2', ref: 'A-2.1', data: { how: 'nothing' } }]);
+  const stuck = (): string[] => f.view('cockpit.lists').stuck.map((r) => r.key);
+  expect(stuck()).toEqual(['A-2']);
+  f.log.append({ kind: 'field', card: 'A-2', ref: 'depends_on', data: { value: ['A-1'], by: 'coordinator' }, at: at(-40) } as EventIn);
+  expect(stuck()).toEqual([]);
+  f.log.append({ ...pull('A-1', 'merged'), at: at(-30) } as EventIn);
+  f.log.append({ ...arrived('A-1', 'staging'), at: at(-20) } as EventIn);
+  f.log.append({ ...verdict('A-1'), at: at(-10) } as EventIn);
+  expect([stuck(), f.view('cockpit.lists').queued.map((r) => r.key)]).toEqual([[], ['A-2']]);
+});

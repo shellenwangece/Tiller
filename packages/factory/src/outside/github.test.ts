@@ -68,6 +68,15 @@ const said = (body: string, login = 'rev') => ({ comments: { nodes: [{ databaseI
 /** The files of the pull request. */
 const files = (...filename: string[]) => ({ '/pulls/1/files': filename.map((f) => ({ filename: f, changes: 0, patch: '' })) });
 
+test('a merge of tests and documents only says that the test site need not have it; a cut list does not', async () => {
+  const merged = (paths: string[], totalCount = paths.length): Pull => pull({ state: 'MERGED', mergedAt: ago(5), mergeCommit: { oid: sha('b') }, files: { totalCount, nodes: paths.map((path) => ({ path })) } });
+  const off = async (p: Pull): Promise<unknown> => ((await fake(() => [p]).github.pulls())[0] as { data: { off_site?: boolean } }).data.off_site;
+  expect(await off(merged(['e2e/specs/a.spec.ts', 'docs/a.md', '.github/workflows/ci.yml', 'README.md']))).toBe(true);
+  expect(await off(merged(['e2e/specs/a.spec.ts', 'src/a.ts']))).toBeUndefined();
+  expect(await off(merged(['src/prompts/a.md']))).toBeUndefined();
+  expect(await off(merged(['docs/a.md'], 101))).toBeUndefined();
+});
+
 describe('why a pull request is not merged', () => {
   const data = async (p: Pull, rest = {}): Promise<{ held: string[]; ready?: boolean }> => ((await fake(() => [p], { ...files('README.md'), ...rest }).github.pulls())[0] as { data: { held: string[]; ready?: boolean } }).data;
   const held = async (p: Pull, rest = {}): Promise<unknown> => (await data(p, rest)).held;

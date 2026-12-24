@@ -43,6 +43,11 @@ describe('the six states', () => {
     expect(after(...DONE.slice(0, 4))).toMatchObject({ queue: [], labels: ['needs_test_site'] });
     expect(after(...DONE.slice(0, 5)).queue).toEqual(['verify']);
   });
+  test('a merge that changes nothing the test site runs does not wait for it', () => {
+    const merged = pull('merged');
+    const off = { ...merged, data: { ...(merged.data as object), off_site: true } } as EventIn;
+    expect(after(...DONE.slice(0, 3), off).queue).toEqual(['verify']);
+  });
   test('the test site counts by the version it runs now, not by one it ran before', () => {
     const version = (c: string): EventIn => ({ kind: 'build', ref: 'staging', data: { repo: REPO, sha: sha(c) } });
     const holds = (c: string): EventIn => ({ kind: 'arrived', ref: 'staging', data: { repo: REPO, merge: sha('b'), build: sha(c) } });
