@@ -42,8 +42,12 @@ const BAY_DX = 19;
 const ROW_GAP = 5.6;
 /** Floor in front of a platform for the AIs that wait for CI. */
 const WAIT_DEEP = 6;
-/** The belt of line `li` bends this far (z) inside the machine room, so lines do not run as parallel copies. */
-const BEND = [3, -3, 0, 2];
+/** Inside the machine room the belts run this close together, as one trunk: the floor on both sides of it is the machines' own. */
+const BUNDLE = 3.6;
+/** A belt takes this long (x) to move into the bundle, and out of it again. */
+const RAMP = 9;
+/** Floor between two machine platforms, and between a platform and the trunk. */
+const AISLE = 9;
 const BENCH_DX = 10.5;
 const BENCH_DZ = 10.5;
 const MEET_DZ = 14;
@@ -101,8 +105,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const cols = o.lines.map(colsOf);
   const reviewCol = mainAll.findIndex((s) => s.kind === 'review' || s.kind === 'check');
   const gateCol = mainAll.findIndex((s) => s.kind === 'gate');
-  const bayCols = (o.machines?.length ?? 0) > 4 ? 3 : 2;
-  const ROOM = bayCols * BAY_DX + 8;
+  // the machine room is its own district across the lines: platforms one behind the other, a rail on each side
+  const ROOM = BAY_DX + 12;
   const xOf = (c: number) =>c * STEP + (reviewCol >= 0 && c > reviewCol ? ROOM : 0);
   const lastCol = Math.max(0, ...cols.flat());
   const lastX = xOf(lastCol);
@@ -111,7 +115,14 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const zOf = (li: number) => z0 + li * ROW;
   const gx = reviewCol >= 0 ? xOf(reviewCol) : null;
   const room = gx === null ? null : { x0: gx + 6, x1: gx + ROOM + 4 };
-  const bendOf = (li: number) => (room ? (BEND[li % BEND.length] as number) : 0);
+  const all = o.machines ?? [];
+  const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
+  // one platform (the heavy slots' machine, else the first) has the waiting plot along its front and stands north of the trunk
+  const waits = all.find((m) => slotsOf(m)) ?? all[0];
+  const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + (m === waits ? WAIT_DEEP : 0);
+  const spread = ((n - 1) * BUNDLE) / 2;
+  const trunkZ = Math.max((zOf(0) + zOf(n - 1)) / 2, waits ? z0 - 6 + deepOf(waits) + AISLE + spread : 0);
+  const bendOf = (li: number) => (room ? trunkZ - spread + li * BUNDLE - zOf(li) : 0);
   const beltZ = (li: number) => zOf(li) + bendOf(li);
   // the release gate: an amber barrier across the belts that run through it (after the gate step, else just past the belts' end)
   const gateX = gateCol >= 0 ? xOf(gateCol) + STEP / 2 : end + 3;
@@ -132,7 +143,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, -5], ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
     const path: (number | Vec3)[] = [[-6, 0, z] as Vec3];
     stations.forEach((st, i) => {
-      if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) path.push([room.x0 - 1, 0, z] as Vec3, [room.x0 + 3, 0, z + bendOf(li)] as Vec3, [room.x1 - 3, 0, z + bendOf(li)] as Vec3, [room.x1 + 1, 0, z] as Vec3);
+      if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) path.push([room.x0 - 1, 0, z] as Vec3, [room.x0 - 1 + RAMP, 0, beltZ(li)] as Vec3, [room.x1 + 1 - RAMP, 0, beltZ(li)] as Vec3, [room.x1 + 1, 0, z] as Vec3);
       path.push(i);
     });
     // the belts of the gate end at the release road; any other just past its last step
@@ -193,41 +204,32 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const meetSlots: Vec3[] = Array.from({ length: meets }, (_, i) => [(mx0 + mx1) / 2, 0, z0 - 1 + i * MEET_DZ] as Vec3);
   const westDeep = Math.max(benchZ0 + benchRows * BENCH_DZ - 2, z0 - 1 + meets * MEET_DZ);
 
-  // machine room: one platform per machine, two side by side, in the gaps between the belts and then south of the
-  // last one; a belt never crosses a platform
+  // machine room: one walled platform per machine with floor between them; no belt crosses one. Feeder belts
+  // leave the trunk and run along both sides of the platforms
   const bays: NonNullable<Layout['bays']> = [];
   const heavySlots: Vec3[] = [];
   const branches: Vec3[][] = [];
-  let roomBottom = beltZ(n - 1) + 4;
+  let roomBottom = trunkZ + spread;
   let waitBay: Layout['waitBay'];
   if (room) {
-    const half = (room.x1 - room.x0) / bayCols;
-    const all = o.machines ?? [];
-    const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
-    // one platform (the heavy slots' machine, else the first) has the waiting plot along its front
-    const waits = all.find((m) => slotsOf(m)) ?? all[0];
-    const plotOf = (m: (typeof all)[number]) => (m === waits ? WAIT_DEEP : 0);
-    const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + plotOf(m);
-    let gap = 0;
-    for (let i = 0; i < all.length; i += bayCols) {
-      const pair = all.slice(i, i + bayCols);
-      const d = Math.max(...pair.map(deepOf));
-      while (gap < n - 1 && beltZ(gap + 1) - beltZ(gap) - 3 < d) gap++;
-      const inGap = gap < n - 1;
-      const zTop = inGap ? (beltZ(gap) + beltZ(gap + 1) - d) / 2 : roomBottom;
-      const up = inGap ? beltZ(gap) : zTop === beltZ(n - 1) + 4 ? beltZ(n - 1) : null;
-      if (inGap) gap++;
-      else roomBottom = zTop + d + 1.5;
-      pair.forEach((m, k) => {
-        const x0 = room.x0 + k * half + 0.6;
-        const racks = Array.from({ length: m.runners }, (_, r) => [x0 + 6.4 + (r % 4) * 3.4, 0, zTop + 4.4 + Math.floor(r / 4) * 3.8] as Vec3);
-        bays.push({ id: m.id, box: [x0, zTop, x0 + half - 1.2, zTop + d], machine: [x0 + 2.4, 0, zTop + 4.4], racks });
-        if (up !== null) for (const at of racks.slice(0, 4)) branches.push([[at[0], 0, up], [at[0], 0, at[2] - 1.6]]);
-        // four bays to a row, so each one's picture stands clear of the next
-        const rows = Math.ceil(slotsOf(m) / 4);
-        for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 3 + (h % 4) * ((half - 7.2) / 3), 0, zTop + d - plotOf(m) - 3.8 - ROW_GAP * (rows - 1 - Math.floor(h / 4))]); // the next row's racks stand tall in front of this edge
-        if (m === waits) waitBay = [x0 + 0.8, zTop + d - WAIT_DEEP, x0 + half - 2, zTop + d - 0.6];
-      });
+    const x0 = room.x0 + 5.6;
+    const x1 = x0 + BAY_DX - 1.2;
+    const rails = [x0 - 2.4, x1 + 2.4];
+    const join = [trunkZ - spread, trunkZ + spread];
+    for (const m of all) {
+      const d = deepOf(m);
+      const north = m === waits;
+      const zTop = north ? trunkZ - spread - AISLE - d : roomBottom + AISLE;
+      if (!north) roomBottom = zTop + d;
+      const racks = Array.from({ length: m.runners }, (_, r) => [x0 + 6.4 + (r % 4) * 3.4, 0, zTop + 4.4 + Math.floor(r / 4) * 3.8] as Vec3);
+      bays.push({ id: m.id, box: [x0, zTop, x1, zTop + d], machine: [x0 + 2.4, 0, zTop + 4.4], racks });
+      const mid = zTop + d / 2;
+      rails.forEach((x, i) => branches.push([[x, 0, join[north ? 0 : 1] as number], [x, 0, mid], [i ? x1 : x0, 0, mid]]));
+      // four bays to a row, so each one's picture stands clear of the next
+      const rows = Math.ceil(slotsOf(m) / 4);
+      const plot = north ? WAIT_DEEP : 0;
+      for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 3 + (h % 4) * ((BAY_DX - 7.2) / 3), 0, zTop + d - plot - 3.8 - ROW_GAP * (rows - 1 - Math.floor(h / 4))]); // the next row's racks stand tall in front of this edge
+      if (north) waitBay = [x0 + 0.8, zTop + d - WAIT_DEEP, x1 - 0.8, zTop + d - 0.6];
     }
   }
   // zones after the room: one per run of columns of the same zone (main line's kinds); the production step
