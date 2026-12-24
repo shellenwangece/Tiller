@@ -3,7 +3,7 @@
 ## Before you change anything
 
 - Read the card or issue. Work only in the folders it names. If the change needs another folder, stop and say so.
-- Run `pnpm i && pnpm check` first. If it fails before your change, report that and stop. `pnpm check` is the landing gate and takes seconds; keep it under 10 s (`tools/gate/cli.ts`). A slow test goes to `pnpm check:all`, not into the gate.
+- Run `pnpm i && pnpm check` first. If it fails before your change, report that and stop. `pnpm check` is the quick check and takes seconds; keep it under 10 s (`tools/gate/cli.ts`). A slow test goes to `pnpm check:all`, not into it. A landing and CI run `pnpm check:all`.
 
 ## Boundaries (`pnpm lint:boundaries` enforces them)
 

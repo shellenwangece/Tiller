@@ -11,9 +11,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { removeTree } from './remove-tree.ts';
-import { startDaily } from './daily.ts';
 import { publish } from './publish.ts';
 import { stepEnv } from './env.ts';
 import { killUnder, pidsUnder } from './procs.ts';
@@ -26,7 +25,7 @@ const TRIES = 3;
 const LIMIT_MS = 3 * 60 * 60_000;
 const KEEP_LOGS = 60;
 
-type Run = { at: string; branch: string; tip: string; main: string; merged?: string; tree?: string; verdict: 'green' | 'red' | 'conflict' | 'landed' | 'flake' | 'daily'; step?: string; errors?: string[]; log?: string; ms?: number; same_tree?: boolean; steps?: { name: string; ms: number }[] };
+type Run = { at: string; branch: string; tip: string; main: string; merged?: string; tree?: string; verdict: 'green' | 'red' | 'conflict' | 'landed' | 'flake'; step?: string; errors?: string[]; log?: string; ms?: number; same_tree?: boolean; steps?: { name: string; ms: number }[] };
 type Entry = { path: string; branch?: string; locked?: string };
 
 /** An end that is not a landing: the message, and the exit code. */
@@ -133,7 +132,6 @@ export async function land(branch: string, say: (line: string) => void): Promise
     lock = await takeLock(join(l.state, 'lock'), () => say(`waiting: ${l.holder()} is landing`), abort.signal);
     await l.run(lock);
     publish(common, l.state, say);
-    startDaily(common, l.state);
     return 0;
   } catch (e) {
     if (signal !== undefined) {
@@ -283,15 +281,15 @@ class Landing {
       this.refuseInTheWay(base, at.merged);
       const scripts = (sha: string) => (JSON.parse(git(this.repo, 'show', `${sha}:package.json`)) as { scripts?: Record<string, string> }).scripts ?? {};
       const [before, after] = [scripts(base), scripts(at.merged)];
-      for (const s of ['check:zero', 'check']) if (before[s] && before[s] !== after[s]) this.say(`note: this branch changes the gate itself, ${s}: "${before[s]}" to "${after[s] ?? ''}"`);
+      for (const s of ['check:all', 'check:zero', 'lint']) if (before[s] && before[s] !== after[s]) this.say(`note: this branch changes the gate itself, ${s}: "${before[s]}" to "${after[s] ?? ''}"`);
       const env = stepEnv(home);
       const passed: { name: string; ms: number }[] = [];
-      // check:zero first: it must not see a build
+      // what CI runs (.github/workflows/ci.yml), so that nothing lands which turns the published main red. It is heavy
+      // work, so it waits in the queue of a machine that has one.
+      const queue = (env.PATH ?? '').split(delimiter).some((p) => existsSync(join(p, 'heavy'))) ? ['heavy'] : [];
       for (const [step, cmd] of [
         ['install', ['pnpm', 'install', '--frozen-lockfile', '--prefer-offline']],
-        ['check:zero', ['pnpm', 'check:zero']],
-        // seconds, so it waits for no `heavy` slot; the long checks run after the landing (daily.ts)
-        ['check', ['pnpm', 'check']],
+        ['check:all', [...queue, 'pnpm', 'check:all']],
       ] as const) {
         const log = join(this.state, 'logs', `${new Date().toISOString().replace(/[:.]/g, '')}-${this.branch.replace(/[^\w.-]/g, '-')}-${step.replace(':', '-')}.log`);
         const t0 = Date.now();

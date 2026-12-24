@@ -1,4 +1,4 @@
-// REQ-474: the landing command on real git and real processes. `pnpm` is a stand-in: `pnpm check` runs the
+// REQ-474: the landing command on real git and real processes. `pnpm` is a stand-in: `pnpm check:all` runs the
 // merged tree's own `check.sh`, so each branch decides how its gate ends.
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ function scratch() {
   const calls = join(root, 'calls');
   for (const d of [repo, bin]) mkdirSync(d);
   writeFileSync(calls, '');
-  writeFileSync(join(bin, 'pnpm'), `#!/bin/sh\necho "pnpm $*|$(git rev-parse HEAD)|$HEAVY_HELD|$SECRET_TOKEN" >> '${calls}'\n[ "$1" = install ] && exit 0\n[ "$1" = check:zero ] && exit 0\nexec sh ./check.sh\n`);
+  writeFileSync(join(bin, 'pnpm'), `#!/bin/sh\necho "pnpm $*|$(git rev-parse HEAD)|$HEAVY_HELD|$SECRET_TOKEN" >> '${calls}'\n[ "$1" = install ] && exit 0\nexec sh ./check.sh\n`);
   writeFileSync(join(bin, 'heavy'), '#!/bin/sh\nHEAVY_HELD=1 exec "$@"\n');
   for (const f of ['pnpm', 'heavy']) chmodSync(join(bin, f), 0o755);
   const { HEAVY_HELD: _held, npm_lifecycle_event: _script, ...own } = process.env;
@@ -50,7 +50,7 @@ function scratch() {
   git('init', '-q', '-b', 'main');
   git('config', 'user.name', 't');
   git('config', 'user.email', 't@t');
-  commit(repo, { 'package.json': '{"scripts":{"check":"x","check:zero":"x"}}', 'check.sh': 'exit 0', 'a.txt': 'a', '.gitignore': '*.ign' });
+  commit(repo, { 'package.json': '{"scripts":{"check:all":"x"}}', 'check.sh': 'exit 0', 'a.txt': 'a', '.gitignore': '*.ign' });
   /** An agent's worktree with a branch and one commit, locked as Claude Code does it. */
   const agent = (name: string, files: Record<string, string>) => {
     const tree = join(root, name);
@@ -72,7 +72,7 @@ function scratch() {
     land: (branch: string, cwd?: string) => start(branch, cwd).end,
     main: () => git('rev-parse', 'main'),
     called: () => readFileSync(calls, 'utf8').split('\n').filter(Boolean).map((l) => l.split('|')),
-    checks: () => readFileSync(calls, 'utf8').split('\n').filter((l) => l.startsWith('pnpm check|')).length,
+    checks: () => readFileSync(calls, 'utf8').split('\n').filter((l) => l.startsWith('pnpm check:all|')).length,
     runs: () => readFileSync(join(repo, '.git/tiller-land/runs.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>),
     left: () => {
       const dir = join(root, '.local/state/tiller-land');
@@ -94,8 +94,9 @@ describe('one landing', { timeout: SPAWN_TIMEOUT }, () => {
     const main = s.main();
     // what Tiller reads to know that the branch of a card is merged (REQ-478)
     // and what makes this gate the check of main (REQ-482): only for that commit, not for the branch
-    // each step saw the commit that main is now, no wait for a slot of heavy, and no secret
-    expect(s.called()).toEqual([['pnpm install --frozen-lockfile --prefer-offline', main, '', ''], ['pnpm check:zero', main, '', ''], ['pnpm check', main, '', '']]);
+    // each step saw the commit that main is now and no secret; the check, the one CI runs, waited in `heavy`
+    expect(s.called()).toEqual([['pnpm install --frozen-lockfile --prefer-offline', main, '', ''], ['pnpm check:all', main, '1', '']]);
+    expect(readFileSync(fileURLToPath(new URL('../../../.github/workflows/ci.yml', import.meta.url)), 'utf8')).toContain('run: pnpm check:all\n');
     expect(s.git('show', '--name-only', '--format=', '-m', '--first-parent', 'main')).toBe('b.txt');
     expect(existsSync(a.tree)).toBe(false);
     expect(s.git('for-each-ref', '--format=%(refname)')).toBe('refs/heads/main');
@@ -117,7 +118,7 @@ describe('one landing', { timeout: SPAWN_TIMEOUT }, () => {
     expect(s.checks()).toBe(1);
     expect(existsSync(a.tree)).toBe(true);
     expect(s.left()).toEqual([]);
-    expect(s.runs()).toMatchObject([{ verdict: 'red', step: 'check', tip: a.tip }]);
+    expect(s.runs()).toMatchObject([{ verdict: 'red', step: 'check:all', tip: a.tip }]);
   });
 
   test('a gate that changes the files it checks is not green', async () => {
@@ -143,7 +144,7 @@ describe('one landing', { timeout: SPAWN_TIMEOUT }, () => {
     expect([s.main(), s.checks(), s.git('worktree', 'list').split('\n').length]).toEqual([at, 1, 1]);
     expect(s.runs()).toMatchObject([{ branch: 'main', verdict: 'green', merged: at }]);
     const bad = s.commit(s.repo, { 'check.sh': 'exit 1' });
-    expect(await s.land('main')).toMatchObject({ code: 1, out: expect.stringContaining('check is red') });
+    expect(await s.land('main')).toMatchObject({ code: 1, out: expect.stringContaining('check:all is red') });
     expect([s.main(), s.runs().at(-1)?.verdict]).toEqual([bad, 'red']);
   });
 });
@@ -170,7 +171,7 @@ describe('main moves during the gate', { timeout: SPAWN_TIMEOUT }, () => {
     const s = scratch();
     s.agent('work', { 'check.sh': `[ -e "$HOME/once" ] && exit 0; touch "$HOME/once"; ${MOVE}; ${TYPE_ERROR}` });
     const r = await s.land('work');
-    expect(r).toMatchObject({ code: 0, out: expect.stringMatching(/FLAKE: check was red at .* on a newer main: src\/a\.ts/) });
+    expect(r).toMatchObject({ code: 0, out: expect.stringMatching(/FLAKE: check:all was red at .* on a newer main: src\/a\.ts/) });
     expect(s.runs().map((x) => [x.verdict, x.same_tree])).toEqual([['red', undefined], ['flake', false], ['green', undefined], ['landed', undefined]]);
   });
 });
@@ -180,8 +181,8 @@ describe('flakes', { timeout: SPAWN_TIMEOUT }, () => {
     const s = scratch();
     s.agent('work', { 'check.sh': `[ -e "$HOME/once" ] && exit 0; touch "$HOME/once"; ${TYPE_ERROR}` });
     expect((await s.land('work')).code).toBe(1);
-    expect(await s.land('work')).toMatchObject({ code: 0, out: expect.stringMatching(/FLAKE: check was red at .* on the same files/) });
-    expect(s.runs().find((x) => x.verdict === 'flake')).toMatchObject({ same_tree: true, step: 'check' });
+    expect(await s.land('work')).toMatchObject({ code: 0, out: expect.stringMatching(/FLAKE: check:all was red at .* on the same files/) });
+    expect(s.runs().find((x) => x.verdict === 'flake')).toMatchObject({ same_tree: true, step: 'check:all' });
   });
 });
 

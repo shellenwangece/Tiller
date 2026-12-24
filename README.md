@@ -111,8 +111,8 @@ Outside actions (starting agents, merging, deploying) run only in a home that ha
 ## Development
 
 ```sh
-pnpm check       # the landing gate, seconds
-pnpm check:all   # lint, typecheck, build, every test
+pnpm check       # the quick check, seconds
+pnpm check:all   # lint, typecheck, build, every test: what CI and a landing run
 ```
 
 ## Contributing, security, licence

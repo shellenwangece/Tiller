@@ -6,12 +6,12 @@
 pnpm land <branch>
 ```
 
-It needs what `pnpm check` needs: the Node of `engines`, and `LD_LIBRARY_PATH` where the browser needs extra libraries.
+It needs what `pnpm check:all` needs: the Node of `engines`, and `LD_LIBRARY_PATH` where the browser needs extra libraries.
 `node tools/land/src/cli.ts <branch>` is the same and works without an install.
 
 1. Merges the local branch with `main` in a scratch worktree under `~/.local/state/tiller-land/`.
-2. Runs `pnpm check:zero` and `pnpm check` there. `pnpm check` is `tools/gate/cli.ts`: a few seconds, so it waits for no
-   `heavy` slot. It guards states, the verify gate, permissions, what leaves the machine, landing and that the CLI loads.
+2. Runs `pnpm check:all` there, the same check as CI (`.github/workflows/ci.yml`): lint with the dead-code check,
+   typecheck, `check:zero`, build and every test. On a machine with `heavy` it waits for a slot.
 3. Green: fast-forwards `main`, and the checkout that has it, to exactly the commit that was checked.
 4. Removes the branch and its worktree, also one that still has the lock of an agent.
 
@@ -31,9 +31,6 @@ It needs what `pnpm check` needs: the Node of `engines`, and `LD_LIBRARY_PATH` w
 - **It is the check on main.** The `green` line says which steps ran. The daemon takes it as the check of that commit, and
   the installed service updates to it at once (REQ-482).
 - **A commit that came another way.** `pnpm land main` runs the gate on `main` as it is and records the result; nothing moves.
-- **Once a day.** After a landing, a process of its own at low priority runs `pnpm check:all` (lint, typecheck, build and
-  every test) under `heavy` on the landed commit (`tools/land/src/daily.ts`). Each run is a `daily` line. A red one runs
-  twice, and again after every later landing until it is green. Tiller shows it as a red check on `main`.
 - **Live in seconds.** The service looks every 3 s whether the checkout holds a newer green commit, builds the page,
   restarts when the server's code changed, and an open page loads itself again.
 - **Its card is merged.** Tiller reads the `landed` lines of a repository with `local: true` (`vcs.branch.landed`), so the

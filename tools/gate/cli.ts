@@ -1,6 +1,6 @@
-// The gate of a landing (REQ-616): the whole of it in seconds, all at once. It guards the card states, the verify gate,
-// permissions, what leaves the machine, the landing tool and that the CLI loads. Everything else: `pnpm check:all`, which
-// also runs once a day after a landing (tools/land/src/daily.ts). Node built-ins only.
+// The quick check while working (REQ-616): the whole of it in seconds, all at once. It guards the card states, the verify
+// gate, permissions, what leaves the machine, the landing tool and that the CLI loads. A landing runs everything, as CI
+// does: `pnpm check:all` (tools/land/src/land.ts). Node built-ins only.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
