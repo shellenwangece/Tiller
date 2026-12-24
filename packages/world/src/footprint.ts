@@ -94,7 +94,8 @@ export type Size = [number, number];
 /** What stands on a machine's platform: the unit with its fan, a runner rack with its name, a heavy-job bay. */
 export const MACHINE: Size = [8, 8];
 export const RACK: Size = [6.4, 8];
-export const SLOT: Size = [6.5, 6];
+/** Deep enough that the job's picture and its AI stay clear of the row behind. */
+export const SLOT: Size = [7, 10];
 export const sizeOf = ([x0, z0, x1, z1]: Box): Size => [x1 - x0, z1 - z0];
 
 /** The least floor that holds these rows with `gap` between everything and round the edge. */

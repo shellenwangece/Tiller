@@ -300,7 +300,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // the intake corner: tanks with a pipe and two chimneys behind the first line's start, pushed north until clear
   const sc: Scenery[] = [];
   let tank: Extract<Scenery, { k: 'tank' }> | undefined;
-  const zb = zOf(0) - north - CLEAR - 3;
+  const zb = zOf(0) - north - 4 * CLEAR;
   const tanks: [number, number, number][] = [[-12, 1.3, 5], [-7, 1.15, 4.2], [-2.4, 1, 3.6]];
   const stacks: [number, number, number][] = [[8, 0.8, 13], [15, 0.65, 10.5]];
   const corner = [...tanks.map(([x, r]) => tankBox(x, zb, r)), ...stacks.map(([x, r]) => stackBox(x, zb, r))];
