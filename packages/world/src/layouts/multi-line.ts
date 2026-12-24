@@ -115,7 +115,9 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const zOf = (li: number) => z0 + li * ROW;
   const gx = reviewCol >= 0 ? xOf(reviewCol) : null;
   const room = gx === null ? null : { x0: gx + 6, x1: gx + ROOM + 4 };
-  const all = o.machines ?? [];
+  // a server that neither runs CI nor takes heavy jobs (a site's own host) is no part of the machine room
+  const inRoom = (o.machines ?? []).filter((m) => m.runners > 0 || (m.heavy ?? 0) > 0);
+  const all = inRoom.length ? inRoom : (o.machines ?? []);
   const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
   // one platform (the heavy slots' machine, else the first) has the waiting plot along its front and stands north of the trunk
   const waits = all.find((m) => slotsOf(m)) ?? all[0];

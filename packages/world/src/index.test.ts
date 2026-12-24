@@ -37,8 +37,10 @@ describe('each machine has its own platform (REQ-657)', () => {
     for (const lines of [[{ id: 'x' }], [{ id: 'x' }, { id: 'y' }, { id: 'z' }]]) {
       const L = multiLineLayout({ lines, stations: st, machines });
       const bays = L.bays!;
-      expect(bays.map((b) => b.id)).toEqual(machines.map((m) => m.id));
-      expect(bays.map((b) => b.racks.length)).toEqual(machines.map((m) => m.runners));
+      // 'vps' runs no CI and takes no heavy job: it is no part of the machine room
+      const inRoom = machines.filter((m) => m.id !== 'vps');
+      expect(bays.map((b) => b.id)).toEqual(inRoom.map((m) => m.id));
+      expect(bays.map((b) => b.racks.length)).toEqual(inRoom.map((m) => m.runners));
       for (const [i, a] of bays.entries()) {
         for (const at of [a.machine, ...a.racks]) expect(at[0] > a.box[0] && at[0] < a.box[2] && at[2] > a.box[1] && at[2] < a.box[3], a.id).toBe(true);
         for (const b of bays.slice(i + 1)) expect(a.box[2] <= b.box[0] || b.box[2] <= a.box[0] || a.box[3] <= b.box[1] || b.box[3] <= a.box[1], `${a.id} ${b.id}`).toBe(true);
