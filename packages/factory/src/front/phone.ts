@@ -357,7 +357,7 @@ export function roView(views: Record<string, unknown>, nowIso: string, known: Kn
       if (r.unknown === 'not_supported') return [];
       return [{ id, left: int(q.remaining_pct), ...opt('model', say(q.model, 20)), ...opt('at', iso(r.at)), ...opt('resets_at', iso(q.resets_at)), ...opt('unused_since', iso(q.unused_since)) }];
     }),
-    runners: { online: num(rec(ck.runners).online), busy: num(rec(ck.runners).busy), total: int(rec(ck.runners).total) ?? 0, rows: arr(rec(ck.runners).rows).map((r) => ({ name: say(r.name, 40), host: say(r.host, 40), online: r.online === true, busy: r.busy === true, ...opt('at', iso(r.at)), ...jobOf(r.what, r.card, r.since) })) },
+    runners: { online: num(rec(ck.runners).online), busy: num(rec(ck.runners).busy), total: int(rec(ck.runners).total) ?? 0, rows: arr(rec(ck.runners).rows).map((r) => ({ name: say(r.name, 40), host: say(r.host, 40), online: r.online === true, busy: r.busy === true, ...opt('at', iso(r.at)), ...jobOf(r.what, r.card, r.since), ...(r.unread ? { unread: say(r.unread, 40) } : {}) })) },
     ...safetyOf(views, nowIso, say),
     machines: arr(rec(views.machines).machines).map((m) => {
       const h = rec(rec(m.heavy).v);

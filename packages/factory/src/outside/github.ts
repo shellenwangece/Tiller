@@ -375,7 +375,8 @@ export class Github {
 
   async runners(): Promise<EventIn[]> {
     const { runners } = await this.rest<{ runners: { name: string; status: string; busy: boolean }[] }>('/actions/runners?per_page=100');
-    const on = runners.some((r) => r.busy) ? await this.atWork().catch(() => undefined) : undefined;
+    // without the jobs a runner would read as busy with nobody knows what: the whole read failed
+    const on = runners.some((r) => r.busy) ? await this.atWork() : undefined;
     return runners.map((r) => ({ kind: 'reading', ref: `runner:${this.repo}:${r.name}`, data: { ok: true, value: { online: r.status === 'online', busy: r.busy, ...(r.busy ? on?.get(r.name) : {}) } } }));
   }
 

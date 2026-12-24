@@ -163,7 +163,7 @@ export class Reader implements Outside {
     this.last.set(r.source, r);
     this.after = this.o.log.notBefore?.(r.source) ?? '';
     this.o.log.alone(() => {
-      this.o.log.seen({ ref: r.source, asked_at: r.asked_at, late_ms: r.late_ms, ok: r.ok, ...(r.answered_at ? { answered_at: r.answered_at } : {}) });
+      this.o.log.seen({ ref: r.source, asked_at: r.asked_at, late_ms: r.late_ms, ok: r.ok, ...(r.answered_at ? { answered_at: r.answered_at } : {}), ...(r.error ? { error: r.error } : {}) });
       for (const e of r.ok ? r.events : []) {
         try {
           this.one(e, r.answered_at ?? r.asked_at);

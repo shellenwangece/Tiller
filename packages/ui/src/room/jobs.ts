@@ -3,7 +3,12 @@ import type { FxKind, WorldInput } from '@tiller/world';
 
 type T = (zh: string) => string;
 
-const WORDS: Record<FxKind, string> = { test: '测试', typecheck: '类型检查', build: '构建', deploy: '部署', e2e: '端到端测试', lint: '代码检查', other: '其他任务', unknown: '看不出在做什么', ai: 'AI 干活', fault: '故障' };
+const WORDS: Record<FxKind, string> = { test: '测试', typecheck: '类型检查', build: '构建', deploy: '部署', e2e: '端到端测试', lint: '代码检查', other: '其他任务', unknown: '看不出在做什么', ai: 'AI 干活', fault: '故障', unread: '读不到 GitHub' };
+
+/** What stands where a runner's state would, when GitHub cannot be read: that, and why. */
+export const unreadWord = (t: T, why: string): string => `${t('读不到 GitHub')}: ${why === 'stale' ? t('读数过期') : why}`;
+
+export const rackState = (r: { online: boolean; busy: boolean; unread?: string }): 'unread' | 'off' | 'busy' | 'idle' => (r.unread ? 'unread' : !r.online ? 'off' : r.busy ? 'busy' : 'idle');
 
 export const fxWords = (t: T): NonNullable<WorldInput['fxWords']> => Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, t(v)]));
 
@@ -53,7 +58,8 @@ export const queueTip = (t: T, n: number): string => t('{n} 个任务在等重�
 
 export const fanTip = (t: T, name: string, cpu: number | null): string => `${name} · ${t('风扇')}\nCPU ${cpu === null ? t('看不出') : `${Math.round(cpu)}%`}`;
 
-export function rackTip(t: T, now: number, r: { name: string; online: boolean; busy: boolean; what?: FxKind; card?: string; since?: string }): string {
+export function rackTip(t: T, now: number, r: { name: string; online: boolean; busy: boolean; what?: FxKind; card?: string; since?: string; unread?: string }): string {
+  if (r.unread) return `${r.name} · ${unreadWord(t, r.unread)}`;
   if (r.online && r.busy) return jobTip(t, now, r.name, { kind: r.what ?? 'unknown', ...(r.card ? { card: r.card } : {}), ...(r.since ? { since: r.since } : {}) });
   return `${r.name} · ${t(r.online ? '空闲' : '离线')}`;
 }

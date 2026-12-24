@@ -1,9 +1,9 @@
 // What a machine of the machine room is doing, drawn over it: one badge per kind of job, each with its own picture and its own
 // motion (never told by colour alone), and the fan and smoke of a machine. Screen space: the world says where and how big.
 export type JobKind = 'test' | 'typecheck' | 'build' | 'deploy' | 'e2e' | 'lint' | 'other' | 'unknown';
-export type FxKind = JobKind | 'ai' | 'fault';
+export type FxKind = JobKind | 'ai' | 'fault' | 'unread';
 
-export const FX_COLOR: Record<FxKind, string> = { test: '#12a574', typecheck: '#2f8cff', build: '#f07a12', deploy: '#e0489e', e2e: '#8a63e6', lint: '#c99400', other: '#5b6478', unknown: '#8d96b0', ai: '#2f62e0', fault: '#e5484d' };
+export const FX_COLOR: Record<FxKind, string> = { test: '#12a574', typecheck: '#2f8cff', build: '#f07a12', deploy: '#e0489e', e2e: '#8a63e6', lint: '#c99400', other: '#5b6478', unknown: '#8d96b0', ai: '#2f62e0', fault: '#e5484d', unread: '#c2740a' };
 
 export type Box = { x: number; y: number; w: number; h: number };
 /**
@@ -130,6 +130,15 @@ const PICTURE: Record<FxKind, (c: CanvasRenderingContext2D, x: number, y: number
     c.fillRect(x - r * 0.24, y + r * 0.02, r * 0.14, r * blink);
     c.fillRect(x + r * 0.1, y + r * 0.02, r * 0.14, r * blink);
     dot(c, x + Math.cos(t * 3) * r * 0.66, y + Math.sin(t * 3) * r * 0.66, r * 0.13);
+  },
+  // a broken line between two ends: nothing comes through
+  unread: (c, x, y, r, t) => {
+    const gap = r * (0.14 + 0.08 * Math.abs(Math.sin(t * 2)));
+    line(c, [[x - r * 0.62, y], [x - gap, y]]);
+    line(c, [[x + gap, y], [x + r * 0.62, y]]);
+    dot(c, x - r * 0.62, y, r * 0.14);
+    dot(c, x + r * 0.62, y, r * 0.14);
+    line(c, [[x - r * 0.12, y - r * 0.4], [x + r * 0.12, y + r * 0.4]]);
   },
   // a warning triangle that flashes
   fault: (c, x, y, r, t) => {

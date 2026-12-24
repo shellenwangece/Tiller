@@ -77,9 +77,27 @@ describe('what a reading does to the log', () => {
     const { log, take } = setup();
     take([pull()], 10, { ok: false, error: 'ETIMEDOUT', answered_at: undefined as never });
     expect(log.events('pull')).toEqual([]);
-    expect(log.one('SELECT answered_at, ok FROM seen')).toEqual({ answered_at: null, ok: 0 });
+    expect(log.one('SELECT answered_at, ok, error FROM seen')).toEqual({ answered_at: null, ok: 0, error: 'ETIMEDOUT' });
     take([pull()], 20, { late_ms: 60_000 });
     expect(log.events('pull')).toHaveLength(1);
+    expect(log.one('SELECT ok, error FROM seen')).toEqual({ ok: 1, error: null });
+  });
+  test('runners that cannot be read, or were not read for long, are not shown as busy as before', () => {
+    const { take, part, at } = setup();
+    const source = 'runners:acme/web';
+    const view = () => part.views['cockpit.runners']!() as unknown as Record<string, unknown>;
+    const busy: EventIn = { kind: 'reading', ref: 'runner:acme/web:box-1', data: { ok: true, value: { online: true, busy: true, what: 'test', card: 'A-1' } } };
+    take([busy], 10, { source });
+    expect(view()).toMatchObject({ rows: [{ busy: true, what: 'test' }], busy: { v: 1 } });
+    take([], 20, { source, ok: false, error: 'budget', answered_at: undefined as never });
+    expect(view()).toMatchObject({ rows: [{ busy: false, online: false, unread: 'budget' }], busy: { unknown: 'budget', fix: { label: 'GitHub: budget' } }, online: { unknown: 'budget' } });
+    expect(view().rows).not.toMatchObject([{ what: 'test' }]);
+    expect(part.views['cockpit.hosts']!()).toMatchObject([{ unread: 'budget', busy: 0 }]);
+    take([busy], 30, { source });
+    expect(view()).toMatchObject({ rows: [{ busy: true }] });
+    // the reader says nothing more
+    at(30 + 601);
+    expect(view()).toMatchObject({ rows: [{ busy: false, unread: 'stale' }], busy: { unknown: 'stale' } });
   });
   test('one bad event does not stop the others', () => {
     const { log, take, faults } = setup();

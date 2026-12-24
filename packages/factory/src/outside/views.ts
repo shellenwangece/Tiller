@@ -243,25 +243,37 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
     // a project without a runner has no runner figures at all, not a zero
     return (member && !all.rows.length ? undefined : all) as Out['cockpit.runners'];
   }
+  /** Why the runners of a repository cannot be told now: the last read failed, or none came for long. */
+  function unreadOf(repo: string, at: string): string | undefined {
+    const last = log.one('SELECT answered_at AS at, ok, error FROM seen WHERE ref = ?', `runners:${repo}`);
+    if (last && !last.ok) return String(last.error ?? 'failed');
+    // three rounds of the source, and never under ten minutes
+    return age(String(last?.at ?? at)) > Math.max(10 * 60_000, 360_000 * s.slower) ? 'stale' : undefined;
+  }
   function runnersOf(): Out['cockpit.runners'] {
     const names = refs('runner:').filter((ref) => has(ref.split(':')[1] as string));
     const short = (ref: string): string => ref.split(':').at(-1) as string;
     const hosts = hostsOf(names.map(short), [o.machine, ...s.machines.map((m) => m.name)]);
     const rows = names.map((ref) => {
       const x = newest(ref) as Value;
+      const unread = unreadOf(ref.split(':')[1] as string, x.at);
+      if (unread) return { name: short(ref), host: hosts.get(short(ref)) as string, online: false, busy: false, at: x.at, unread };
       const busy = x.value.busy === true;
       const job = busy && typeof x.value.what === 'string' ? { what: x.value.what as V.JobKind, ...(typeof x.value.card === 'string' ? { card: x.value.card } : {}), ...(typeof x.value.since === 'string' ? { since: x.value.since } : {}) } : {};
       return { name: short(ref), host: hosts.get(short(ref)) as string, online: x.value.online === true, busy, at: x.at, ...job };
     });
     const at = rows.map((r) => r.at).sort().at(-1) as string;
-    const count = (f: (r: (typeof rows)[number]) => boolean): Readout<number> => (rows.length ? { v: rows.filter(f).length, at } : no('not_connected'));
+    // a part of the runners is no count of them
+    const lost = rows.flatMap((r) => ('unread' in r ? [r.unread] : []))[0];
+    const count = (f: (r: (typeof rows)[number]) => boolean): Readout<number> => (lost ? no(lost === 'budget' ? 'budget' : 'stale', `GitHub: ${lost}`) : rows.length ? { v: rows.filter(f).length, at } : no('not_connected'));
     return { rows, online: count((r) => r.online), busy: count((r) => r.busy), total: rows.length };
   }
   function hosts(): Out['cockpit.hosts'] {
     const { rows } = runnersOf();
     return [...new Set(rows.map((r) => r.host))].sort().map((name) => {
       const own = rows.filter((r) => r.host === name);
-      return { name, runners: own.map((r) => r.name), online: own.filter((r) => r.online).length, busy: own.filter((r) => r.busy).length, at: own.map((r) => r.at).sort().at(-1) as string };
+      const unread = own.find((r) => r.unread)?.unread;
+      return { name, runners: own.map((r) => r.name), online: own.filter((r) => r.online).length, busy: own.filter((r) => r.busy).length, at: own.map((r) => r.at).sort().at(-1) as string, ...(unread ? { unread } : {}) };
     });
   }
   function ci(): Out['cockpit.ci'] {
@@ -290,7 +302,7 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
     const cloud = (id: string, on: boolean) => ({ id, kind: 'cloud' as const, on });
     const repos = member?.repos ?? o.repos;
     const phone = !member || repos.some((r) => r.production?.startsWith('phone'));
-    const own = hosts().map((h) => ({ id: h.name, kind: 'host' as const, on: h.online > 0 }));
+    const own = hosts().map((h) => ({ id: h.name, kind: 'host' as const, on: h.online > 0 || !!h.unread }));
     return [
       // a project without runners works on this machine
       ...(member && !own.length ? [{ id: o.machine, kind: 'host' as const, on: true }] : own),

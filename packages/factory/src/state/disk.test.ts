@@ -36,6 +36,21 @@ test('the file has everything in order after stored(), and the next start reads 
   expect(inFile(file)).toEqual(want(52));
 });
 
+test('a file from before `seen` said why a read failed gets the column, and keeps its rows', async () => {
+  const file = join(makeTemp('log-old'), 'log.db');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE seen (ref TEXT PRIMARY KEY, asked_at TEXT NOT NULL, answered_at TEXT, late_ms INTEGER NOT NULL, ok INTEGER NOT NULL, log_at TEXT NOT NULL DEFAULT '') STRICT;
+    INSERT INTO seen VALUES ('site:x', 'a', 'b', 0, 1, '')`);
+  old.close();
+  const log = await EventLog.open(file, clock);
+  expect(log.one('SELECT ok, error FROM seen')).toEqual({ ok: 1, error: null });
+  log.seen({ ref: 'site:x', asked_at: clock.now(), late_ms: 0, ok: false, error: 'budget' });
+  await log.close();
+  const again = await EventLog.open(file, clock);
+  expect(again.one('SELECT answered_at, ok, error FROM seen')).toEqual({ answered_at: 'b', ok: 0, error: 'budget' });
+  await again.close();
+});
+
 test('while the file cannot be written: stored() says no, trouble() says why, and everything is there when it can again', async () => {
   const dir = makeTemp('log-locked');
   const file = join(dir, 'log.db');

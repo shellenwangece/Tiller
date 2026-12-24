@@ -1197,6 +1197,8 @@ const EN: Record<string, string> = {
   '故障': 'Fault',
   '看不出在做什么': 'Unknown job',
   '看不出': 'unknown',
+  '读不到 GitHub': 'GitHub cannot be read',
+  '读数过期': 'last reading too old',
   '已经多久：看不出': 'Run time unknown',
   '已经不到 1 分钟': 'Running under 1 min',
   '已经 {n} 分钟': 'Running {n} min',

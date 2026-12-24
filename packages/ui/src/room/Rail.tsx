@@ -8,6 +8,7 @@ import { quotaNote, quotaRows, quotaTitle } from '../quota.ts';
 import { RailOutput } from '../rail/Output.tsx';
 import type { Shown } from '../readout/Readout.tsx';
 import type { AgentRow, CockpitView, HealthView, MachinesView } from '../views.ts';
+import { unreadWord } from './jobs.ts';
 import { NODE_MISSING, NO_SOURCE, ROW_LABEL, type Room } from './room.tsx';
 
 const Head = ({ title, children }: { title: string; children?: ReactNode }) => (
@@ -183,6 +184,7 @@ function Health({ room }: { room: Room }) {
   const total = ck?.runners?.total ?? 0;
   const offline = !!ck?.runners && total > 0 && known(ck.runners.online) && ck.runners.online.v < total;
   const online = machines?.machines.filter((m) => m.freshness !== 'stale').length;
+  const lost = ck?.runners?.rows.find((r) => r.unread)?.unread;
   // what the page shows as warn: the daemon's attention names plus the lamps coloured amber here
   const asked = health?.attention.names ?? [];
   const amber: [string, boolean][] = [['CI 机器在线', offline], ...runs.map(([label, run]): [string, boolean] => [label, !!run && run.conclusion !== 'success']), ['CI 今天失败', above(ck?.ci?.failed_today)], ['测试站领先生产', above(ck?.release?.commits)], ['备份', bk.state === 'warn' || bk.state === 'error']];
@@ -212,7 +214,7 @@ function Health({ room }: { room: Room }) {
       <div className="lamps2">
         {(health?.rows ?? []).map((r) => lamp(ROW_LABEL[r.label] ?? r.label, toneOf(r.status), word(r.status)))}
         {lamp('机器在线', online ? '' : 'unk', <b>{ro(machines?.machines.length === 0 ? NODE_MISSING : online === 0 ? { unknown: 'stale' } : as(online), (n) => `${n} / ${machines?.machines.length ?? 0}`)}</b>)}
-        {ck?.runners && total ? lamp('CI 机器在线', offline ? 'warn' : '', <b>{ro(ck.runners.online, (n) => `${n} / ${total}`)}</b>) : null}
+        {ck?.runners && total ? lamp('CI 机器在线', offline || lost ? 'warn' : '', <b>{lost ? unreadWord(t, lost) : ro(ck.runners.online, (n) => `${n} / ${total}`)}</b>) : null}
         {runs.map(runLamp)}
         {ck?.ci ? lamp('CI 今天失败', above(ck.ci.failed_today) ? 'warn' : '', <b>{ro(ck.ci.failed_today, (n) => (ck.ci && known(ck.ci.runs_today) ? `${n} / ${ck.ci.runs_today.v}` : String(n)))}</b>) : null}
         {ck?.release ? lamp('测试站领先生产', above(ck.release.commits) ? 'warn' : '', <b>{ro(ck.release.commits, (n) => `${n} ${t('个提交')}`)}</b>) : null}
@@ -280,6 +282,7 @@ function CiUsage({ ci, runners, room }: { ci: NonNullable<CockpitView['ci']>; ru
   const total = runners?.total ?? 0;
   const busy = runners && known(runners.busy) ? runners.busy.v : undefined;
   const last = ci.last.check;
+  const lost = runners?.rows.find((r) => r.unread)?.unread;
   const cell = (label: string, text: string, form: string, bad: boolean, title?: string) => (
     <div className={bad ? 'bad' : ''} title={title}>
       <b className={form}>{text}</b>
@@ -300,7 +303,7 @@ function CiUsage({ ci, runners, room }: { ci: NonNullable<CockpitView['ci']>; ru
         {room.meta?.scope && !total ? null : (
           <div className="ciu-ring">
             <Ring frac={busy !== undefined && total ? busy / total : undefined} text={busy === undefined ? '—' : String(busy)} unit={total ? `/${total}` : ''} tone="info" />
-            <span>{t('runner 在忙')}</span>
+            <span>{lost ? unreadWord(t, lost) : t('runner 在忙')}</span>
           </div>
         )}
         <div className="ciu-n">

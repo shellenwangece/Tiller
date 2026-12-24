@@ -2,7 +2,7 @@
 // release journey): a title, a row of numbers, then a list. The numbers are the daemon's; this file formats them.
 import type { AgentsView, CockpitView, FlowLine, Holder, MachineCard, MachinesView, SessionRow, StationStats } from '../views.ts';
 import { agentName, stateText, stepText } from '../agents/Agents.tsx';
-import { fxWords, ranFor, waitedFor } from '../room/jobs.ts';
+import { fxWords, ranFor, unreadWord, waitedFor } from '../room/jobs.ts';
 import { aiOn, ROLE } from '../room/who.ts';
 import { FX_COLOR } from '@tiller/world';
 import { Readout } from '../readout/Readout.tsx';
@@ -134,9 +134,9 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
               .filter((r) => r.host === name)
               .map((r) => (
                 <li key={r.name}>
-                  <i style={{ background: !r.online ? '#8892a8' : r.busy ? '#2f62e0' : '#35d0a2' }} />
+                  <i style={{ background: r.unread ? FX_COLOR.unread : !r.online ? '#8892a8' : r.busy ? '#2f62e0' : '#35d0a2' }} />
                   <b>{r.name}</b>
-                  <em>{t(!r.online ? '离线' : r.busy ? '在忙' : '空闲')}</em>
+                  <em>{r.unread ? unreadWord(t, r.unread) : t(!r.online ? '离线' : r.busy ? '在忙' : '空闲')}</em>
                 </li>
               ))}
           </ul>

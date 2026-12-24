@@ -83,6 +83,13 @@ describe('the drawing', () => {
     expect(scene.racks?.map((r) => r.state)).toEqual(['busy', 'idle', 'off']);
     expect(scene.beacons.map((b) => b.key)).toEqual(['own/dev', 'release']);
   });
+  test('runners that cannot be read: the page and the machine room say so and why, not busy or idle as before', () => {
+    const rows = plant.runners.rows.map((r) => ({ ...r, online: false, busy: false, unread: 'budget' }));
+    const lost = { ...plant, runners: { ...plant.runners, online: null, busy: null, rows } };
+    const drawn = sceneOf(lost, layout, (x) => x);
+    expect(drawn.racks?.map((r) => [r.state, r.tip?.endsWith('读不到 GitHub: budget')])).toEqual(rows.map(() => ['unread', true]));
+    expect(drawn.machines?.filter((m) => rows.some((r) => r.host === m.id)).map((m) => [m.runs, m.state === 'bad'])).toEqual(rows.map(() => ['读不到 GitHub: budget', false]));
+  });
   test('every sprite a plant can ask for is in the page, with its size', () => {
     const kinds = ['intake', 'ready', 'work', 'review', 'check', 'merge', 'build', 'deploy', 'accept', 'gate', 'main', 'cloud', 'launch', 'prod', 'done'];
     const all = { ...plant, lines: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id, cards: [], stations: kinds.map((k) => st(k, k)) })), main: 'a' };

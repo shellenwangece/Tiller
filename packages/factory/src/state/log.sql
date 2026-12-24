@@ -21,5 +21,7 @@ BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TABLE IF NOT EXISTS seen (
   ref TEXT PRIMARY KEY, asked_at TEXT NOT NULL, answered_at TEXT, late_ms INTEGER NOT NULL, ok INTEGER NOT NULL,
   -- the time of the newest event that was in the log then
-  log_at TEXT NOT NULL DEFAULT ''
+  log_at TEXT NOT NULL DEFAULT '',
+  -- why the last read failed; null: it did not
+  error TEXT
 ) STRICT;

@@ -265,8 +265,9 @@ export type CockpitView = {
   metrics?: MetricsView;
   /** The needs-you queue (oldest first): decisions, items held by you, items waiting on a person. One list for the pill, rail, left nav and queue panel. */
   needs_you?: QueueRow[];
-  runners: { rows: { name: string; host: string; online: boolean; busy: boolean; at: string; what?: JobKind; card?: string; since?: string }[]; online: Readout<number>; busy: Readout<number>; total: number };
-  hosts: { name: string; runners: string[]; online: number; busy: number; at: string }[];
+  /** `unread`: why GitHub cannot be read now (an error code, or `stale`); then `online` and `busy` say nothing. */
+  runners: { rows: { name: string; host: string; online: boolean; busy: boolean; at: string; what?: JobKind; card?: string; since?: string; unread?: string }[]; online: Readout<number>; busy: Readout<number>; total: number };
+  hosts: { name: string; runners: string[]; online: number; busy: number; at: string; unread?: string }[];
   /** `ci` and `release` are not there on the page of a project that runs no checks or releases nothing. */
   ci?: { running: Readout<number>; runs_today: Readout<number>; failed_today: Readout<number>; last: Partial<Record<'check' | 'deploy' | 'e2e' | 'other', LastRun>>; e2e_last?: Readout<LastRun> };
   tokens: {

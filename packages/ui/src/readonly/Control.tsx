@@ -3,6 +3,7 @@
 import { big, splitWords } from '../format.ts';
 import { Gauge, LevelBar, Sparkline, type Zone } from '../hud.tsx';
 import { quotaLabel, quotaNote } from '../quota.ts';
+import { unreadWord } from '../room/jobs.ts';
 import { Panel, Time, type T } from './parts.tsx';
 import type { RoMachine, RoView } from './view.ts';
 import { shortNames } from './words.ts';
@@ -83,14 +84,15 @@ export function Runners({ v, t }: { v: RoView; t: T }) {
   const rows = v.runners.rows;
   if (!rows.length) return null;
   const short = shortNames(rows.map((r) => r.name));
+  const lost = rows.find((r) => r.unread)?.unread;
   return (
-    <Panel id="runners" name={t('跑机')} n={rows.length} note={`${t('在忙')} ${rows.filter((r) => r.busy).length} · ${t('在线')} ${rows.filter((r) => r.online).length}`}>
+    <Panel id="runners" name={t('跑机')} n={rows.length} note={lost ? unreadWord(t, lost) : `${t('在忙')} ${rows.filter((r) => r.busy).length} · ${t('在线')} ${rows.filter((r) => r.online).length}`}>
       <div className="ro-runners">
         {rows.map((r) => (
-          <span key={r.name} className={!r.online ? 'off' : r.busy ? 'busy' : 'idle'}>
+          <span key={r.name} className={r.unread || !r.online ? 'off' : r.busy ? 'busy' : 'idle'}>
             <i />
             <b>{short(r.name)}</b>
-            <small>{t(!r.online ? '离线' : r.busy ? '在忙' : '空闲')}</small>
+            <small>{t(r.unread ? '读不到 GitHub' : !r.online ? '离线' : r.busy ? '在忙' : '空闲')}</small>
           </span>
         ))}
       </div>

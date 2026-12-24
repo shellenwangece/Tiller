@@ -203,6 +203,14 @@ test('the whole question is asked when the list or the runs changed, while confl
   expect(await asks()).toBe(1);
 });
 
+test('a busy runner whose job cannot be asked: the whole read failed, no "busy with nobody knows what"', async () => {
+  const runners = { '/actions/runners?': { runners: [{ name: 'box', status: 'online', busy: true }] } };
+  // no answer for the runs in progress: 404
+  await expect(fake(() => [], runners).github.runners()).rejects.toThrow('http_404');
+  const { github } = fake(() => [], { ...runners, '/actions/runs?': { workflow_runs: [] } });
+  expect((await github.runners()).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true } }]);
+});
+
 test('one pull request, asked now', async () => {
   const { github } = fake(() => [pull()]);
   expect(await github.pull('#1')).toMatchObject([{ ref: 'acme/web#1', data: { state: 'open', checks: 'green' } }]);

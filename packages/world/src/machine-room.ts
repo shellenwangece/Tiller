@@ -62,10 +62,10 @@ export class MachineRoom {
     for (const r of input.racks ?? []) {
       const e = racks.get(r.id);
       if (!e) continue;
-      const kind: FxKind | undefined = r.state === 'off' ? 'fault' : r.state === 'busy' ? (r.job ?? 'unknown') : undefined;
+      const kind: FxKind | undefined = r.state === 'off' ? 'fault' : r.state === 'unread' ? 'unread' : r.state === 'busy' ? (r.job ?? 'unknown') : undefined;
       const tip = r.tip ? { tip: r.tip } : {};
       // a rack's badge sits on its front, above the name that hangs under it
-      units.push({ at: e, raised: true, kinds: kind ? [{ kind, ...(r.card ? { card: r.card } : {}), ...tip }] : [], flicker: !!input.releasing && r.state !== 'off', ...tip });
+      units.push({ at: e, raised: true, kinds: kind ? [{ kind, ...(r.card ? { card: r.card } : {}), ...tip }] : [], flicker: !!input.releasing && r.state !== 'off' && r.state !== 'unread', ...tip });
       if (r.state === 'busy') parcels.set(`rack:${r.id}`, { kind: r.job ?? 'unknown', ...(r.card ? { card: r.card } : {}), ...tip, to: { x: e.x, y: 0.9, z: e.z + 2.4 } });
     }
     this.units = units;

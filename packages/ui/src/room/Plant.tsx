@@ -14,7 +14,7 @@ import { bayIds } from './bays.ts';
 import { deskOf } from './desk.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { FlowLine, HealthView, ListId, ServicesView } from '../views.ts';
-import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackTip, slotHead, waitTips } from './jobs.ts';
+import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackState, rackTip, slotHead, unreadWord, waitTips } from './jobs.ts';
 import { lineLabel, lineName, machineTone, type Room } from './room.tsx';
 import { aiName, aiOn, ROLE } from './who.ts';
 
@@ -233,16 +233,19 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       const own = (ck?.runners?.rows ?? []).filter((r) => r.host === id);
       const name = id === machines?.local ? (layout.bays ? `${t('这台电脑')} · ${id}` : t('这台电脑')) : id;
       const up = own.filter((r) => r.online).length;
+      const lost = own.find((r) => r.unread)?.unread;
       const busy = [...own.filter((r) => r.busy).map((r) => short(r.name)),...live.filter((r) => r.machine === id && r.role !== 'meeting').map((r) => `${r.item ?? t('没挂卡')} ${t(ROLE[r.role] ?? r.role)}`)];
-      const runs = busy.length ? `${t('在跑')} ${busy.slice(0, RUNS_CAP).join(' · ')}${busy.length > RUNS_CAP ? ` +${busy.length - RUNS_CAP}` : ''}` : t('空闲');
+      // of runners that cannot be read, "idle" must not be said
+      const known_runs = busy.length ? `${t('在跑')} ${busy.slice(0, RUNS_CAP).join(' · ')}${busy.length > RUNS_CAP ? ` +${busy.length - RUNS_CAP}` : ''}` : lost ? '' : t('空闲');
+      const runs = [known_runs, lost ? unreadWord(t, lost) : ''].filter(Boolean).join(' · ');
       const working = live.filter((r) => r.machine === id && r.state === 'running');
       const ai = working.length;
       // under the pointer: the fan's load, who the AIs are, what is broken
       const label = id === machines?.local ? t('这台电脑') : id;
-      const bad = m ? machineTone(m) === 'bad' : up === 0;
+      const bad = m ? machineTone(m) === 'bad' : up === 0 && !lost;
       const tips = { fan: fanTip(t, label, m && known(m.cpu_pct) ? m.cpu_pct.v : null), ...(ai ? { ai: [`${label} · ${t('AI 干活')} ×${ai}`, ...working.map((r) => [aiName(t, r), r.item].filter(Boolean).join(' · '))].join('\n') } : {}), ...(bad ? { fault: `${label} · ${t('故障')}` } : {}) };
       const on = { ...(layout.bays ? { runs } : {}), ...(ai ? { ai } : {}), tips };
-      if (!m) return { id, label: name, text: `runner ${up} / ${own.length} ${t('在线')}`, runnersOnly: true, state: up === 0 ? ('bad' as const) : up < own.length ? ('warn' as const) : ('ok' as const), ...on };
+      if (!m) return { id, label: name, text: lost ? unreadWord(t, lost) : `runner ${up} / ${own.length} ${t('在线')}`, runnersOnly: true, state: lost ? ('warn' as const) : up === 0 ? ('bad' as const) : up < own.length ? ('warn' as const) : ('ok' as const), ...on };
       const o = { fresh: m.fresh ?? ('S10' as const) };
       const jobs = m.heavy && known(m.heavy) ? (m.heavy.v.jobs ?? []).map((j) => ({ kind: j.kind, ...(j.card ? { card: j.card } : {}), tip: jobTip(t, now, slotHead(t, j.slot), j, aiOn(t, live, id, j.card)) })) : [];
       const worst = known(m.worst_disk) ? m.disks.find((d) => d.mount === (m.worst_disk as { v: { mount: string } }).v.mount) : undefined;
@@ -305,7 +308,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
         return { id: `svc:${v.id}`, label: v.label, text: '', group: t(g), model, state: v.status === 'ok' || v.status === 'warn' ? v.status : v.status === 'unknown' ? 'idle' : 'bad', kind: 'service' };
       }),
     ],
-    racks: (ck?.runners?.rows ?? []).map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}), tip: rackTip(t, now, r) })),
+    racks: (ck?.runners?.rows ?? []).map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: rackState(r), ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}), tip: rackTip(t, now, r) })),
   };
 }
 

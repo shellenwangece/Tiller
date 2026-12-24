@@ -3,6 +3,7 @@ import { Children, isValidElement, type ReactNode } from 'react';
 import type { Readout as R } from '@tiller/protocol';
 import { ago, big, fixed, gb, known, pct, since, splitWords, usd } from '../format.ts';
 import { Gauge, LevelBar, type Zone } from '../hud.tsx';
+import { unreadWord } from './jobs.ts';
 import { quotaNote, quotaRows, quotaTitle } from '../quota.ts';
 import type { Shown } from '../readout/Readout.tsx';
 import type { Fresh } from '../readout/readout.ts';
@@ -169,9 +170,10 @@ function HostCard({ c: { name, local, m, host: h }, room: { t, ro, sh } }: { c: 
     { s: s(m?.iowait_pct), label: t('磁盘等待'), zones: bands('ok', 30, 'warn', 40, 'bad', 100), sub: '' },
   ];
   const dead = three.every((x) => x.s.form === 'unknown');
-  const why = m?.unreachable ? `${t('连不上')} · ${m.unreachable.reason}` : t('未接上');
+  const lost = h?.unread ? unreadWord(t, h.unread) : '';
+  const why = m?.unreachable ? `${t('连不上')} · ${m.unreachable.reason}` : lost || t('未接上');
   const age = !m ? '' : m.freshness === 'fresh' ? t('实时') : known(m.age_s) ? ago(m.age_s.v, t) : t('未知');
-  const tone = m ? machineTone(m) : h ? (h.online === 0 ? 'bad' : h.online < h.runners.length ? 'warn' : '') : '';
+  const tone = m ? machineTone(m) : h ? (h.unread ? 'warn' : h.online === 0 ?'bad' : h.online < h.runners.length ? 'warn' : '') : '';
   // containers the machine reports (docker ps): one dial for all groups, the ones not running named under the disks
   const cs = m?.freshness === 'stale' ? [] : (m?.containers ?? []).flatMap((x) => (known(x.up) && known(x.total) ? [{ up: x.up.v, total: x.total.v, down: x.down ?? [] }] : []));
   const down = cs.flatMap((x) => x.down);
@@ -189,7 +191,7 @@ function HostCard({ c: { name, local, m, host: h }, room: { t, ro, sh } }: { c: 
       <div className={`dl${m ? '' : ' nm'}`}>
         {m ? three.map((x) => <Gauge key={x.label} unknown={x.s.form === 'unknown'} at={x.s.at} text={x.s.form === 'unknown' ? '—' : x.s.text} label={x.label} zones={x.zones} title={x.s.title || undefined} sub={x.sub} />) : null}
         {cs.length ? of(up, total, t('容器'), bands('bad', Math.max(1, total) - 0.5, 'ok', Math.max(1, total)), down.length ? `${t('没在跑')}: ${down.join(', ')}` : undefined) : null}
-        {h ? of(h.busy, h.runners.length, t('runner 在忙'), bands('info', Math.max(1, h.runners.length))) : null}
+        {!h ? null : lost ? <Gauge unknown at={undefined} text="—" label={t('runner 在忙')} zones={bands('info', Math.max(1, h.runners.length))} title={lost} sub={t('读不到 GitHub')} /> : of(h.busy, h.runners.length, t('runner 在忙'), bands('info', Math.max(1, h.runners.length)))}
         {m ? null : (
           <div className="bars" title={`${name}: ${why}`}>
             {['CPU', t('内存'), t('磁盘')].map((l) => (

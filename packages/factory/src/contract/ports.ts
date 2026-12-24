@@ -11,7 +11,7 @@ export interface Clock {
 // ---- the log (part `state`) ----
 
 export type Row = Record<string, string | number | null>;
-export type Seen = { ref: string; asked_at: string; answered_at?: string; late_ms: number; ok: boolean };
+export type Seen = { ref: string; asked_at: string; answered_at?: string; late_ms: number; ok: boolean; /** Why it failed. */ error?: string };
 
 /** Only the main process has one. Views to read: card, label, queue, lease, pull, card_pull, merged, field, wait, open_question. */
 export interface Log {

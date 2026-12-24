@@ -36,7 +36,7 @@ export type RoView = {
   days: { day: string; n: number }[];
   release: { ahead: number | null; envs: { name: string; role: string; label: string; status: string; version?: string; ms: number | null }[]; runs: { id: string; ok: boolean; at: string }[]; ci_running: number | null; /** Accepted cards that wait for a release, since when, and the ones held back; the steps after the gate; the last landing (REQ-570). */ gate?: { waiting: number; held: number; since?: string }; steps: { id: string; name: string; state: string; at?: string }[]; landed?: { version: string; at: string; cards: number } };
   quota: { id: string; left: number | null; model?: string; at?: string; resets_at?: string; unused_since?: string }[];
-  runners: { online: number | null; busy: number | null; total: number; rows: { name: string; host: string; online: boolean; busy: boolean; at?: string; what?: JobKind; card?: string; since?: string }[] };
+  runners: { online: number | null; busy: number | null; total: number; rows: { name: string; host: string; online: boolean; busy: boolean; at?: string; what?: JobKind; card?: string; since?: string; unread?: string }[] };
   certs: { env: string; days: number | null }[];
   backups: { name: string; env?: string; at?: string; ok: boolean | null }[];
   machines: RoMachine[];

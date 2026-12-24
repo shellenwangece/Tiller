@@ -118,7 +118,7 @@ export type WorldInput = {
   /** Meeting room tag by line id. */
   meetings?: Record<string, { label: string; sub: string }>;
   /** One rack per CI runner, on the platform of its machine (`host`), each with its name. */
-  racks?: { id: string; host: string; name?: string; state: 'busy' | 'idle' | 'off'; /** What its job is, when known. */ job?: Job['kind']; card?: string; /** What the pointer is told over it. */ tip?: string }[];
+  racks?: { id: string; host: string; name?: string; state: 'busy' | 'idle' | 'off' | /** GitHub cannot be read: nothing is said about it. */ 'unread'; /** What its job is, when known. */ job?: Job['kind']; card?: string; /** What the pointer is told over it. */ tip?: string }[];
   /** The entrance sign (REQ-375): lamp colours with their item counts (each opens its list), rack colours, places. */
   legend?: {
     lampsLabel: string;

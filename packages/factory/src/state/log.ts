@@ -4,7 +4,7 @@ import { checked, type EventIn, type Kind, type Stored } from '../contract/event
 import type { Clock, Log, Row, Seen } from '../contract/ports.ts';
 import { HOLD_MS } from './clock.ts';
 import { Keeper } from './keeper.ts';
-import { EVENT_IN, SEEN_IN, type EventRow, type SeenRow } from './writer.ts';
+import { EVENT_IN, SEEN_IN, upgrade, type EventRow, type SeenRow } from './writer.ts';
 
 const LOOKS_MS = 5000;
 const LONG_AGO_MS = 10 * 60_000;
@@ -92,6 +92,7 @@ export class EventLog implements Log {
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
     this.db.function('now', () => this.due());
     this.db.exec(sql('log.sql'));
+    upgrade(this.db);
     this.db.exec(sql('states.sql'));
     this.begin();
   }
@@ -195,12 +196,13 @@ export class EventLog implements Log {
   }
 
   seen(s: Seen): void {
-    const row: SeenRow = [s.ref, s.asked_at, s.answered_at ?? null, s.late_ms, s.ok ? 1 : 0, this.last];
+    const error = s.ok ? null : (s.error ?? 'failed');
+    const row: SeenRow = [s.ref, s.asked_at, s.answered_at ?? null, s.late_ms, s.ok ? 1 : 0, this.last, error];
     this.db.prepare(SEEN_IN).run(...row);
     // when a source was read last is worth no write of its own
     if (this.keeper) {
       const had = this.looks.get(s.ref);
-      this.looks.set(s.ref, [s.ref, s.asked_at, s.answered_at ?? had?.[2] ?? null, s.late_ms, s.ok ? 1 : 0, s.answered_at ? this.last : (had?.[5] ?? this.last)]);
+      this.looks.set(s.ref, [s.ref, s.asked_at, s.answered_at ?? had?.[2] ?? null, s.late_ms, s.ok ? 1 : 0, s.answered_at ? this.last : (had?.[5] ?? this.last), error]);
     }
   }
 

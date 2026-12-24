@@ -39,4 +39,7 @@ test('each thing of the machine room answers the pointer, and idle shows no badg
   // parcel i stands at x = -1.6 - (i % 2) * 1.4, z = 0.6 - floor(i / 2) * 1.6
   const over = (i: number) => room.tipAt((-1.6 - (i % 2) * 1.4) * 20, (0.6 - Math.floor(i / 2) * 1.6 - 0.9) * 20 + 600);
   expect([0, 1, 2].map(over)).toEqual(['first', 'second', '3 wait']);
+  // a runner that cannot be read wears its own picture, not an unknown job
+  room.update({ stations: {}, items: [], beacons: [], racks: [{ id: 'r', host: 'h', state: 'unread', tip: 'GitHub cannot be read: budget' }] }, new Map(), new Map([['r', { x: 0, y: 0, z: 0 }]]), [], () => undefined);
+  expect(room.shown()).toEqual(['unread']);
 });
