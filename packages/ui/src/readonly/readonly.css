@@ -126,6 +126,10 @@ html:not(.taps) .rop button::after{display:none}
 .rop .gauge svg{width:100%;max-width:78px;height:auto;margin:0 auto -12px}
 .rop .g-val{font-size:14px;line-height:1.2}
 .rop .g-label{font-size:11px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis}
+/* a phone in English: a quota's name and "left" need a third of the width, not a quarter, to be read whole */
+@media (max-width:479px){:root:lang(en) .p-control>.ro-dials{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* the narrowest phones: two columns, in either language */
+@media (max-width:340px){:root[lang] .p-control>.ro-dials{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ro-dark{color:var(--ink3);font-size:11.5px;padding:8px 0 0}
 .ro-mc{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 .ro-mc h3{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700}
