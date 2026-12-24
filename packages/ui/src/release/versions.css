@@ -59,3 +59,4 @@
 .ver-desk .ver .ver-part .ver-night button{padding:0 8px}
 .ver-desk .ver-part summary{min-height:24px}
 #stage:has(#ov.ver-desk) .tw-labels .legend{visibility:hidden}
+.ver-line>span[data-none]{font-size:0}

@@ -88,11 +88,12 @@ function Part({ id, name, cards, t, open }: { id: string; name: string; cards: V
   );
 }
 
-/** The share of the line each stretch gets: by its changes, with room for its word even when there is none. */
+/** The share of the line each stretch gets: by its changes. A stretch with none is a short gap, one with some has room for its word. */
 function widths(counts: number[]): number[] {
-  const min = 48 / counts.length;
+  const min = counts.map((n) => (n ? 18 : 3));
   const all = counts.reduce((a, b) => a + b, 0);
-  return counts.map((n) => min + (100 - min * counts.length) * (all ? n / all : 1 / counts.length));
+  const rest = 100 - min.reduce((a, b) => a + b, 0);
+  return counts.map((n, i) => (min[i] as number) + rest * (all ? n / all : 1 / counts.length));
 }
 
 function Stop({ id, name, at, note, x, t }: { id: string; name: string; at: { sha: string; at?: string } | undefined; note?: string | undefined; x?: number; t: T }) {
