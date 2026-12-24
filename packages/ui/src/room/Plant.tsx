@@ -273,7 +273,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       const role = t(ROLE[r.role] ?? r.role);
       const tool = toolOf(r.tool);
       // the same AI as the list of who does what knows it: with its card's title and the step it is on
-      const row = agents?.rows.find((a) => (a.session ?? a.attempt) === r.id);
+      const row = agents?.rows?.find((a) => (a.session ?? a.attempt) === r.id);
       const head = r.item ? [r.item, row?.title ? ticketTitle(row.title).slice(0, 48) : ''].filter(Boolean).join(' ') : t('没挂卡');
       return {
         id: r.id,

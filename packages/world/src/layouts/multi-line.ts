@@ -42,8 +42,6 @@ const BAY_DX = 19;
 const ROW_GAP = 5.6;
 /** Floor in front of a platform for the AIs that wait for CI. */
 const WAIT_DEEP = 6;
-/** A belt takes this long (x) to join the machine room's one trunk, and to leave it again: the floor on both sides of the trunk is the machines' own. */
-const RAMP = 9;
 /** Floor between two machine platforms, and between a platform and the trunk. */
 const AISLE = 9;
 const BENCH_DX = 10.5;
@@ -142,7 +140,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, -5], ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
     const path: (number | Vec3)[] = [[-6, 0, z] as Vec3];
     stations.forEach((st, i) => {
-      if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) path.push([room.x0 - 1, 0, z] as Vec3, [room.x0 - 1 + RAMP, 0, beltZ(li)] as Vec3, [room.x1 + 1 - RAMP, 0, beltZ(li)] as Vec3, [room.x1 + 1, 0, z] as Vec3);
+      if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) // right angles only: every belt turns into the one trunk at the same place, and out of it at the same place
+        path.push([room.x0, 0, z] as Vec3, [room.x0, 0, beltZ(li)] as Vec3, [room.x1, 0, beltZ(li)] as Vec3, [room.x1, 0, z] as Vec3);
       path.push(i);
     });
     // the belts of the gate end at the release road; any other just past its last step
@@ -213,7 +212,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   if (room) {
     const x0 = room.x0 + 5.6;
     const x1 = x0 + BAY_DX - 1.2;
-    const rail = x0 - 2.4;
+    const rail = room.x0; // the feeders go on from the side where the belts join the trunk
     for (const m of all) {
       const d = deepOf(m);
       const north = m === waits;
