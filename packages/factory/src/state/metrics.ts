@@ -165,7 +165,8 @@ function peak(work: Work[], from: number, now: number): number {
   return most;
 }
 
-/** The disks with the least room against their floor first. */
+/** The disks with the least room against their floor first. A small disk (a 30 GB scratch disk) can never have the common
+ *  floor free: without a floor of its own it is held to a fifth of its size. */
 function disksOf(c: Cards): { machine: string; disk: string; free: number; floor: number; at: string }[] {
   return c.log.all(`SELECT ref, data -> 'value' AS v, at, max(pos) AS pos FROM event WHERE kind = 'reading' AND ref LIKE 'machine:%' GROUP BY ref`).flatMap((r) => {
     const v = JSON.parse(String(r.v)) as Record<string, number>;
@@ -173,7 +174,7 @@ function disksOf(c: Cards): { machine: string; disk: string; free: number; floor
       const disk = /^disk:(.+):used_pct$/.exec(k)?.[1];
       const size = v[`disk:${disk}:size_gb`];
       const machine = String(r.ref).slice(8);
-      return disk && size ? [{ machine, disk, free: r1(size * (1 - (v[k] as number) / 100)), floor: diskFloor(c.settings, machine, disk) ?? c.settings.drive.min_disk_gb, at: String(r.at) }] : [];
+      return disk && size ? [{ machine, disk, free: r1(size * (1 - (v[k] as number) / 100)), floor: diskFloor(c.settings, machine, disk) ?? Math.min(c.settings.drive.min_disk_gb, r1(size * 0.2)), at: String(r.at) }] : [];
     });
   }).sort((a, b) => a.free / (a.floor || 1) - b.free / (b.floor || 1));
 }
