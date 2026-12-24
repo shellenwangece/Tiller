@@ -173,3 +173,8 @@ describe('records', () => {
     expect(r).toMatchObject({ best_day: { day: '2026-12-16', n: 2 }, streak: 1, fastest: { key: 'A-3' }, clean_run: 3, total: 5, next: 10, rank: 2 });
   });
 });
+
+test('a CI run id is no phone number; a phone number is', () => {
+  expect(publicText('nightly run 51547891754', 100)).toBe('nightly run 51547891754');
+  expect(publicText('call 613-555-0199, +1 613 555 0199 or 16135550199', 100)).toBe('call [电话], [电话] or [电话]');
+});

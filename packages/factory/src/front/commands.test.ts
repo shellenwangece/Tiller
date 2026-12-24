@@ -77,6 +77,16 @@ describe('cards', () => {
     t.put({ kind: 'lease', card, ref: 'a1', data: { role: 'build', by: 'tiller' } });
     expect(await cli('drive/edit_item', { item: card, repo: 'web' })).toMatchObject({ status: 409, body: { code: 'running' } });
   });
+  test('while the user is asked about it, the coordinator writes their answer down before the work goes on', async () => {
+    const card = await newCard();
+    await cli('drive/ask_user', { item: card, question: 'Which logo?' });
+    for (const [name, body] of [['drive/retry_item', {}], ['drive/edit_item', { acceptance: 'it prints' }]] as const) {
+      expect(await cli(name, { item: card, ...body })).toMatchObject({ status: 409, body: { code: 'question_open' } });
+    }
+    expect((await cli('drive/edit_item', { item: card, priority: 'P1' })).status).toBe(200);
+    await cli('drive/record_answer', { item: card, text: 'the red one', go_on: true });
+    expect((await cli('drive/retry_item', { item: card })).status).toBe(200);
+  });
   test('sent back only when it was accepted; dropped only while nothing of it is merged', async () => {
     const card = await newCard();
     const back = { item: card, reason: 'the logo is gone', request: 'b' };

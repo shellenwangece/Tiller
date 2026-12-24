@@ -163,9 +163,17 @@ export function makeFront(env: Env, d: FrontDeps): Part {
       return key;
     });
   }
+  // What the user said in chat and nobody wrote down leaves the question standing on the page, and they are asked again
+  // (REQ-582, 12-24). So the coordinator cannot send the work on around an open question. The page and a worker can.
+  const answerFirst = (act: Command): Command => (b, who) => {
+    const open = who.from !== 'browser' && !who.token && isText(b.item) ? (env.questions as Asked).ofCard(b.item) : undefined;
+    return open ? no(409, 'question_open', `${b.item} still asks the user: "${open.q.data.text}". If they answered in chat: tiller card answer ${b.item} --text 'their words' --go-on. If it no longer counts: tiller card withdraw ${b.item}`) : act(b, who);
+  };
   const commands: Record<string, Command> = {
     ...cards, ...talkCommands(log, now), ...rulingCommands(log, now),
     'decisions/resolve': q.resolve, 'decisions/close_gap': q.closeGap, 'decisions/accept_change': q.acceptChange, 'decisions/clean_candidate': cleanCandidate,
+    'drive/retry_item': answerFirst(cards['drive/retry_item']!),
+    'drive/edit_item': (b, who) => (b.acceptance === undefined ? cards['drive/edit_item']!(b, who) : answerFirst(cards['drive/edit_item']!)(b, who)),
     'drive/ask_user': q.askUser, 'drive/withdraw_question': q.withdraw, 'drive/record_answer': q.record,
     lang: (b) => {
       if (b.lang !== 'zh' && b.lang !== 'en') return { status: 422, body: { error: 'lang is zh or en' } };
