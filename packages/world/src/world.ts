@@ -577,7 +577,8 @@ export class World {
       this.signPins.set(line, p);
     }
     for (const at of o.layout.heavySlots ?? []) {
-      const e = this.ent('', at[0], 0, at[2], 1);
+      // a mark on the floor: under everything that stands, and as large as its cell of the grid
+      const e = this.ent('', at[0], 0, at[2], 1, { bias: -1000, small: true });
       const bay = { e, at };
       e.fn = () => this.bay(bay.at, this.baySlots.size ? this.baySlots.has(this.bays.indexOf(bay) + 1) : this.bays.indexOf(bay) < this.bayUsed);
       this.bays.push(bay);
@@ -1764,10 +1765,23 @@ export class World {
     c.setLineDash([]);
   }
 
-  /** One heavy-job bay: a low cabinet, lit blue while its slot is taken. */
+  /** One heavy-job bay: a parking space dashed on the floor, filled blue while its slot is taken. */
   private bay(at: Vec3, lit: boolean): void {
-    this.prism(at[0] - 0.75, at[2] - 1, at[0] + 0.75, at[2] + 1, 0.9, 2.3, lit ? '#dbe6ff' : '#eef1f7', lit ? '#2f62e0' : '#c3cbdc');
-    if (lit) this.ring(at[0], 0.95, at[2], 1.2 + 0.1 * Math.sin(this.t * 3), '#2f62e0', 1.5, 0.6);
+    const c = this.ctx;
+    const h = this.o.layout.heavySlots ?? [];
+    // the cell of the grid, from the spacing of the slots; a single row has no depth to measure
+    const w = (h.length > 1 ? Math.abs((h[1] as Vec3)[0] - (h[0] as Vec3)[0]) : 4) * 0.82;
+    const next = h.find((p) => p[2] !== (h[0] as Vec3)[2]);
+    const d = (next ? Math.abs(next[2] - (h[0] as Vec3)[2]) : 5) * 0.82;
+    const [x0, x1, z0, z1, y] = [at[0] - w / 2, at[0] + w / 2, at[2] - d / 2, at[2] + d / 2, at[1] + 0.6];
+    this.poly([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]]);
+    c.fillStyle = lit ? 'rgba(47,98,224,.22)' : 'rgba(255,255,255,.28)';
+    c.fill();
+    c.strokeStyle = lit ? '#2f62e0' : '#8d9ab8';
+    c.lineWidth = Math.max(1, 0.18 * this.K);
+    c.setLineDash([0.9 * this.K, 0.6 * this.K]);
+    c.stroke();
+    c.setLineDash([]);
   }
 
   /** Scenery that stands up (tanks, posts, raised bars) is depth-sorted with the sprites; flat floor-level blocks and walls are drawn with the floor. */

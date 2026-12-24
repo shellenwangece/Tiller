@@ -115,13 +115,13 @@ export class MachineRoom {
     const hit = (x: number, y: number, z: number, wide: number, high: number, tip: string | undefined) => {
       if (tip) this.hits.push({ x: w.SX(x, y, z) - (wide * K) / 2, y: w.SY(x, y, z) - (high * K) / 2, w: wide * K, h: high * K, tip });
     };
-    for (const b of this.bays) hit(b.at[0], 1.6, b.at[2], 1.8, 2.2, b.tip);
-    // every bay wears its slot's number on its front, taken or empty
+    for (const b of this.bays) hit(b.at[0], 0.6, b.at[2], 2.4, 2.4, b.tip);
+    // every bay has its slot's number painted in its middle, taken or empty
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     this.slots.forEach((at, i) => {
-      const x = w.SX(at[0], 1.7, at[2] + 1);
-      const y = w.SY(at[0], 1.7, at[2] + 1);
+      const x = w.SX(at[0], 0.7, at[2]);
+      const y = w.SY(at[0], 0.7, at[2]);
       const fs = Math.max(8, 0.65 * K);
       c.fillStyle = 'rgba(255,255,255,.94)';
       c.beginPath();

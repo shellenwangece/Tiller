@@ -247,10 +247,11 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       bays.push({ id: m.id, box: [x0, zTop, x1, zTop + d], machine: [x0 + 2.4, 0, zTop + 6], racks });
       const mid = zTop + d / 2;
       branches.push([[rail, 0, trunkZ], [rail, 0, mid], [x0, 0, mid]]);
-      // four bays to a row, so each one's picture stands clear of the next
+      // four bays to a row, in even cells over the whole floor between the racks and the waiting plot
       const rows = Math.ceil(slotsOf(m) / 4);
       const plot = north ? WAIT_DEEP : 0;
-      for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 3 + (h % 4) * ((BAY_DX - 7.2) / 3), 0, zTop + d - plot - 3.8 - ROW_GAP * (rows - 1 - Math.floor(h / 4))]); // the next row's racks stand tall in front of this edge
+      const [top, bottom] = [zTop + 11, zTop + d - plot - 1];
+      for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + (((h % 4) + 0.5) * (x1 - x0)) / 4, 0, top + ((Math.floor(h / 4) + 0.5) * (bottom - top)) / rows]);
       if (north) waitBay = [x0 + 0.8, zTop + d - WAIT_DEEP, x1 - 0.8, zTop + d - 0.6];
     }
   }
