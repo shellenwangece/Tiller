@@ -9,7 +9,7 @@ import { type Ask, NoAnswer, Source } from './net.ts';
 import { serviceJobs } from './services.ts';
 import { OutsideSettings } from './settings.ts';
 import { easEvents, parseHealth, readSite, UptimeRobot } from './sites.ts';
-import { claudeQuota, Usage } from './usage.ts';
+import { claudeQuota, codexQuota, Usage } from './usage.ts';
 
 const sha = (c: string): string => c.repeat(40);
 
@@ -235,4 +235,9 @@ describe('what the AI tools used', () => {
     expect(got.events.map((e) => [e.ref, (e.data as { value: { remaining_pct: number } }).value.remaining_pct])).toEqual([['quota:claude-code:week', 76.6], ['quota:claude-code:week:Fable', 3]]);
     expect(() => claudeQuota('{"at":1}')).toThrow('bad_answer');
   });
+});
+
+test('the limits codex tells of itself are read by their windows', () => {
+  const got = codexQuota({ limitId: 'codex', primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1_800_000_000 }, secondary: { usedPercent: 21, windowDurationMins: 10_080 }, planType: 'plus' }, 1_800_000_000_000);
+  expect(got.map((e) => (e.data as { value: { window: string; remaining_pct: number } }).value)).toMatchObject([{ window: '5h', remaining_pct: 100 }, { window: 'week', remaining_pct: 79 }]);
 });

@@ -1,3 +1,4 @@
+import { createInterface } from 'node:readline';
 // The processes the outside part starts: its own reader, git, ssh, the login of `gh`, and the script that asks Claude for
 // its quota. All of them read.
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
@@ -80,6 +81,36 @@ export function askClaudeQuota(file: string): Promise<void> {
     const off = loop.limit(170_000, () => c.pid && process.kill(-c.pid, 'SIGKILL'));
     c.once('error', (e) => (off(), reject(e)));
     c.once('exit', (code) => (off(), code === 0 ? resolve() : reject(new Refused(`quota script: ${code}`))));
+  });
+}
+
+/** Codex tells its own limits over its app server: no model is called, so it costs nothing to ask. */
+export function askCodexQuota(command = 'codex'): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const c = spawn(command, ['app-server'], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const stop = () => c.pid && process.kill(-c.pid, 'SIGKILL');
+    const off = loop.limit(30_000, () => (stop(), reject(new Refused('quota: no answer'))));
+    const say = (m: object) => c.stdin.write(`${JSON.stringify(m)}\n`);
+    c.once('error', (e) => (off(), reject(e)));
+    c.stdin.on('error', () => undefined);
+    createInterface({ input: c.stdout }).on('line', (line) => {
+      let m: { id?: number; result?: { rateLimits?: Record<string, unknown> } };
+      try {
+        m = JSON.parse(line) as typeof m;
+      } catch {
+        return;
+      }
+      if (m.id === 1) {
+        say({ method: 'initialized' });
+        say({ id: 2, method: 'account/rateLimits/read' });
+      } else if (m.id === 2) {
+        off();
+        stop();
+        if (m.result?.rateLimits) resolve(m.result.rateLimits);
+        else reject(new Refused('quota: refused'));
+      }
+    });
+    say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'tiller', version: '1' } } });
   });
 }
 

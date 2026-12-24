@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import type { DataIn, EventIn } from '../contract/events.ts';
 import { quotaRef } from '../contract/ports.ts';
 import { Refused } from './net.ts';
-import { askClaudeQuota, home } from './read.ts';
+import { askClaudeQuota, askCodexQuota, home } from './read.ts';
 import { cardsIn, claudeRow, codexRunOf, copyOf, didOf, isFault,isTillerReview, isWatch, sayKey, triggerOf, whyOf, type Did, type Handed, type Turn, type Why } from './overhead.ts';
 import type { Job } from './reader.ts';
 import type { Start } from './settings.ts';
@@ -402,6 +402,17 @@ export class Usage {
   }
 }
 
+/** What `codex app-server` answers: percent used of each window, `resetsAt` in seconds. */
+export function codexQuota(limits: Record<string, unknown>, at: number): EventIn[] {
+  return Object.values(limits).flatMap((x) => {
+    const w = x as { usedPercent?: number; windowDurationMins?: number; resetsAt?: number } | null;
+    const window = w?.windowDurationMins === 300 ? '5h' : w?.windowDurationMins === 10_080 ? 'week' : undefined;
+    if (!window || typeof w?.usedPercent !== 'number') return [];
+    const value = { window, remaining_pct: Math.max(0, 100 - w.usedPercent), ...(w.resetsAt ? { resets_at: new Date(w.resetsAt * 1000).toISOString() } : {}) };
+    return [{ kind: 'reading', ref: quotaRef('codex', window), at: new Date(at).toISOString(), data: { ok: true, value } }];
+  });
+}
+
 /** The file that `scripts/refresh-claude-usage.sh` writes: percent used of each window, `at` in ms. */
 export function claudeQuota(text: string): { at: number; events: EventIn[] } {
   let j: Record<string, unknown>;
@@ -424,7 +435,7 @@ export function claudeQuota(text: string): { at: number; events: EventIn[] } {
 }
 
 export function usageJobs(s: Start): Job[] {
-  const { claude_code, codex, cwd_prefixes, claude_quota_file, ask_quota } = s.settings.agents;
+  const { claude_code, codex, cwd_prefixes, claude_quota_file, ask_quota, codex_command } = s.settings.agents;
   const usage = new Usage({ home: s.home, since: s.usage_since, prefixes: cwd_prefixes, tools: [...(claude_code ? (['claude-code'] as const) : []), ...(codex ? (['codex'] as const) : [])] });
   let tries = 0;
   let next = 0;
@@ -443,5 +454,6 @@ export function usageJobs(s: Start): Job[] {
       if (!r.at) throw new Refused('no_data');
       return r.events;
     } }] : []),
+    ...(codex && ask_quota ? [{ source: 'quota:codex', every_ms: () => 10 * MIN, read: async () => codexQuota(await askCodexQuota(home(codex_command)), Date.now()) }] : []),
   ];
 }

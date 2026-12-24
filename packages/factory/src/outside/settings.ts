@@ -34,8 +34,8 @@ export const OutsideSettings = z.object({
   services: z.array(Service).default([]),
   eas: z.strictObject({ app_id: s, repo: s.default('acme/webapp-mobile'), ...from }).optional(),
   machines: z.array(Machine).default([]),
-  agents: z.object({ claude_code: z.boolean().default(true), codex: z.boolean().default(true), cwd_prefixes: z.array(s).default([]), claude_quota_file: s.default('~/.claude/agent-policy/claude-usage.json'), ask_quota: z.boolean().default(true) })
-    .default({ claude_code: true, codex: true, cwd_prefixes: [], claude_quota_file: '~/.claude/agent-policy/claude-usage.json', ask_quota: true }),
+  agents: z.object({ claude_code: z.boolean().default(true), codex: z.boolean().default(true), cwd_prefixes: z.array(s).default([]), claude_quota_file: s.default('~/.claude/agent-policy/claude-usage.json'), ask_quota: z.boolean().default(true), /** The `codex` program, where the service's PATH does not have it. */ codex_command: s.default('codex') })
+    .default({ claude_code: true, codex: true, cwd_prefixes: [], claude_quota_file: '~/.claude/agent-policy/claude-usage.json', ask_quota: true, codex_command: 'codex' }),
   monthly_cap_usd: z.number().positive().optional(),
 });
 export type OutsideSettings = z.output<typeof OutsideSettings>;
