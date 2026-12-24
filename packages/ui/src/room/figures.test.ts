@@ -92,7 +92,7 @@ test('a parcel under the pointer says which card it is', () => {
   const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'done', kind: 'done' }] });
   const host = document.body.appendChild(document.createElement('div'));
   const world = new World(host, { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
-  world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai', tip: 'REQ-1 a title' }], beacons: [], workers: [] });
+  world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai', tip: 'REQ-1 a title' }], beacons: [], workers: [], heavy: { used: 1, total: 4, label: '', queue: '', jobs: [{ slot: 1, kind: 'test', card: 'REQ-1', tip: 'slot 1' }] } });
   walk();
   const inside = world as unknown as { crates: Map<string, { e: { x: number; y: number; z: number } }>; SX(x: number, y: number, z: number): number; SY(x: number, y: number, z: number): number; scale(): number };
   const { e } = inside.crates.get('REQ-1')!;
@@ -100,6 +100,6 @@ test('a parcel under the pointer says which card it is', () => {
   const at = { clientX: inside.SX(e.x, e.y, e.z) * s, clientY: inside.SY(e.x, e.y, e.z) * s, bubbles: true };
   host.querySelector('.tw-root')!.dispatchEvent(new MouseEvent('pointermove', at));
   const tip = host.querySelector<HTMLElement>('.tw-tip')!;
-  expect([tip.hidden, tip.textContent]).toEqual([false, 'REQ-1 a title']);
+  expect([tip.hidden, tip.textContent]).toEqual([false, 'REQ-1 a title\nslot 1']);
   world.destroy();
 });

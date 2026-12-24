@@ -71,7 +71,7 @@ export type WorldInput = {
   /** Said over a figure whose AI has ended, while it takes its parcel to where the card now stands and leaves. */
   leaving?: string;
   /** Heavy-job bays of the machine room. */
-  heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[]; /** What the pointer is told over each bay, first bay first, and over a waiting parcel. */ tips?: string[]; queueTip?: string; /** The waiting calls, first in line first: each parcel wears its kind's colour and says its own words. */ waiting?: { kind: JobKind; tip?: string }[] };
+  heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[]; /** What the pointer is told over each bay, first bay first, and over a waiting parcel. */ tips?: string[]; queueTip?: string; /** The waiting calls, first in line first: each parcel wears its kind's colour and says its own words. */ waiting?: { kind: JobKind; card?: string; tip?: string }[] };
   /** A release is under way: every runner that is online flickers. */
   releasing?: boolean;
   /** The name of the waiting plot beside the machines. */
@@ -1228,7 +1228,9 @@ export class World {
         c.li = at[0];
         c.s = at[1];
       }
-      c.tip = it.tip;
+      // what the machines know of this card: its job's slot or rack, or its place in the queue
+      const machine = [...(input.heavy?.jobs ?? []), ...(input.heavy?.waiting ?? []), ...(input.racks ?? [])].find((j) => j.card === it.id)?.tip;
+      c.tip = it.tip && machine ? `${it.tip}\n${machine}` : it.tip;
       if (dot) c.e.dot = dot;
       else delete c.e.dot;
       if (it.alert) c.e.alert = ALERT_COLOR[it.alert];

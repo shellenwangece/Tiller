@@ -43,8 +43,8 @@ export function waitedFor(t: T, since: string | undefined, now: number): string 
 }
 
 /** One for each waiting call, in the order of the line: what the pointer is told over its parcel. */
-export const waitTips = <C extends Call>(t: T, now: number, waiting: C[], who: (card: string | undefined) => string | null): { kind: C['kind']; tip: string }[] =>
-  waiting.map((w, i) => ({ kind: w.kind, tip: jobTip(t, now, t('等重任务位第 {n} 个').replace('{n}', String(i + 1)), w, who(w.card), waitedFor) }));
+export const waitTips = <C extends Call>(t: T, now: number, waiting: C[], who: (card: string | undefined) => string | null): { kind: C['kind']; card?: string; tip: string }[] =>
+  waiting.map((w, i) => ({ kind: w.kind, ...(w.card ? { card: w.card } : {}), tip: jobTip(t, now, t('等重任务位第 {n} 个').replace('{n}', String(i + 1)), w, who(w.card), waitedFor) }));
 
 export const slotHead = (t: T, slot: number): string => t('重任务位 {n}').replace('{n}', String(slot));
 
