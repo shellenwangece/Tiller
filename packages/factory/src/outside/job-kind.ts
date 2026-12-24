@@ -26,6 +26,6 @@ export const ciKind = (names: string): JobKind => CI.find(([, re]) => re.test(na
 
 /** The card a folder or branch is named after ("req-656-1" is REQ-656); undefined: it names none. */
 export function cardOf(name: string): string | undefined {
-  const m = /(?:^|[-/_])([a-z]{2,5})-(\d+)(?=[-/_]|$)/i.exec(name);
+  const m = /(?:^|[-/_])([a-z][a-z0-9]{1,4})-(\d+)(?=[-/_]|$)/i.exec(name);
   return m ? `${(m[1] as string).toUpperCase()}-${m[2]}` : undefined;
 }

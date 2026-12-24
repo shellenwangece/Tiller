@@ -23,7 +23,7 @@ export type Pull = {
   mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'; labels?: { nodes: { name: string }[] }; comments?: { nodes: Comment[] };
   commits?: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: Check[] } } | null } }[] };
 };
-type Run = { id: number; run_attempt?: number; name?: string | null; path?: string; head_sha: string; head_branch?: string | null; status: string; conclusion: string | null; created_at: string; run_started_at?: string | null; updated_at: string };
+type Run = { id: number; run_attempt?: number; name?: string | null; path?: string; head_sha: string; head_branch?: string | null; display_title?: string | null; status: string; conclusion: string | null; created_at: string; run_started_at?: string | null; updated_at: string };
 
 const BASIC = 'number title isDraft state headRefName headRefOid baseRefName createdAt updatedAt mergedAt closedAt mergeCommit{oid}';
 // What is asked inside a list inside a list counts for every place it could take: one more level here cost 60 points a time and
@@ -388,7 +388,8 @@ export class Github {
     const out = new Map<string, { what: JobKind; card?: string; since?: string }>();
     for (const run of workflow_runs) {
       const { jobs } = await this.rest<{ jobs: { name?: string; status?: string; runner_name?: string | null; started_at?: string | null }[] }>(`/actions/runs/${run.id}/jobs?per_page=100`);
-      const card = cardOf(run.head_branch ?? '');
+      // a push to the base branch names no card; its squash commit's title does ("REQ-1: ...")
+      const card = cardOf(run.head_branch ?? '') ?? cardOf(run.display_title?.split(':')[0] ?? '');
       for (const j of jobs) if (j.status === 'in_progress' && j.runner_name) out.set(j.runner_name, { what: ciKind(`${run.name ?? ''} ${j.name ?? ''}`), ...(card ? { card } : {}), ...(j.started_at ? { since: j.started_at } : {}) });
     }
     return out;
