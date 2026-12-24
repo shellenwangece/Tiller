@@ -195,7 +195,7 @@ const handles = (w: WorkerInput): boolean => w.kind !== 'lead' && !w.meeting;
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
-const TAG_SCALE = 0.55;
+const TAG_SCALE = 0.4;
 const TAG_MAX = 1.2;
 /** This much floor in front of a platform's cabinets holds its sign. */
 const BARE = 10;
