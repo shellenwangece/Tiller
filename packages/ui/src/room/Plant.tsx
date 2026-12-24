@@ -317,7 +317,7 @@ export function Plant({ room, layout, view, demo }: { room: Room; layout: Layout
   useEffect(() => {
     if (!host.current) return;
     const { go } = { go: (o: Parameters<Room['go']>[0]) => latest.current.go(o) };
-    const w = new World(host.current, {
+    const w = new World(host.current, { maxZoom: 8,
       layout,
       sprites: { 1: SPRITES_1X, 2: SPRITES_2X },
       assetBase: '/spr/',
