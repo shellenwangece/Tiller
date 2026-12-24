@@ -7,6 +7,7 @@ import { join, relative } from 'node:path';
 import type { DataIn, EventIn } from '../contract/events.ts';
 import { quotaRef } from '../contract/ports.ts';
 import { Refused } from './net.ts';
+import { opencodeRuns } from './opencode.ts';
 import { askClaudeQuota, askCodexQuota, home } from './read.ts';
 import { cardsIn, claudeRow, codexRunOf, copyOf, didOf, isFault,isTillerReview, isWatch, sayKey, triggerOf, whyOf, type Did, type Handed, type Turn, type Why } from './overhead.ts';
 import type { Job } from './reader.ts';
@@ -435,7 +436,7 @@ export function claudeQuota(text: string): { at: number; events: EventIn[] } {
 }
 
 export function usageJobs(s: Start): Job[] {
-  const { claude_code, codex, cwd_prefixes, claude_quota_file, ask_quota, codex_command } = s.settings.agents;
+  const { claude_code, codex, opencode, cwd_prefixes,claude_quota_file, ask_quota, codex_command } = s.settings.agents;
   const usage = new Usage({ home: s.home, since: s.usage_since, prefixes: cwd_prefixes, tools: [...(claude_code ? (['claude-code'] as const) : []), ...(codex ? (['codex'] as const) : [])] });
   let tries = 0;
   let next = 0;
@@ -447,6 +448,7 @@ export function usageJobs(s: Start): Job[] {
   };
   return [
     { source: 'usage', every_ms: () => 15_000, read: () => usage.read() },
+    ...(opencode ? [{ source: 'opencode', every_ms: () => 15_000, read: opencodeRuns({ copies: join(s.home, 'opencode-copy'), prefixes: cwd_prefixes }) }] : []),
     ...(claude_code ? [{ source: 'quota:claude-code', every_ms: () => MIN, read: async () => {
       const file = home(claude_quota_file);
       const r = await readFile(file, 'utf8').then(claudeQuota, () => ({ at: 0, events: [] }));

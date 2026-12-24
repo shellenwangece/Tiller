@@ -83,6 +83,13 @@ export function agentsView(d: ViewDeps): AgentsView {
     const v = JSON.parse(String(r.v)) as { finished?: boolean; at?: string };
     return v.finished && v.at ? [[String(r.ref).slice('finished:'.length), v.at] as const] : [];
   }));
+  // a run of OpenCode says itself whether it is at work (outside/opencode.ts); it has no row of use
+  for (const r of log.all(`SELECT ref, data -> 'value' AS v, max(pos) AS pos FROM event WHERE kind = 'reading' AND ref LIKE 'run:opencode:%' AND at >= ? GROUP BY ref`, new Date(now - DAY_MS).toISOString())) {
+    const v = JSON.parse(String(r.v)) as { since: string; at: string; busy: boolean; model?: string };
+    const ref = String(r.ref).slice('run:'.length);
+    used.push({ ref, at: v.at, since: v.since, model: v.model ?? null, tool: 'opencode' });
+    if (!v.busy) finished.set(ref, v.at);
+  }
   for (const u of used) {
     const session = String(u.ref);
     if (own.has(session) || own.has(session.split('/')[0] as string)) continue;
@@ -91,7 +98,7 @@ export function agentsView(d: ViewDeps): AgentsView {
     const lease = leases.get(agent);
     heardOf.add(agent);
     const card = cards.get(session) ?? (holds(lease) ? String(lease?.card) : undefined);
-    const about = { factory: shownName(d.settings), session, tool,tool_label: labelOf(tool), ...(u.model ? { model: String(u.model) } : {}), machine, ...(card ? { item: card, title: titleOf(log, card) } : {}), role: lease?.role === 'verify' ? 'review' : card || session.includes('/') ? 'worker' : 'coordinator', started: String(lease?.at ?? u.since) };
+    const about = { factory: shownName(d.settings), session, tool,tool_label: labelOf(tool), ...(u.model ? { model: String(u.model) } : {}), machine, ...(card ? { item: card, title: titleOf(log, card) } : {}), role: lease?.role === 'verify' ? 'review' : card || session.includes('/') || tool === 'opencode' ? 'worker' : 'coordinator', started: String(lease?.at ?? u.since) };
     const ended = lease?.end_at ?? finished.get(session);
     const last = String(ended ?? u.at);
     const fresh = now - Date.parse(last) <= QUIET_MS;

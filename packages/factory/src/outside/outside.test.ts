@@ -308,7 +308,7 @@ describe('the process', () => {
   });
   test('the real one starts, reads this machine and ends with us',{ timeout: SPAWN_TIMEOUT }, async () => {
     const { log, options, faults } = setup();
-    const settings = { ...SETTINGS, repos: [], outside: { agents: { claude_code: false, codex: false } } } as unknown as Settings;
+    const settings = { ...SETTINGS, repos: [], outside: { agents: { claude_code: false, codex: false, opencode: false } } } as unknown as Settings;
     const { outside: reader, close } = makeOutside({ ...options, settings, home: makeTemp('reader') } as unknown as Env, upkeep);
     open.unshift({ close: () => void close() });
     await waitFor(() => log.all(`SELECT ref FROM event WHERE ref LIKE 'machine:%'`).length > 0);

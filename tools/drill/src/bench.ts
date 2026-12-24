@@ -43,7 +43,7 @@ export class Bench {
     mkdirSync(dir, { recursive: true });
     const settings: Settings = {
       factory: this.unit, timezone: 'UTC', drive: { mode: 'drive', ceiling: 4, min_mem_gb: 0, min_disk_gb: small ? 0.004 : 0 }, repos: this.repos.repos, tools: this.repos.tools, state: {}, work: {}, front: {},
-      outside: { github: { repos: ['acme/web'] }, agents: { claude_code: false, codex: false, ask_quota: false } },
+      outside: { github: { repos: ['acme/web'] }, agents: { claude_code: false, codex: false, opencode: false, ask_quota: false } },
     };
     writeFileSync(join(dir, 'settings.json'), JSON.stringify(settings));
     // `gh auth token` is asked by the reader; no other tool of the machine is reached
