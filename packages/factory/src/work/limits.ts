@@ -8,10 +8,11 @@ const QUOTA_FLOOR_PCT = 5;
 /** After a run that ended on a limit of the plan: nobody starts for so long, whatever the last reading of the quota says. */
 const LIMIT_PAUSE_MS = 15 * 60_000;
 
-/** 0 when the folder is not there. */
+/** 0 when the folder is not there, or nearly out of file entries: then no worktree fits, however many bytes are free. */
 export function freeGb(path: string): number {
   try {
     const s = statfsSync(path);
+    if (s.files > 0 && s.ffree < s.files / 100) return 0;
     return (s.bavail * s.bsize) / GB;
   } catch {
     return 0;

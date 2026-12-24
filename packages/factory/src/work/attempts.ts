@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Attempts, Clock, Doer, Effects, End, Log, Outside, RepoSettings, Settings } from '../contract/ports.ts';
+import { NEVER_STARTED, type Attempts, type Clock, type Doer, type Effects, type End, type Log, type Outside, type RepoSettings, type Settings } from '../contract/ports.ts';
 import { browserProblem } from '../effects/browser-check.ts';
 import type { Host, RemoteTree } from '../effects/remote.ts';
 import type { Run } from '../effects/run.ts';
@@ -38,6 +38,7 @@ const LOST_LOOKS = 6;
 const BROWSER_MS = 5 * 60_000; // a browser that did not start is tried again this often, by itself
 const PREPARE_AGAIN_MS = 10 * 60_000; // the same for a worktree that could not be made ready
 export const SCRIPT = 'script'; // the tool of a check without an AI
+const DISK_FULL = /No space left on device|\bENOSPC\b/;
 /** Refusals that the next rounds take back by themselves. */
 const PASSING = new Set(['not_known', 'not_queued', 'log_behind', 'withheld']);
 
@@ -274,7 +275,9 @@ export class Workers implements Attempts {
         browser: Array.isArray(settings.work.browser) && settings.work.browser.includes(p.repo.id),
       };
     const made = await effects.ask('worktree.make', `${attempt}:tree`, tree, card);
-    if (made.phase !== 'done') return host ? this.machineFailed(lease, host, String(made.result.error)) : failed(made.result.error);
+    const broke = String(made.phase === 'done' ? (made.result.not_ready ?? '') : made.result.error);
+    if (!host && DISK_FULL.test(broke)) return this.diskFull(lease, `${card} did not start: ${broke}`);
+    if (made.phase !== 'done') return host ? this.machineFailed(lease, host, broke) : failed(broke);
     if (made.result.not_ready) {
       const unready = this.unreadySaid(card, String(made.result.not_ready), tree.log);
       this.end(lease, { how: 'interrupted', why: unready.step });
@@ -294,6 +297,14 @@ export class Workers implements Attempts {
     if (r.phase !== 'done' && (!host || (await this.alive(attempt)) === 'no')) return host ? this.machineFailed(lease, host, String(r.result.error)) : failed(r.result.error);
     this.gave(card, attempt, words);
     return undefined;
+  }
+
+  /** The machine's fault: no failed try, and no long wait for the card, so that it starts soon after there is room again. */
+  private diskFull(lease: Lease, words: string): Refusal {
+    const why = scrub(words).text;
+    this.d.fault('disk', why);
+    this.end(lease, { how: 'interrupted', why });
+    return { code: 'start_failed', step: why };
   }
 
   /** The machine's fault: no failed try of the card, and new work goes elsewhere for a while. */
@@ -378,7 +389,7 @@ export class Workers implements Attempts {
 
   private async look(l: Lease): Promise<void> {
     const n = this.runs(l.attempt);
-    if (n === 0) return this.end(l, { how: 'interrupted', why: 'Tiller ended before it was started' });
+    if (n === 0) return this.end(l, { how: 'interrupted', why: NEVER_STARTED });
     const alive = (await this.unitsOf(l.machine)?.alive(`${l.unit}-${n}`)) ?? 'unknown';
     // what is not known is never taken for an end: the lease stays, and the card is given to nobody else
     if (alive === 'unknown' || !(await this.copy(l, n, alive === 'no'))) {

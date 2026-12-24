@@ -60,6 +60,8 @@ export const LATE_MS = 5_000;
 
 /** Why nobody starts although a card is ready. Package `work` stores it as `reading` with ref ROOM_REF when it changes; no blocks: there is room. */
 export const ROOM_REF = 'room';
+/** Why a lease ends when Tiller restarted between it and the start of its worker: nothing ran, so the card does not rest. */
+export const NEVER_STARTED = 'Tiller ended before it was started';
 export type RoomValue = { blocks: { kind: string; reading?: number; limit?: number; until?: string }[]; /** Free places beside cards that could start. */ idle?: boolean };
 
 /** How much of a plan is left. One `reading` per window, ref `quotaRef(...)`; the starts stop at 5 % or less. */

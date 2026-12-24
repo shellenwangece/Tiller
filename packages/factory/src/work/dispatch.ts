@@ -1,5 +1,5 @@
 // Who starts next. The order and who may start at all stand in the view `queue`; here is only how many, and when again.
-import { ROOM_REF, type Effects, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
+import { NEVER_STARTED, ROOM_REF, type Effects, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
 import { roomFor, type Machine, type Room } from './limits.ts';
 import type { Workers } from './attempts.ts';
 import type { Role } from './claude.ts';
@@ -34,7 +34,7 @@ export class Dispatcher {
   next(): Next[] {
     const { log, settings, workers } = this.d;
     const now = Date.parse(this.d.now());
-    const ended = new Map(log.all('SELECT card, max(end_at) AS at FROM lease WHERE end_pos IS NOT NULL GROUP BY card').map((r) => [r.card, Date.parse(String(r.at))]));
+    const ended = new Map(log.all(`SELECT l.card, max(l.end_at) AS at FROM lease l JOIN event e ON e.pos = l.end_pos WHERE coalesce(e.data ->> 'why', '') <> ? GROUP BY l.card`, NEVER_STARTED).map((r) => [r.card, Date.parse(String(r.at))]));
     const lacks = workers.lacking();
     return log.all('SELECT card, role FROM queue').map((q) => {
       const [card, role] = [String(q.card), q.role as Role];
