@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { EventIn } from '../contract/events.ts';
-import { didOf, triggerOf, whyOf } from './overhead.ts';
+import { codexRunOf, didOf, isTillerReview, REVIEW_BRIEF,triggerOf, whyOf } from './overhead.ts';
 import { Usage } from './usage.ts';
 
 const SESSION = '00000000-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -85,6 +85,36 @@ describe('overhead', () => {
       const got = await judge([say('t1', 'go'), notice, call('mine', bash('cat a.ts')), call('d', ['Agent', {}, 'launch'])], [say('a1', brief, { isSidechain: true }), call('theirs', bash('cat a.ts'))]);
       expect(got).toMatchObject({ mine: 'notice', theirs: 'notice' });
     }
+  });
+  test('a command that starts a Codex run, and its folder', () => {
+    expect(codexRunOf({ command: 'codex exec "review it"' }, '/w')).toEqual({ dir: '/w' });
+    expect(codexRunOf({ command: 'cd /r && timeout 600 codex exec -s read-only -C sub - < brief' }, '/w')).toEqual({ dir: '/r/sub' });
+    expect(codexRunOf({ command: 'codex exec -C "$TREE" -' }, '/w')).toEqual({ dir: undefined });
+    expect(codexRunOf({ command: 'grep "codex exec" notes' }, '/w')).toBeUndefined();
+    expect(codexRunOf({ command: 'e2e/codex-review.sh 828 repo "the fee" 2>&1' }, '/w')).toEqual({ names: ['828'] });
+    expect(codexRunOf({ command: 'cat e2e/codex-review.sh' }, '/w')).toBeUndefined();
+    expect(isTillerReview(`${REVIEW_BRIEF}o/r#1, head abc`)).toBe(true);
+    expect(isTillerReview(`${REVIEW_BRIEF}828 (head abc)`)).toBe(false);
+  });
+  test('a Codex run has the matter of the call that started it', async () => {
+    const dir = makeTemp('overhead-codex');
+    const [claude, codex] = [join(dir, 'c'), join(dir, 'x')];
+    mkdirSync(join(claude, 'p'), { recursive: true });
+    mkdirSync(codex);
+    writeFileSync(join(claude, 'p', `${SESSION}.jsonl`), lines([say('t1', '<task-notification>done</task-notification>'), call('mine', bash('cat a.ts')), call('start', bash('codex exec "review the diff"'))]));
+    const row = (type: string, payload: object): object => ({ type, timestamp: at, payload });
+    // both ways a rollout tells what it was told
+    const rollout = (id: string, cwd: string, message: string): void =>
+      writeFileSync(join(codex, `rollout-${id}.jsonl`), lines([row('session_meta', { id, cwd }), row('event_msg', id === 'started' ? { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text: message }] } } : { type: 'user_message', message }),row('response_item', { type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: ['bash', '-lc', 'cat a.ts'] }) }), row('token_usage_record', { response_id: id, usage: { input_tokens: 10, output_tokens: 1 } })]));
+    rollout('started', '/w', 'review the diff');
+    rollout('elsewhere', '/other', 'review the diff');
+    rollout('tillers', '/w', `${REVIEW_BRIEF}o/r#1, head abc`);
+    const usage = new Usage({ home: dir, since: '', prefixes: [], tools: ['claude-code', 'codex'], roots: { 'claude-code': claude, codex }, now: () => Date.parse('2026-05-20T12:30:00.000Z') });
+    const got: EventIn[] = [];
+    for (let i = 0; i < 4; i++) got.push(...(await usage.read()));
+    const why = Object.fromEntries(got.flatMap((e) => (e.kind === 'turn_use' ? e.data.ids!.map((id) => [id, e.data.why ?? '-']) : [])));
+    expect(why).toMatchObject({ mine: 'notice', started: 'notice', elsewhere: '-', tillers: '-' });
+    expect([...usage.launched()]).toEqual(['codex:started']);
   });
   test('a script that writes a file, and the commands in a Codex script', () => {
     expect(didOf('Bash', { command: "cd /w && python3 -I - <<'E'\nopen(f,'w').write(s)\nE" })).toMatchObject({ deliver: true });

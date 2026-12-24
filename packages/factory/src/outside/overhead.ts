@@ -1,5 +1,6 @@
 // Which model calls are the factory's own overhead (REQ-669). A call is judged by whose matter it serves and by what it did,
 // never by who made it, and no model is asked: the same transcript gives the same numbers. docs/overhead.md has the rules.
+import { resolve } from 'node:path';
 import type { Data } from '../contract/events.ts';
 
 export type Why = NonNullable<Data<'turn_use'>['why']>;
@@ -57,6 +58,32 @@ const commandOf = (input: unknown, script = false): string => {
 };
 const partsOf = (line: string): string[] => bare(line).split(/&&|\|\||[;|&\n]/);
 export const isWatch = (input: unknown): boolean => partsOf(commandOf(input)).some((p) => BOOK.test(p) && WATCH.test(p));
+
+/** The first words of the review Tiller starts itself (jobs/review.ts). It checks a result on its way to the person: no run of a turn's. */
+export const REVIEW_BRIEF = 'Write-time review of pull request ';
+/** Tiller names the pull request `repo#n`; a script of the coordinator's with the same first words does not. */
+export const isTillerReview = (text: string): boolean => text.startsWith(REVIEW_BRIEF) && /^\S+#\d+,/.test(text.slice(REVIEW_BRIEF.length));
+const BEFORE = String.raw`^\s*(?:\w+=\S*\s+)*(?:(?:nohup|setsid|heavy|bash|sh|timeout\s+\S+)\s+)*(?:\S*\/)?`;
+const CODEX_RUN = new RegExp(String.raw`${BEFORE}codex\s+(?:\S+\s+)*?(?:exec|review)(?=\s|$)`);
+/** A script named for Codex: what it runs is not in the command. */
+const CODEX_SCRIPT = new RegExp(String.raw`${BEFORE}codex[\w-]*\.sh(?=\s|$)([^<>]*)`);
+const CD = /(?:^|[;&|\n])\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)(?=[\s\S]*\bcodex\s)/g;
+const CODEX_DIR = /\bcodex\s[^;&|\n]*?\s(?:-C|--cd)(?:\s+|=)("[^"]*"|'[^']*'|[^\s;&|]+)/;
+
+/**
+ * A command that starts a Codex run, and the folder it works in; no folder when the command does not spell it out.
+ * `names`: the numbers a script was given (a pull request), which what it tells Codex has to name.
+ */
+export function codexRunOf(input: unknown, cwd: string): { dir?: string | undefined; names?: string[] } | undefined {
+  const line = commandOf(input);
+  const parts = partsOf(line);
+  if (!parts.some((p) => CODEX_RUN.test(p))) {
+    const script = parts.map((p) => CODEX_SCRIPT.exec(p)).find((m) => m);
+    return script ? { names: (script[1] as string).split(/\s+/).filter((a) => /^\d+$/.test(a)) } : undefined;
+  }
+  const named = [...[...line.matchAll(CD)].map((m) => m[1] as string), ...(CODEX_DIR.exec(line)?.slice(1) ?? [])].map((d) => d.replace(/^['"]|['"]$/g, ''));
+  return { dir: named.some((d) => /[$`~]/.test(d)) ? undefined : resolve(cwd, ...named) };
+}
 
 export function didOf(tool: string, input: unknown): Did {
   const x = (input ?? {}) as { command?: unknown; file_path?: unknown };

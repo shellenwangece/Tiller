@@ -31,14 +31,19 @@ if (!files.length) throw new Error('usage: npm run overhead -- SESSION-ID... [--
 // the clock of the files, so that a later run reads the same
 const now = Math.max(...files.map((f) => statSync(f).mtimeMs)) + 3_600_000;
 const home = await mkdtemp(join(tmpdir(), 'overhead-'));
-const usage = new Usage({ home, since: '', prefixes: [], tools: ['claude-code'], roots: { 'claude-code': root, codex: '' }, now: () => now, only: (p) => files.includes(p) });
-const events: EventIn[] = [];
+// every Codex rollout is read, and those a call of these sessions started are counted
+const codex = join(homedir(), '.codex/sessions');
+const usage = new Usage({ home, since: '', prefixes: [], tools: ['claude-code', 'codex'], roots: { 'claude-code': root, codex }, now: () => now, only: (p) => files.includes(p) || p.startsWith(codex) });
+const read: EventIn[] = [];
 for (let quiet = 0; quiet < 4; ) {
   const got = (await usage.read()).filter((e) => (e.kind === 'usage' || e.kind === 'turn_use') && e.src && (e.at as string) < until);
-  events.push(...got);
+  read.push(...got);
   quiet = got.length ? 0 : quiet + 1;
 }
 await rm(home, { recursive: true, force: true });
+const launched = usage.launched();
+const events = read.filter((e) => !String(e.ref).startsWith('codex:') || launched.has(e.ref as string));
+console.log(`Codex runs they started\t${new Set(events.map((e) => e.ref).filter((r) => String(r).startsWith('codex:'))).size}`);
 
 const tokens = (u: { input: number; output: number; cache_read: number; cache_create: number }): number => u.input + u.output + u.cache_read + u.cache_create;
 const used = events.flatMap((e) => (e.kind === 'usage' ? [{ ref: e.ref as string, n: tokens(e.data as Data<'usage'>) }] : []));
@@ -82,7 +87,7 @@ if (sample) {
   const hash = (s: string): string => createHash('sha256').update(salt + s).digest('hex');
   calls.sort((a, b) => (hash(a.id) < hash(b.id) ? -1 : 1));
   const cell = (s: string): string => s.replace(/\s+/g, ' ').replaceAll('|', '/').trim();
-  const rows = calls.slice(0, rowsWanted).map((c, i) => `| ${i + 1} | ${c.ref.slice(12, 20)}${c.ref.includes('/') ? '/agent' : ''} | ${c.id} | ${c.at.slice(0, 16)} | ${c.d.why ?? '-'} | ${cell((opened.get(c.d.turn) ?? '').slice(0, 70))} | ${cell((did.get(c.id) ?? []).join('; ') || '(text only)')} |`);
+  const rows = calls.slice(0, rowsWanted).map((c, i) => `| ${i + 1} | ${c.ref.slice(c.ref.indexOf(':') + 1).slice(0, 8)}${c.ref.includes('/') ? '/agent' : ''} | ${c.id} | ${c.at.slice(0, 16)} | ${c.d.why ?? '-'} | ${cell((opened.get(c.d.turn) ?? '').slice(0, 70))} | ${cell((did.get(c.id) ?? []).join('; ') || '(text only)')} |`);
   const table = ['| # | session | call | ten minutes (UTC) | reason | turn opened by | did |', '|---|---|---|---|---|---|---|', ...rows];
   // blind: neither the reason nor what led to it
   writeFileSync(sample, [...(blind ? table.map((r) => r.split('|').filter((_, i) => i !== 5 && i !== 6).join('|')) : table), ''].join('\n'));

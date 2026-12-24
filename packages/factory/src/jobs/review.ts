@@ -9,6 +9,7 @@ import type { GithubWrites } from '../effects/github.ts';
 import { must, type Run } from '../effects/run.ts';
 import { dropReviewTree, reviewTree } from '../effects/tree.ts';
 import { endOf, pathOf, type Units } from '../effects/units.ts';
+import { REVIEW_BRIEF } from '../outside/overhead.ts';
 import type { JobSettings } from './settings.ts';
 
 export type ReviewDeps = Pick<Env, 'log' | 'effects' | 'clock' | 'home' | 'fault'> & { settings: Settings; jobs: () => JobSettings; run: Run; units: Units; github: Pick<GithubWrites, 'comment'> };
@@ -20,7 +21,7 @@ const PREPARE_MS = 10 * 60_000;
 /** GitHub takes no longer comment. */
 const COMMENT_CHARS = 60_000;
 
-const brief = (d: Due): string => `Write-time review of pull request ${d.ref}, head ${d.head} against origin/${d.base}: read the change with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
+const brief = (d: Due): string => `${REVIEW_BRIEF}${d.ref}, head ${d.head} against origin/${d.base}: read the change with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
 It decides who may see money or who may delete or change data, it changes money, or it migrates the database. Reproduce every finding (failing test, command output, or an exact code path with its input); drop what you cannot reproduce. NOT OK only when a normal user doing normal daily work would hit it (wrong money, money seen or data changed by someone who may not, lost data, a broken main flow), or for a migration that could damage real data. Anything else is a one-line note.
 Do not commit, push, comment or label anything. Read no secret files beyond what local tests load. Stop everything you start.
 The first line of your answer is exactly \`write-time review: OK ${d.head}\` or \`write-time review: NOT OK ${d.head}\`. Then the findings, what you ran, and what you did not check.

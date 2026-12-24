@@ -19,6 +19,12 @@ Who made the call (coordinator, agent, reviewer) does not matter.
   work does not.
 - An agent has the matter of the call that launched it. Two things make it the person's: the card in its task name is one the
   person asked for (their words or the calls made for them named it), or a message from a turn of theirs gives it more to do.
+- A Codex run (a reviewer) has the matter of the call that started it, as an agent does. Its rollout names no launcher, so
+  what it is told is matched to the last `codex exec`, or script named `codex*.sh`, at most 20 minutes before: in the
+  folder the command spells out (`-C`, `cd`), else naming the numbers a script was given. A run in the copy of a card the
+  person asked for is theirs. A run nothing matches (a worker of its own) is judged by its own turns.
+- The write-time review Tiller starts itself (`jobs/review.ts`, `… pull request repo#n, …`) checks a result on its way to
+  the person: not overhead.
 
 **Which reason.** The first rule that holds decides.
 
@@ -39,7 +45,8 @@ Who made the call (coordinator, agent, reviewer) does not matter.
 - Every hook counts as the factory's, also one the person set up.
 - A command is recognised by its name. A wrapper script with another name is not seen.
 - A file written by a shell redirect is not seen as a result.
-- Codex rollouts name no launcher: a Codex session is judged by its own turns.
+- A Codex run started through a script with another name, or through a tool that is no shell command, is not matched.
+  Two runs in the same folder within 20 minutes may be matched to the later call.
 - While the reader runs live, a message to an agent may be read after the agent's own rows. Those rows keep the older matter.
 - Rows the reader had passed before this change are not judged. The page counts judged tokens only.
 - The page's steps are ten minutes. The line by the minute in the rail is gone.
@@ -51,7 +58,8 @@ Who made the call (coordinator, agent, reviewer) does not matter.
 npm run overhead -- ec93535f --until 2026-12-24T03:00 [--sample FILE [--salt WORD] [--blind] [--rows N]]
 ```
 
-It runs the reader's own code on the transcripts. `--blind` leaves out what the rules said, for the one who judges.
+It runs the reader's own code on the transcripts, and counts the Codex runs those sessions started. `--blind` leaves out
+what the rules said, for the one who judges.
 
 ## Baseline: session `ec93535f` with its agents, until 2026-12-24T03:00 UTC, 145.94M tokens
 
@@ -76,12 +84,26 @@ It runs the reader's own code on the transcripts. `--blind` leaves out what the 
 
 The old page showed this share in dollars; here all are in tokens.
 
+### With the reviewers
+
+The numbers above, which the user accepted, hold Claude Code only: the report read no Codex rollout, and the reader did
+not see what a newer rollout is told, so it judged none of their calls. Both are read now. The same session, same cut:
+
+| count | all tokens | overhead | share |
+|---|---|---|---|
+| accepted: Claude Code only | 145.94M | 27.11M | 18.6% |
+| with the 2 Codex runs the session started | 156.57M | 27.74M | 17.7% |
+
+One run was started by an inbox turn (a review, +0.63M inbox), one by the person's request. Claude Code's own calls are
+judged as before. Of 156.57M, the old count stays 76.67M: 49.0%.
+
 ## Spot check of 50 calls
 
 **47 right, 3 wrong (rows 3, 26, 35).** The bar is 47: the user took an independent AI check in place of a manual one,
 and on 12-24 accepted 47 of 50.
 
-The sample is the 50 calls with the lowest SHA-256 of `indep669-6` + id. Two AIs that did not write the rules (Sonnet 5.6,
+The sample is the 50 calls with the lowest SHA-256 of `indep669-6` + id, drawn from Claude Code's calls (before Codex
+runs were counted; the same salt now may draw a few others). Two AIs that did not write the rules (Sonnet 5.6,
 separate runs) read the transcripts with the user's words only. The first judged all 50 without the labels (`--blind`). It
 differed from the counter on 7 rows. The second ruled on those from the facts, not told who had said what.
 

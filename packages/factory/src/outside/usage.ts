@@ -8,7 +8,7 @@ import type { DataIn, EventIn } from '../contract/events.ts';
 import { quotaRef } from '../contract/ports.ts';
 import { Refused } from './net.ts';
 import { askClaudeQuota, home } from './read.ts';
-import { cardsIn, claudeRow, didOf, isFault, isWatch, sayKey, triggerOf, whyOf, type Did, type Handed, type Turn, type Why } from './overhead.ts';
+import { cardsIn, claudeRow, codexRunOf, didOf, isFault, isTillerReview, isWatch, sayKey, triggerOf, whyOf, type Did, type Handed, type Turn, type Why } from './overhead.ts';
 import type { Job } from './reader.ts';
 import type { Start } from './settings.ts';
 
@@ -18,11 +18,15 @@ type Tool = 'claude-code' | 'codex';
 /** A call as it was judged: `turn` is missing when the file was read from its middle. */
 type Judged = { turn?: string | undefined; why?: Why | undefined; trigger?: Why | undefined; fault?: boolean | undefined; did: Did };
 /** Per file: how far it was read, the last calls in it, and for Codex what its first rows said. */
-type Place = { at: number; calls: Record<string, { minute: string; use: Use } & Judged>; ref?: string; model?: string; cwd?: string; branch?: string | undefined; ours?: boolean; /** Its session was told. */ told?: boolean; /** An agent of a session: when its `.meta.json` was read, and whether it said the agent has ended. */ meta?: number; done?: boolean; turn?: Turn | undefined; /** An agent: the trigger of the turn that launched it, and how often it waited to learn it. */ from?: Why | undefined; waited?: number; /** Codex: what the tools did since the last count of tokens. */ did?: Did };
+type Place = { at: number; calls: Record<string, { minute: string; use: Use } & Judged>; ref?: string; model?: string; cwd?: string; branch?: string | undefined; ours?: boolean; /** Its session was told. */ told?: boolean; /** An agent of a session: when its `.meta.json` was read, and whether it said the agent has ended. */ meta?: number; done?: boolean; turn?: Turn | undefined; /** An agent: the trigger of the turn that launched it, and how often it waited to learn it. */ from?: Why | undefined; waited?: number; /** Codex: what the tools did since the last count of tokens. */ did?: Did; /** Codex: a call of another transcript started it. */ launched?: boolean };
+/** A call that started a Codex run: when, in which folder, and whose matter it hands on. */
+type Run = { at: string; dir?: string | undefined; names?: string[] | undefined; from: Why | '' };
+/** A rollout names no launcher: what it is told within this time of a call that runs Codex is that call's. A script may install first. */
+const RUN_MS = 20 * 60_000;
 /** The calls of one turn with one reason, in ten minutes. */
 type Part = { use: Use; ids: string[] };
-type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name. */ asked: Record<string, 1>; sent: Record<string, number> };
-type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `card`: the card in its task name; `say`: a message to an agent. */ launches: { id: string; watch: boolean; card?: string | undefined; say?: string | undefined }[]; /** Cards its tools were given. */ names: string[] };
+type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name. */ asked: Record<string, 1>; runs: Run[]; sent: Record<string, number> };
+type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `card`: the card in its task name; `say`: a message to an agent. */ launches: { id: string; watch: boolean; card?: string | undefined; say?: string | undefined }[]; /** Cards its tools were given. */ names: string[]; /** Codex runs its commands start. */ runs: Pick<Run, 'dir' | 'names'>[] };
 const zero = (): Use => ({ input: 0, output: 0, cache_read: 0, cache_create: 0, calls: 0, usd: 0 });
 
 const MIN = 60_000;
@@ -63,14 +67,26 @@ function claudeCall(line: string, ref: string, ours: (cwd: string) => boolean): 
     return [{ id: x.id, watch: i.run_in_background === true && isWatch(x.input), card, say: x.name === 'SendMessage' && typeof i.message === 'string' ? sayKey(i.message) : undefined }];
   });
   const names = tools.length ? cardsIn(JSON.stringify(tools.map((x) => x.input))) : [];
-  return { id: d.message.id, ref, model: d.message.model, at: new Date(at).toISOString(), use, cwd: d.cwd ?? '', branch: d.gitBranch, did, launches, names };
+  const runs = tools.flatMap((x) => codexRunOf(x.input, d.cwd ?? '') ?? []);
+  return { id: d.message.id, ref, model: d.message.model, at: new Date(at).toISOString(), use, cwd: d.cwd ?? '', branch: d.gitBranch, did, launches, names, runs };
 }
 
 /** What a row of a rollout says about the turn and what its tools did; the next count of tokens takes it. */
-function codexTurn(type: string | undefined, p: Record<string, unknown>, place: Place, at: string): void {
-  if (type === 'event_msg' && p.type === 'user_message') {
-    const t = triggerOf(String(p.message ?? '').trimStart(), '', false);
-    if (t) place.turn = { id: at, ...t };
+function codexTurn(type: string | undefined, p: Record<string, unknown>, place: Place, at: string, runs: Run[]): void {
+  // newer rollouts tell it as a completed item, older ones as a message of its own
+  const item = p.type === 'item_completed' ? (p.item as { type?: string; content?: { text?: string }[] } | undefined) : undefined;
+  if (type === 'event_msg' && (p.type === 'user_message' || item?.type === 'UserMessage')) {
+    const text = String(item ? (item.content ?? []).map((c) => c.text ?? '').join(' ') : (p.message ?? '')).trimStart();
+    const t = triggerOf(text, '', false);
+    if (t) {
+      // one that names the folder says more than one that does not, then the latest
+      const run = isTillerReview(text) ? undefined : runs
+        .filter((r) => r.at <= at && Date.parse(at) - Date.parse(r.at) <= RUN_MS && (!r.dir || r.dir === place.cwd) && (r.names ?? []).every((n) => new RegExp(`(?<!\\d)${n}(?!\\d)`).test(text)))
+        .sort((a, b) => Number(!!b.dir) - Number(!!a.dir) || b.at.localeCompare(a.at))[0];
+      if (run) place.launched = true;
+      const why = t.why ?? (run?.from || undefined);
+      place.turn = { id: at, ...(why ? { why } : {}) };
+    }
   }
   if (type !== 'response_item') return;
   if (p.type === 'function_call' || p.type === 'custom_tool_call' || p.type === 'local_shell_call') {
@@ -89,12 +105,12 @@ function codexTurn(type: string | undefined, p: Record<string, unknown>, place: 
 }
 
 /** One line of a rollout. The first rows name the session, its folder and its model. */
-function codexRow(line: string, place: Place, ours: (cwd: string) => boolean): { call?: Call; quota?: EventIn[] } {
+function codexRow(line: string, place: Place, ours: (cwd: string) => boolean, runs: Run[]): { call?: Call; quota?: EventIn[] } {
   const { type, timestamp, payload: p = {} } = JSON.parse(line) as { type?: string; timestamp?: string; payload?: Record<string, unknown> };
   const at = Date.parse(timestamp ?? '');
   if (type === 'session_meta') Object.assign(place, { ref: `codex:${String(p.id ?? p.session_id)}`, cwd: String(p.cwd ?? ''), branch: (p.git as { branch?: string } | undefined)?.branch, ours: ours(String(p.cwd ?? '')) });
   if (type === 'turn_context' && typeof p.model === 'string') place.model = p.model;
-  if (at) codexTurn(type, p, place, new Date(at).toISOString());
+  if (at) codexTurn(type, p, place, new Date(at).toISOString(), runs);
   if (type === 'event_msg' && p.type === 'token_count' && p.rate_limits && at) {
     // the plan belongs to the account: any session tells it
     const windows = Object.values(p.rate_limits as Record<string, { used_percent?: number; window_minutes?: number; resets_at?: number } | null>);
@@ -113,7 +129,7 @@ function codexRow(line: string, place: Place, ours: (cwd: string) => boolean): {
   use.usd = codexUsd(model, use);
   const did = place.did ?? {};
   delete place.did;
-  return { call: { id, ref: place.ref, model, at: new Date(at).toISOString(), use, cwd: place.cwd ?? '', branch: place.branch, did, launches: [], names: [] } };
+  return { call: { id, ref: place.ref, model, at: new Date(at).toISOString(), use, cwd: place.cwd ?? '', branch: place.branch, did, launches: [], names: [], runs: [] } };
 }
 
 /** Calls `row` with every whole line after `place.at`. A line still being written is read again next time. */
@@ -149,7 +165,7 @@ const metaOf = (transcript: string): Promise<{ card?: string | undefined; launch
 const WAITS = 2;
 
 export class Usage {
-  private state: State = { files: {}, minutes: {}, due: {}, turns: {}, launches: {}, asked: {}, sent: {} };
+  private state: State = { files: {}, minutes: {}, due: {}, turns: {}, launches: {}, asked: {}, runs: [], sent: {} };
   private saved: string | undefined;
   private savedAt = 0;
   private started = false;
@@ -225,11 +241,16 @@ export class Usage {
     this.paths = all.flat().filter((p) => this.o.only?.(p.path) ?? true);
   }
 
+  /** The Codex sessions that a call of a transcript read here started. */
+  launched(): Set<string> {
+    return new Set(Object.values(this.state.files).flatMap((p) => (p.launched && p.ref ? [p.ref] : [])));
+  }
+
   async read(): Promise<EventIn[]> {
     if (!this.started) {
       const text = await readFile(this.file, 'utf8').catch(() => '');
       // a state of an older version has no turns
-      if (text) this.state = { turns: {}, launches: {}, asked: {}, ...(JSON.parse(text) as Omit<State, 'turns' | 'launches' | 'asked'>) };
+      if (text) this.state = { turns: {}, launches: {}, asked: {}, runs: [], ...(JSON.parse(text) as Omit<State, 'turns' | 'launches' | 'asked' | 'runs'>) };
       for (const k of Object.keys(this.state.minutes)) this.changed.add(k);
       this.started = true;
     } else await this.save();
@@ -240,10 +261,13 @@ export class Usage {
     const next: typeof this.paths = [];
     let left = AT_ONCE;
     const looked = await Promise.all(this.paths.map(async (p) => ({ ...p, st: await stat(p.path).catch(() => undefined) })));
-    // the newest first: today is right before the month is
-    for (const { path, tool, st } of looked.sort((a, b) => (b.st?.mtimeMs ?? 0) - (a.st?.mtimeMs ?? 0))) {
+    // Claude Code first, as its calls say who started a Codex run; else the newest first: today is right before the month is
+    let held = false;
+    for (const { path, tool, st } of looked.sort((a, b) => Number(a.tool === 'codex') - Number(b.tool === 'codex') || (b.st?.mtimeMs ?? 0) - (a.st?.mtimeMs ?? 0))) {
       if (!st || st.mtimeMs < Date.parse(this.floor)) continue;
       if (st.mtimeMs > this.now() - 3_600_000) next.push({ path, tool });
+      // an agent that waits for its own launch may have started one
+      if (held && tool === 'codex') continue;
       const name = relative(homedir(), path);
       if (left <= 0 || this.state.files[name]?.at === st.size) continue;
       const place = (this.state.files[name] ??= { at: 0, calls: {} });
@@ -252,7 +276,10 @@ export class Usage {
       if (place.at === 0 && meta.launch) {
         const from = this.state.launches[meta.launch];
         // its parent may be read after it in this look: what an agent does counts as what launched it
-        if (from === undefined && (place.waited = (place.waited ?? 0) + 1) <= WAITS) continue;
+        if (from === undefined && (place.waited = (place.waited ?? 0) + 1) <= WAITS) {
+          held = true;
+          continue;
+        }
         place.from = from === 'watch' ? 'inbox' : from || undefined;
       }
       left -= st.size - place.at;
@@ -269,7 +296,7 @@ export class Usage {
             }
             return;
           }
-          const r = tool === 'codex' ? codexRow(line, place, this.ours) : { call: claudeCall(line, `claude-code:${id[1]}${id[2] ? `/${id[2]}` : ''}`, this.ours) };
+          const r = tool === 'codex' ? codexRow(line, place, this.ours, this.state.runs) :{ call: claudeCall(line, `claude-code:${id[1]}${id[2] ? `/${id[2]}` : ''}`, this.ours) };
           if (r.call) {
             const why = place.turn?.why;
             if (!why && !id[2]) this.ask(r.call.names);
@@ -277,6 +304,11 @@ export class Usage {
               // a task on a card the person asked for is theirs, whatever woke the one who hands it on
               this.state.launches[launch] = watch ? 'watch' : card && this.state.asked[card] ? '' : (why ?? '');
               if (say && !why) this.state.launches[say] = '';
+            }
+            for (const { dir, names } of r.call.runs) {
+              // as for an agent: a run in the copy of a card the person asked for is theirs
+              const card = dir ? didOf('Edit', { file_path: `${dir}/x` }).card : undefined;
+              this.state.runs.push({ at: r.call.at, dir, names, from: card && this.state.asked[card] ? '' : (why ?? '') });
             }
             this.add(r.call, place);
           }
@@ -357,6 +389,7 @@ export class Usage {
       out.push({ kind: 'turn_use', ref, at, src: `${told}${n ? `:${n}` : ''}`, data: { tool: ref.split(':')[0] as string, model, turn, ...(why === '-' ? {} : { why: why as Why }), ids: part.ids.slice(0, 20), ...part.use, usd: Math.round(part.use.usd * 1e6) / 1e6 } });
     }
     for (const k of Object.keys(this.state.launches).slice(0, -20_000)) delete this.state.launches[k];
+    this.state.runs.splice(0, this.state.runs.length - 2000);
     return out;
   }
 
