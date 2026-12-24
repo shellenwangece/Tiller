@@ -6,7 +6,7 @@ import { BEACON, keyOf } from '../decisions/words.ts';
 import { numbered } from '../decisions/Decisions.tsx';
 import type { DemoState } from '../demo/Demo.tsx';
 import { HOLDERS, HOLDER_WORD } from '../factory/Drawer.tsx';
-import { known, pct, since } from '../format.ts';
+import { ago, known, pct, since } from '../format.ts';
 import { shortNames } from '../readonly/words.ts';
 import { waitedFor } from '../release/Journey.tsx';
 import { bayIds } from './bays.ts';
@@ -18,7 +18,7 @@ import { aiName, aiOn, ROLE } from './who.ts';
 
 type Equipment = NonNullable<WorldInput['equipment']>[number];
 /** How many of what runs on a machine its sign names; the rest is a count. */
-const RUNS_CAP = 3;
+const RUNS_CAP = 6;
 /** Compose project names a machine may report for an environment name. */
 const ENV_GROUP: Record<string, string> = { production: 'prod', staging: 'test' };
 /** The station of the one-line plate for a kind of station. */
@@ -237,7 +237,11 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       const free = layout.bays && worst && known(worst.free_gb) ? ` ${t('剩')} ${Math.round(worst.free_gb.v)}G` : '';
       const disk = `${t('磁盘')} ${sh(m.worst_disk, (v) => pct(v.used_pct), o).text}${known(m.worst_disk) ? ` ${m.worst_disk.v.mount}` : ''}${free}`;
       const cpu = `CPU ${sh(m.cpu_pct, pct, o).text}`;
-      return { id, label: name, text: layout.benchSlots ? `${disk} · ${t('内存')} ${sh(m.mem_used_pct, pct, o).text}${layout.bays ? ` · ${cpu}` : ''}` : cpu, state: machineTone(m) || ('ok' as const), ...on, ...(known(m.cpu_pct) && m.freshness !== 'stale' ? { cpu: m.cpu_pct.v } : {}), ...(jobs.length ? { jobs } : {}), ...(id === local?.name ? { bayed: true } : {}), ...lit(`machine:${id}`) };
+      // a platform's sign carries every reading of its machine: the other disks, what is free, disk wait and when it was read
+      const others = m.disks.filter((d) => d !== worst).map((d) => `${d.mount} ${sh(d.used_pct, pct, o).text}${known(d.free_gb) ? ` ${t('剩')} ${Math.round(d.free_gb.v)}G` : ''}`);
+      const avail = known(m.mem_avail_gb) ? ` ${t('剩')} ${Math.round(m.mem_avail_gb.v)}G` : '';
+      const readings = [disk, ...others, `${t('内存')} ${sh(m.mem_used_pct, pct, o).text}${avail}`, cpu, `${t('磁盘等待')} ${sh(m.iowait_pct, pct, o).text}`, ...(known(m.age_s) ? [ago(m.age_s.v, t)] : [])];
+      return { id, label: name, text: layout.bays ? readings.join(' · ') : layout.benchSlots ? `${disk} · ${t('内存')} ${sh(m.mem_used_pct, pct, o).text}` : cpu,state: machineTone(m) || ('ok' as const), ...on, ...(known(m.cpu_pct) && m.freshness !== 'stale' ? { cpu: m.cpu_pct.v } : {}), ...(jobs.length ? { jobs } : {}), ...(id === local?.name ? { bayed: true } : {}), ...lit(`machine:${id}`) };
     }),
     fxWords: fxWords(t),
     ...(j?.stages.some((s) => s.state === 'running' && s.source !== 'gate') ? { releasing: true } : {}),

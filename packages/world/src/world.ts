@@ -171,7 +171,7 @@ export type WorldOptions = {
 };
 
 type Ent = { n: string; x: number; y: number; z: number; sc: number; p: number; dyn?: boolean; bob?: boolean; yb?: number; dot?: string; /** The dot blinks: the thing runs now. */ blink?: boolean; bias?: number; hide?: boolean; fn?: () => void; dotY?: number; /** An alert ring round the thing. */ alert?: string; /** An animated sprite that holds its first frame (a station nobody works at). */ still?: boolean };
-type Pin = { d: HTMLDivElement; x: number; y: number; z: number; k: string; pr: number; w: number; h: number; sx?: number; sy?: number; cx?: number; ty?: number; gone?: boolean; /** Hidden, not moved, when it would cover another label. */ drop?: boolean; /** Hangs under its point instead of standing on it. */ below?: boolean };
+type Pin = { d: HTMLDivElement; x: number; y: number; z: number; k: string; pr: number; w: number; h: number; sx?: number; sy?: number; cx?: number; ty?: number; gone?: boolean; /** Hidden, not moved, when it would cover another label. */ drop?: boolean; /** Hangs under its point instead of standing on it. */ below?: boolean; /** Its middle, not its foot, is at its point. */ centred?: boolean; /** Stands left of its point. */ left?: boolean };
 type Truck = { e: Ent; li: number; si: number; bad: boolean; hx?: number; hz?: number };
 /** A building on a lot of the yard: a connected site, a group of services, or the acceptance room. */
 type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'; units: string[]; e: Ent; pin: Pin | null };
@@ -182,6 +182,8 @@ type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?:
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
+/** This much floor in front of a platform's cabinets holds its sign. */
+const BARE = 10;
 /** The edge colour of a machine's platform and of its sign, by its place. */
 const HOST_COL = ['#2aa5b8', '#7a8bd6', '#b68a5c', '#5aa66a', '#c0739a', '#8892a8'];
 /** A mark inside the state dot, so a state is never told by colour alone. */
@@ -534,7 +536,13 @@ export class World {
     if (o.layout.heavySlots?.length) {
       const h = o.layout.heavySlots;
       const mid = h[Math.floor((h.length - 1) / 2)] as Vec3;
-      this.heavyPin = this.pin('mtag heavy', '', mid[0], 0.4, mid[2] + 3.2, 4);
+      // on a platform it lists what runs in the bays, so it stands beside the platform and covers nothing on it
+      const bay = o.layout.bays?.find((b) => mid[0] > b.box[0] && mid[0] < b.box[2] && mid[2] > b.box[1] && mid[2] < b.box[3]);
+      this.heavyPin = bay ? this.pin('mtag heavy list', '', bay.box[0], 0.9, h.reduce((a, v) => a + v[2], 0) / h.length, 4) : this.pin('mtag heavy', '', mid[0], 6.5, mid[2], 4);
+      if (bay) {
+        this.heavyPin.left = this.heavyPin.centred = true;
+        this.heavyPin.d.style.borderTopColor = HOST_COL[(o.layout.bays ?? []).indexOf(bay) % HOST_COL.length] as string;
+      }
       this.heavyPin.d.style.display = 'none';
       this.press(this.heavyPin.d, () => this.o.onHeavy?.());
     }
@@ -737,7 +745,8 @@ export class World {
       // a close-up shows its zones whole: pills and signs stand out past the geometry, so keep a margin of pixels, centred in the free area
       const px = this.o.touch ? 16 : 110;
       const pt = this.o.touch ? 40 : 70;
-      const pb = this.o.touch ? 12 : 40;
+      // the front row of platforms hangs its signs below them
+      const pb = this.o.touch ? 12 : this.o.layout.bays && this.viewId === 'room' ? 90 : 40;
       // a close-up of a small area stays a close-up, not a magnifier: at most 2.6 times the scale of the whole plant
       const whole = this.viewId === 'all' || this.o.touch ? null : this.fitAll(this.o.frame?.(false) ?? f);
       const K = Math.max(0.3, Math.min((f.w - 2 * px) / (r - l), (f.h - pt - pb) / (b - t), whole ? whole.K * 2.6 : Infinity));
@@ -928,9 +937,9 @@ export class World {
           return;
         }
         // a label never leaves the stage sideways
-        p.cx = Math.max(p.w / 2 + 4, Math.min(right - p.w / 2 - 4, p.sx as number));
+        p.cx = Math.max(p.w / 2 + 4, Math.min(right - p.w / 2 - 4, (p.sx as number) - (p.left ? p.w / 2 + 8 : 0)));
         const x = p.cx - p.w * 0.5;
-        const own = (p.sy as number) - (p.below ? 0 : p.h);
+        const own = (p.sy as number) - (p.below ? 0 : p.centred ? p.h / 2 : p.h);
         let y = own;
         let n = 0;
         // a small chip that would cover another label is hidden, not moved (no stacked diagonal of chips); a
@@ -1229,9 +1238,12 @@ export class World {
     want.forEach((m, i) => {
       const bay = bays?.find((b) => b.id === m.id);
       const at = bay ? bay.machine : (slots[i] as Vec3);
-      // the back row's signs stand behind it, those of the rows in front hang below them: no sign over a machine
-      const below = !!bay && bay.box[1] > Math.min(...(bays ?? []).map((b) => b.box[1])) + 4;
-      const sign: Vec3 = bay ? [(bay.box[0] + bay.box[2]) / 2, below ? 0.9 : 4.2, below ? bay.box[3] : bay.box[1] + 0.6] : [at[0], at[1] + 7.5 * sc, at[2]];
+      // a platform with bare floor in front of its cabinets carries its sign there; else the back row's signs stand behind
+      // it and those of the rows in front hang below them: no sign over a machine
+      const front = bay ? Math.max(bay.machine[2], ...bay.racks.map((r) => r[2])) : 0;
+      const bare = !!bay && bay.box[3] - front >= BARE && !this.bays.some((h) => h.at[0] > bay.box[0] && h.at[0] < bay.box[2] && h.at[2] > bay.box[1] && h.at[2] < bay.box[3]);
+      const below = !!bay && !bare && bay.box[1] > Math.min(...(bays ?? []).map((b) => b.box[1])) + 4;
+      const sign: Vec3 = !bay ? [at[0], at[1] + 7.5 * sc, at[2]] : [(bay.box[0] + bay.box[2]) / 2, below || bare ? 0.9 : 6, bare ? (front + bay.box[3]) / 2 + 2 : below ? bay.box[3] : bay.box[1] + 0.6];
       keepM.add(m.id);
       let have = this.machines.get(m.id);
       if (!have) {
@@ -1241,12 +1253,12 @@ export class World {
         this.machines.set(m.id, have);
       }
       Object.assign(have.e, { x: at[0], y: at[1], z: at[2], n: m.state === 'bad' ? 'machine0' : 'machine' });
-      Object.assign(have.pin, { x: sign[0], y: sign[1], z: sign[2], below });
+      Object.assign(have.pin, { x: sign[0], y: sign[1], z: sign[2], below, centred: bare });
       have.pin.d.className = `mtag ${bay ? 'bay ' : ''}${m.state}${m.alert ? ` al-${m.alert}` : ''}`;
       if (bay) have.pin.d.style.borderTopColor = HOST_COL[bays!.indexOf(bay) % HOST_COL.length] as string;
       if (m.alert) have.e.alert = ALERT_COLOR[m.alert];
       else delete have.e.alert;
-      this.setPin(have.pin,`<i>${GLYPH[m.state]}</i>${esc(m.label)}<b>${m.text.split(' · ').map((x) => `<span>${esc(x)}</span>`).join(' · ')}</b>${m.runs ? `<p>${esc(m.runs)}</p>` : ''}${!bays && i === want.length - 1 && extra > 0 ? `<u>+${extra}</u>` : ''}`);
+      this.setPin(have.pin, `<i>${GLYPH[m.state]}</i>${esc(m.label)}<b>${m.text.split(' · ').map((x) => `<span>${esc(x)}</span>`).join(' · ')}</b>${m.runs ? `<p>${m.runs.split(' · ').map((x) => `<span>${esc(x)}</span>`).join(' · ')}</p>` : ''}${!bays && i === want.length - 1 && extra > 0 ? `<u>+${extra}</u>` : ''}`);
     });
     for (const [id, m] of this.machines) {
       if (keepM.has(id)) continue;
@@ -1328,8 +1340,10 @@ export class World {
     this.bayUsed = h ? h.used : 0;
     this.baySlots = new Set((h?.jobs ?? []).map((j) => j.slot));
     if (this.heavyPin) {
-      this.heavyPin.d.className = `mtag heavy${h && h.queued ? ' warn' : ''}`;
-      this.setPin(this.heavyPin, h ? `<i></i>${esc(h.label)}<b>${h.used} / ${h.total}</b>${h.queued ? `<u>${esc(h.queue)}</u>` : ''}` : '');
+      this.heavyPin.d.className = `mtag heavy${this.heavyPin.left ? ' list' : ''}${h && h.queued ? ' warn' : ''}`;
+      // the jobs one by one, in words: under the pictures on the floor there is room for their cards only
+      const jobs = this.heavyPin.left && h?.jobs?.length ? `<ol>${[...h.jobs].sort((a, b) => a.slot - b.slot).map((j) => `<li><s style="background:${FX_COLOR[j.kind]}"></s>${esc([input.fxWords?.[j.kind] ?? j.kind, j.card].filter(Boolean).join(' '))}</li>`).join('')}</ol>` : '';
+      this.setPin(this.heavyPin, h ? `<i></i>${esc(h.label)}<b>${h.used} / ${h.total}</b>${h.queued ? `<u>${esc(h.queue)}</u>` : ''}${jobs}` : '');
     }
     this.gateHot = input.beacons.some((b) => b.station === 'release');
     this.pallet.forEach((e, i) => (e.hide = i >= (input.waiting ?? 0)));

@@ -13,6 +13,7 @@
 
 ### Added
 
+- The machine room has one named platform per physical machine, with its CI runners, readings and what runs on it; what holds a heavy slot is listed by name and card beside that machine's platform (REQ-657).
 - `card-stuck` also names a card under `等条件` that waited 4 h for the test site or 24 h for other cards. It says nothing of the card that waits when the awaited card is with you or an outside person: that one is already asked for. Every reason to wait names its limit or what watches it; a new one without does not compile (REQ-653).
 - The project switch shows up to four projects side by side and becomes a drop-down list from five on, on the desk and the phone page (REQ-659).
 - Both home pages show the version line (REQ-651): where production, the release branch, the test site and the test branch stand, with `今晚要上线`, `验收中` and `排队中` under it (`docs/release-line.md`).

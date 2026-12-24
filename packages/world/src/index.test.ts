@@ -51,6 +51,11 @@ describe('each machine has its own platform (REQ-657)', () => {
       }
     }
   });
+  test('no two heavy bays stand close enough for their pictures to cover each other', () => {
+    const h = multiLineLayout({ lines: [{ id: 'x' }], stations: st, machines }).heavySlots!;
+    expect(h).toHaveLength(8);
+    for (const [i, a] of h.entries()) for (const b of h.slice(i + 1)) expect(Math.hypot(a[0] - b[0], a[2] - b[2])).toBeGreaterThan(3);
+  });
 });
 
 describe('world layout', () => {

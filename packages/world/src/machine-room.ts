@@ -10,7 +10,7 @@ export type Job = { kind: JobKind; /** The card it works on, when that is known.
 
 type Spot = { x: number; y: number; z: number };
 type Kind = { kind: FxKind; card?: string; n?: number; tip?: string };
-type Unit = { at: Spot; kinds: Kind[]; /** undefined: no fan. */ cpu?: number | null; warn?: boolean; flicker?: boolean; raised?: boolean; /** A heavy bay: smaller, and every second one's picture further in front. */ bay?: 'low' | 'high'; /** Its fan stands here, from the cabinet's middle. */ fanAt?: [number, number]; fanTip?: string; /** Said over the cabinet itself. */ tip?: string };
+type Unit = { at: Spot; kinds: Kind[]; /** undefined: no fan. */ cpu?: number | null; warn?: boolean; flicker?: boolean; raised?: boolean; /** A heavy bay on a platform: a smaller picture. */ bay?: boolean; /** Its job is written on the heavy bays' sign: only the card under its picture. */ listed?: boolean; /** Its fan stands here, from the cabinet's middle. */ fanAt?: [number, number]; fanTip?: string; /** Said over the cabinet itself. */ tip?: string };
 type Parcel = { card?: string; kind: JobKind; tip?: string; to: Spot; from: Spot; t0: number; back?: boolean };
 
 /** Seconds a parcel takes between its crate and its cabinet. */
@@ -41,7 +41,7 @@ export class MachineRoom {
       if (!at) continue;
       bayed.add(j.slot);
       const what = { kind: j.kind, ...(j.card ? { card: j.card } : {}), ...(j.tip ? { tip: j.tip } : {}) };
-      units.push({ at: { x: at[0], y: platforms ? 1.2 : 2.6, z: at[2] }, kinds: [what], ...(platforms ? { bay: j.slot % 2 ? ('low' as const) : ('high' as const) } : {}) });
+      units.push({ at: { x: at[0], y: platforms ? 1.2 : 2.6, z: at[2] }, kinds: [what], ...(platforms ? { bay: true, listed: true } : {}) });
       parcels.set(`bay:${j.slot}`, { ...what, to: { x: at[0], y: 0.9, z: at[2] + 1.4 } });
     }
     this.slots = bays;
@@ -178,12 +178,17 @@ export class MachineRoom {
         if (u.cpu !== null && u.cpu > 90) smoke(c, fx, fy - 0.3 * K, Math.max(4, 0.5 * K), t);
         hit(x + dx, 1.1, z + dz, 1.8, 1.4, u.fanTip);
       }
-      const [up, front] = u.raised ? [2.6, 0.9] : u.bay === 'high' ? [0.9, 4.4] : u.bay ? [0.9, 1.4] : [0.9, 1.9];
-      const bx = w.SX(x, y + up, z + front);
-      const by = w.SY(x, y + up, z + front);
+    }
+    // the pictures last, over every fan and ring
+    for (const u of this.units) {
+      const { x, y, z } = u.at;
+      // a unit on a platform (it has `fanAt`) shows above and left of the first rack, clear of that rack's words
+      const [side, up, front] = u.raised ? [0, 3.1, 0.9] : u.bay ? [0, 1.4, 0.4] : u.fanAt ? [-1, 5, 0.9] : [0, 0.9, 1.9];
+      const bx = w.SX(x + side, y + up, z + front);
+      const by = w.SY(x + side, y + up, z + front);
       const size = u.bay ? r * 0.8 : r;
       u.kinds.forEach((k, i) => {
-        const text = this.tagText(k, r);
+        const text = this.tagText(k, r, u.listed);
         const wide = Math.max(2 * size, text ? this.tagWidth(text, r) : 0);
         badges.push({ k, x: bx + (i - (u.kinds.length - 1) / 2) * r * 2.2, y: by, size, wide, high: text ? size * 2.55 + this.tagSize(r) * 0.75 : 2 * size, text });
       });
@@ -219,8 +224,8 @@ export class MachineRoom {
   }
 
   /** What stands under a badge: what it is, how many, on which card. Only where there is room for words. */
-  private tagText(k: Kind, r: number): string {
-    return r < 13 ? '' : [this.words[k.kind], k.n && k.n > 1 ? `×${k.n}` : '', k.card].filter(Boolean).join(' ');
+  private tagText(k: Kind, r: number, cardOnly = false): string {
+    return r < 13 ? '' : [cardOnly ? '' : this.words[k.kind], k.n && k.n > 1 ? `×${k.n}` : '', k.card].filter(Boolean).join(' ');
   }
 
   private tagSize(r: number): number {

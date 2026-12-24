@@ -38,6 +38,8 @@ const ROW = 22;
 const STEP = 17;
 /** A machine's platform is this wide, with the gap to the next; the machine room holds two or three side by side. */
 const BAY_DX = 19;
+/** Between the two rows of heavy bays: the front row's pictures stay under the back row's card keys. */
+const ROW_GAP = 5.6;
 /** The belt of line `li` bends this far (z) inside the machine room, so lines do not run as parallel copies. */
 const BEND = [3, -3, 0, 2];
 const BENCH_DX = 10.5;
@@ -199,7 +201,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const half = (room.x1 - room.x0) / bayCols;
     const all = o.machines ?? [];
     const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
-    const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 7 : 0);
+    const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0);
     let gap = 0;
     for (let i = 0; i < all.length; i += bayCols) {
       const pair = all.slice(i, i + bayCols);
@@ -215,7 +217,9 @@ export function multiLineLayout(o: MultiLineInput): Layout {
         const racks = Array.from({ length: m.runners }, (_, r) => [x0 + 6.4 + (r % 4) * 3.4, 0, zTop + 4.4 + Math.floor(r / 4) * 3.8] as Vec3);
         bays.push({ id: m.id, box: [x0, zTop, x0 + half - 1.2, zTop + d], machine: [x0 + 2.4, 0, zTop + 4.4], racks });
         if (up !== null) for (const at of racks.slice(0, 4)) branches.push([[at[0], 0, up], [at[0], 0, at[2] - 1.6]]);
-        for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 2 + h * ((half - 5.2) / Math.max(1, slotsOf(m) - 1)), 0, zTop + d - 5.2]); // the next row's racks stand tall in front of this edge
+        // four bays to a row, so each one's picture stands clear of the next
+        const rows = Math.ceil(slotsOf(m) / 4);
+        for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 3 + (h % 4) * ((half - 7.2) / 3), 0, zTop + d - 3.8 - ROW_GAP * (rows - 1 - Math.floor(h / 4))]); // the next row's racks stand tall in front of this edge
       });
     }
   }
@@ -331,7 +335,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       { id: 'all', label: '全景', zones: 'all' },
       { id: 'benches', label: 'AI 工位', zones: ['meet', 'bench'] },
       { id: 'front', label: '前段', zones: ['hall', 'gates'] },
-      { id: 'room', label: '机房', zones: ['gates', 'room'], ...(bays.length ? { box: [Math.min(...bays.map((b) => b.box[0])) - 1, Math.min(...bays.map((b) => b.box[1])) - 3, Math.max(...bays.map((b) => b.box[2])) + 1, Math.max(...bays.map((b) => b.box[3])) + 1] as [number, number, number, number] } : {}) },
+      { id: 'room', label: '机房', zones: ['gates', 'room'], ...(bays.length ? { box: [Math.min(...bays.map((b) => b.box[0])) - 1, Math.min(...bays.map((b) => b.box[1])),Math.max(...bays.map((b) => b.box[2])) + 1, Math.max(...bays.map((b) => b.box[3])) + 1] as [number, number, number, number] } : {}) },
       ...(campus ? [{ id: 'test', label: '测试站', zones: runs.map((r) => r.id) }] : []),
       ...(gateStep || hallBox ? [{ id: 'back', label: '发布', zones: campus ? ['release', ...side.map((z) => z.id)] : [...runs.map((r) => r.id), 'prod'], ...(cut ? { keep: ['south'] } : {}) }] : []),
     ],
