@@ -13,11 +13,11 @@ const QUEUED_MS = 6 * 3_600_000;
 /** Somebody looks at the test site now. A card says itself that it does not need it, or its merges are elsewhere. */
 export const verifierThere = (log: Log, repo: string): boolean => log.all(`SELECT l.card FROM lease l JOIN card c ON c.card = l.card WHERE l.end_pos IS NULL AND (l.role = 'verify' OR l.role = 'person' AND c.state = 'to_verify')
     AND NOT EXISTS (SELECT 1 FROM field f WHERE f.card = l.card AND f.name = 'deploy' AND f.value = 'none')
-    AND (EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card AND m.repo = ?1) OR NOT EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card))`, repo).length > 0;
+    AND (EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card AND m.repo = ?1 AND NOT m.hot) OR NOT EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card))`, repo).length > 0;
 
 export function testSite(log: Log, t: Target, now: number): Site {
   const { id: repo, base } = t.repo;
-  const merged = log.all(`SELECT m.card, min(m.at) AS at FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND m.on_test = 0 AND c.state NOT IN ('done', 'dropped') GROUP BY m.card ORDER BY 2, 1`, repo);
+  const merged = log.all(`SELECT m.card, min(m.at) AS at FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND m.on_test = 0 AND NOT m.hot AND c.state NOT IN ('done', 'dropped') GROUP BY m.card ORDER BY 2, 1`, repo);
   const waiting = merged.map((r) => ({ key: String(r.card), title: titleOf(log, String(r.card)), merged_at: String(r.at) }));
   const runs = log.all(`SELECT data ->> 'state' AS state, data ->> 'sha' AS sha, min(at) AS first, max(pos) AS pos FROM event WHERE kind = 'run' AND data ->> 'repo' = ?1 AND data ->> 'what' = 'deploy' AND data ->> 'branch' = ?2 GROUP BY ref`, repo, base);
   const ours = log.all(`SELECT ref, at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE 'deploy.test:%'`);
@@ -41,6 +41,6 @@ export function testSite(log: Log, t: Target, now: number): Site {
   const late = waiting.filter((w) => age(w) > OVERDUE_H);
   return {
     decision, waiting, overdue: { overdue: late.length > 0, oldest_h: Math.floor(Math.max(0, ...waiting.map(age))), items: late.map((w) => w.key).sort() },
-    verifiable: log.all(`SELECT DISTINCT m.card FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND c.state = 'to_verify' AND c.on_test = 1 AND c.verifying_since IS NULL ORDER BY 1`, repo).map((r) => String(r.card)), ...(last ? { last_deploy_at: last } : {}),
+    verifiable: log.all(`SELECT DISTINCT m.card FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND NOT m.hot AND c.state = 'to_verify' AND c.on_test = 1 AND c.verifying_since IS NULL ORDER BY 1`, repo).map((r) => String(r.card)), ...(last ? { last_deploy_at: last } : {}),
   };
 }

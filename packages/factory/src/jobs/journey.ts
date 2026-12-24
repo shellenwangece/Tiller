@@ -25,7 +25,7 @@ export function changesOf(log: Log, env: string): { sha: string; at: string }[] 
 }
 export const newest = (log: Log, t: Target, branch: string, states: string[]): { ref: string; sha: string | null; at: string } | undefined => {
   const p = log.one(`SELECT p.ref, p.merge_sha, p.at, max(p.at) AS last, (SELECT min(at) FROM event f WHERE f.kind = 'pull' AND f.ref = p.ref) AS first FROM pull p JOIN event e ON e.pos = p.pos
-    WHERE p.repo = ?1 AND e.data ->> 'base' = ?2 AND p.state IN (SELECT value FROM json_each(?3))`, t.repo.id, branch, JSON.stringify(states));
+    WHERE p.repo = ?1 AND e.data ->> 'base' = ?2 AND p.state IN (SELECT value FROM json_each(?3)) AND p.ref NOT IN (SELECT ref FROM hot)`, t.repo.id, branch, JSON.stringify(states));
   return p?.ref ? { ref: String(p.ref), sha: p.merge_sha as string | null, at: String(states.includes('merged') ? p.at : p.first) } : undefined;
 };
 
@@ -118,7 +118,7 @@ export function journeyOf(log: Log, settings: Settings, t: Target, branch: strin
     return { key: w.card, title: titleOf(log, w.card), verified: true, station: place('gate', 'done'), since: w.since, ...(step ? { step } : {}) };
   });
   const outside: Journey['outside'] = [];
-  for (const c of log.all(`SELECT c.card, c.on_test, c.state FROM card c WHERE c.state IN ('to_verify', 'to_start', 'working', 'to_merge') AND EXISTS (SELECT 1 FROM merged m WHERE m.card = c.card AND m.repo = ? AND m.in_production = 0) ORDER BY c.card`, t.repo.id)) {
+  for (const c of log.all(`SELECT c.card, c.on_test, c.state FROM card c WHERE c.state IN ('to_verify', 'to_start', 'working', 'to_merge') AND EXISTS (SELECT 1 FROM merged m WHERE m.card = c.card AND m.repo = ? AND m.in_production = 0 AND NOT m.hot) ORDER BY c.card`, t.repo.id)) {
     const row = { key: String(c.card), title: titleOf(log, String(c.card)), station: c.state === 'to_verify' ? place('merge') : place('work') };
     if (c.on_test) batch.push({ ...row, station: c.state === 'to_verify' ? place('deploy', 'accept') : row.station, verified: false });
     else outside.push(row);

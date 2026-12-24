@@ -15,7 +15,7 @@ const sql = (name: string): string => readFileSync(new URL(`./${name}`, import.m
  * The tables of states.sql that are copies of a view, in the order in which they build on each other. While one is made again,
  * the cards whose rows in it changed are noted in `moved`.
  */
-const COPIES = [['now_pull', 'card_pull'], ['now_merge', 'any_merge'], ['now_verdict', 'last_verdict'], ['now_lease', 'lease'], ['now_hold', 'hold'], ['now_unmerged', 'unmerged']]
+const COPIES = [['now_pull', 'own_pull'], ['now_merge', 'any_merge'], ['now_verdict', 'last_verdict'], ['now_lease', 'lease'], ['now_hold', 'hold'], ['now_unmerged', 'unmerged']]
   .map(([t, view]) => `CREATE TEMP TABLE was AS SELECT * FROM ${t}; DELETE FROM temp.${t}; INSERT INTO temp.${t} SELECT * FROM ${view};
     INSERT OR IGNORE INTO moved SELECT card FROM (SELECT * FROM ${t} EXCEPT SELECT * FROM was) UNION SELECT card FROM (SELECT * FROM was EXCEPT SELECT * FROM ${t}); DROP TABLE temp.was;`).join('\n');
 /**

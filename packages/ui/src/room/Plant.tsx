@@ -337,7 +337,8 @@ export function Plant({ room, layout, view, demo }: { room: Room; layout: Layout
       // the steps of the release have one drawer: the gate, main, the build, the pad and production
       onStation: (id, line) => {
         const main = latest.current.flow?.line;
-        const release = (line === 'release' && id !== 'done') || main?.stations.some((s) => s.id === id && s.release?.source === 'gate');
+        // the gate of another line is its own: a hotfix does not go through the main line's release
+        const release = (line === 'release' && id !== 'done') || ((line === undefined || line === main?.id) && main?.stations.some((s) => s.id === id && s.release?.source === 'gate'));
         const yard = line === 'release' ? latest.current.lines.filter((l) => l.id !== main?.id && l.stations.some((s) => s.release?.source === 'gate')).map((l) => l.id) : [];
         go({ drawer: release ? { k: 'release' } : { k: 'station', id, line: line === 'release' ? (main?.id ?? '') : (line ?? layout.lines[0]?.id ?? ''), ...(yard.length ? { also: yard } : {}) } });
       },

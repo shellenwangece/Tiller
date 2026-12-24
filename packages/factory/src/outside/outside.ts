@@ -285,11 +285,18 @@ export class Reader implements Outside {
       const seen = new Set(there.map((r) => String(r.m)));
       const held = new Set(there.filter((r) => r.build === build).map((r) => String(r.m)));
       // a test site counts by what runs on it now: each version is asked again for the merges of cards that are not done
-      const site = this.o.log.one(`SELECT 1 AS x FROM repo WHERE test_site = ?`, env as string);
+      // and so does production for a hotfix, which is checked there
+      const site = this.o.log.one(`SELECT 1 AS x FROM repo WHERE test_site = ?1 OR production = ?1 AND hot_branch IS NOT NULL`, env as string);
       const again = new Set(site ? this.o.log.all(`SELECT p.merge_sha AS m FROM card_pull p JOIN card c ON c.card = p.card WHERE p.merge_sha IS NOT NULL AND c.state NOT IN ('done', 'dropped')`).map((r) => String(r.m)) : []);
       const merged = this.o.log.all(`SELECT DISTINCT data ->> 'merge' AS m FROM event WHERE kind = 'pull' AND data ->> 'state' = 'merged' AND data ->> 'repo' = ? ORDER BY pos DESC`, repo as string);
       const open = merged.map((r) => String(r.m)).filter((m) => m !== 'null' && !held.has(m) && (!seen.has(m) || again.has(m))).slice(0, 500);
       if (open.length) await this.ask(`arrived:${env}`, 120_000, { repo: String(repo), build: String(build), merges: open });
+    }
+    // a hotfix that the branch of the work does not have back: the newest merge into that branch is asked whether it holds it
+    for (const { repo, base } of this.o.log.all(`SELECT repo, hot_base AS base FROM repo WHERE hot_base IS NOT NULL`)) {
+      const merges = this.o.log.all(`SELECT DISTINCT merge_sha AS m FROM merged WHERE repo = ? AND owes`, repo as string).map((r) => String(r.m));
+      const head = merges.length ? this.o.log.one(`SELECT merge_sha AS sha, max(merged_at) AS at FROM pull WHERE repo = ? AND state = 'merged' AND base = ?`, repo as string, base as string)?.sha : undefined;
+      if (head) await this.ask(`arrived:base:${String(repo)}`, 120_000, { repo: String(repo), build: String(head), merges });
     }
   }
 }

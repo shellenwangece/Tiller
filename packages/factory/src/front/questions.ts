@@ -98,7 +98,8 @@ export function questionPart({ log, clock, effects, asked, factory, releasable }
   function needsYou(): NonNullable<Shapes['cockpit.needs_you']> {
     const rows: NonNullable<Shapes['cockpit.needs_you']> = decisions().open.map((d) => ({ id: d.id, kind: 'decision', ...(d.subject.startsWith('item:') ? { item: d.subject.slice(5) } : {}), title: d.title, since: d.raised_at }));
     const has = new Set(rows.map((r) => r.item));
-    for (const y of log.all('SELECT card, at FROM for_you')) {
+    // a hotfix at its gate waits for the person as well: only they let it into production
+    for (const y of log.all(`SELECT card, at FROM for_you UNION ALL SELECT card, (SELECT max(p.at) FROM now_pull p WHERE p.ref = label.about) FROM label WHERE label = 'at_gate'`)) {
       const item = String(y.card);
       if (has.has(item)) continue;
       has.add(item);

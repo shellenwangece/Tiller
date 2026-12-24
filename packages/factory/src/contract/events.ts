@@ -121,8 +121,13 @@ export type EventIn = { [K in Kind]: { kind: K; card?: string; ref?: string; dat
 export type Stored<K extends Kind = Kind> = { seq: number; pos: string; at: string; kind: K; card: string; ref: string; data: Data<K> };
 
 /** What the views must know of a repository. `production` and `test_site`: the environment that shows a merge, or null. `land`: Tiller lands its finished branches itself. */
-export const RepoSetting = z.strictObject({ local: z.boolean(), production: z.string().nullable(), test_site: z.string().nullable(), land: z.boolean().optional() });
+export const RepoSetting = z.strictObject({ local: z.boolean(), production: z.string().nullable(), test_site: z.string().nullable(), land: z.boolean().optional(), /** A repository that works on another branch than production's: what is merged straight into `branch` is a hotfix, and `base` gets it back. */ hotfix: z.strictObject({ base: id, branch: id }).optional() });
 export type RepoSetting = z.infer<typeof RepoSetting>;
+
+export const repoSetting = (r: { local: boolean; base: string; production: string | null; test_site: string | null; land?: string }, releaseBranch: string): RepoSetting => ({
+  local: r.local, production: r.production, test_site: r.test_site, ...(r.local && r.land ? { land: true } : {}),
+  ...(!r.local && r.production && r.base !== releaseBranch ? { hotfix: { base: r.base, branch: releaseBranch } } : {}),
+});
 
 const NEEDS_CARD: ReadonlySet<Kind> = new Set<Kind>(['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'told', 'verdict', 'wait', 'wait_end']);
 const NEEDS_REF: ReadonlySet<Kind> = new Set<Kind>(['field', 'lease', 'lease_end', 'told', 'verdict', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'review', 'build', 'arrived', 'run', 'reading', 'usage', 'turn_use', 'nightly', 'question', 'answer', 'message', 'ruling', 'alert', 'effect', 'release', 'cleaned', 'turn', 'setting', 'self']);

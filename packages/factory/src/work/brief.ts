@@ -62,7 +62,7 @@ export function brief(log: Log, o: BriefInput): string {
   const decided = rulingsOf(log).filter((r) => !r.replaced_by && r.cards.includes(card)).map(rulingLine);
   const what = [`${card} ${value(log, card, 'title')}`, value(log, card, 'text'), ...answers.flatMap((a) => [`Q: ${a.q}`, `A: ${a.a}`]), ...list('The user decided, for this card:', decided)];
   const may = mayRun(repo, o.role);
-  const place = [repo.prepare ? 'Dependencies and generated code are in place: do not install them again.' : '', `Temporary files only in: ${o.temp}`, ...(o.role === 'verify' ? ['You may run any command you need. Refused: push, commit, merge, deploy, `gh workflow run`, SSH, services, production and secret files. Do not try another way to do what is refused.'] : ['One bare command per call: no ;, &&, pipe, redirect or VAR=value in front.', may.length ? `You may run only: ${may.join(' | ')}. Everything else is refused: do not try it, nor another way to do the same.` : ''])];
+  const place = [repo.prepare ? 'Dependencies and generated code are in place: do not install them again.' : '', `Temporary files only in: ${o.temp}`, ...(o.role === 'verify' ? [`You may run any command you need. Refused: push, commit, merge, deploy, \`gh workflow run\`, SSH, services, ${o.env && o.env === repo.production ? 'writes to production' : 'production'} and secret files. Do not try another way to do what is refused.`] : ['One bare command per call: no ;, &&, pipe, redirect or VAR=value in front.', may.length ? `You may run only: ${may.join(' | ')}. Everything else is refused: do not try it, nor another way to do the same.` : ''])];
   return (o.role === 'verify' ? forVerifier(o, what, clauses, place) : forBuilder(log, o, what, clauses, place)).filter(Boolean).join('\n');
 }
 
@@ -73,6 +73,7 @@ const forVerifier = (o: BriefInput, what: string[], clauses: string[], place: st
   `Merges: ${o.merges.map((m) => m.slice(0, 12)).join(', ') || 'none'}   Checked on: ${o.env ?? 'the merge'}   Worktree (the merge): ${o.worktree}`,
   o.env ? `${o.env}${o.site ? ` (${o.site})` : ''} runs build ${(o.build ?? '?').slice(0, 12)}, which holds the merge: you need not check that.` : '',
   ...place,
+  o.env && o.env === o.repo.production ? `${o.env} is PRODUCTION: a hotfix, checked there. Only read. Change no data there: submit no form that writes, create, edit or delete nothing, call no API that writes.` : '',
   o.files?.length ? `Files that earlier runs left for this card (open them with Read): ${o.files.join(', ')}` : 'Earlier runs left no files for this card.',
   'Fix nothing: no commit or push. Check every clause yourself.',
   'The worktree is your own copy. To prove that a check can fail, you may change its code (Edit, Write, or `git revert --no-commit SHA`, with `-m 1` for a merge commit) and run the check again.',

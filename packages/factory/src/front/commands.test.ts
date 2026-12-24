@@ -290,6 +290,13 @@ describe('questions', () => {
   });
 });
 
+test('a hotfix that is ready for production stands in the queue of the person', async () => {
+  t.put({ kind: 'setting', ref: 'repo:me/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging', hotfix: { base: 'dev', branch: 'main' } } } });
+  const card = await newCard();
+  t.put({ kind: 'pull', ref: 'me/web#7', data: { repo: 'me/web', state: 'open', head: SHA(7), base: 'main', branch: `${card.toLowerCase()}-1`, cards: [card], checks: 'green' } });
+  expect((await t.api('/api/views/cockpit', { cookie })).body.needs_you).toMatchObject([{ kind: 'you', item: card, title: 'Print the quote' }]);
+});
+
 describe('the chat and the inbox', () => {
   test('a message waits for a reply, which shows under it; sent twice it is one', async () => {
     const card = await newCard();

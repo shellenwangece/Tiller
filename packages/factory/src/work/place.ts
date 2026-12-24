@@ -13,8 +13,9 @@ export type Place = { repo: RepoSettings; path: string; branch?: string; merges:
 export type Refusal = { code: string; step: string };
 type Deps = { home: string; log: Log; settings: Settings; run: Run };
 
-/** The test site a card is checked on; undefined: the merge is enough. */
+/** The site a card is checked on: the test site, a hotfix production itself; undefined: the merge is enough. */
 export function siteOf(log: Log, card: string, repo: RepoSettings): string | undefined {
+  if (repo.production && log.one('SELECT 1 AS yes FROM merged WHERE card = ? AND repo = ? AND hot', card, repo.id)) return repo.production;
   const none = log.one(`SELECT 1 AS yes FROM field WHERE card = ? AND name = 'deploy' AND value = 'none'`, card);
   return none ? undefined : (repo.test_site ?? undefined);
 }

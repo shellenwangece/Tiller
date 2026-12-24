@@ -261,6 +261,22 @@ describe('the process', () => {
     await waitFor(() => child.got.length === 3);
     expect(child.got[2]?.merges).toEqual([sha('c')]);
   });
+  test('a hotfix is asked of production again, and of the newest merge into the branch that does not have it', async () => {
+    const { reader, children, take } = setup();
+    reader.open();
+    const child = children[0] as FakeChild;
+    take([{ kind: 'setting', ref: 'repo:acme/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: null, hotfix: { base: 'dev', branch: 'main' } } } },
+      { kind: 'card', card: 'A-1', data: { by: 'person' } },
+      pull({ state: 'merged', merge: sha('b'), cards: ['A-1'], branch: 'a-1-1', base: 'main' }), pull({ state: 'merged', merge: sha('c'), cards: [], branch: 'other', base: 'dev' }, undefined, 'acme/web#2'),
+      { kind: 'arrived', ref: 'production', data: { repo: 'acme/web', merge: sha('b'), build: sha('d') } }, { kind: 'build', ref: 'production', data: { repo: 'acme/web', sha: sha('e') } }]);
+    void reader.arrivals().catch(() => undefined);
+    await waitFor(() => child.got.length === 2);
+    expect(child.got[1]).toMatchObject({ source: 'arrived:production', build: sha('e') });
+    expect(child.got[1]?.merges).toContain(sha('b'));
+    child.say({ ask: child.got[1]?.ask as number, events: [] });
+    await waitFor(() => child.got.length === 3);
+    expect(child.got[2]).toMatchObject({ source: 'arrived:base:acme/web', build: sha('c'), merges: [sha('b')] });
+  });
   test('each version of a test site is asked for the merges of cards that wait; a rollback is known already', async () => {
     const { reader, children, log, take } = setup();
     reader.open();

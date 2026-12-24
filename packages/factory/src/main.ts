@@ -2,7 +2,7 @@
 // and what was sent meanwhile is done. One process has a home at a time.
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Kind } from './contract/events.ts';
+import { repoSetting, type Kind } from './contract/events.ts';
 import type { Attempts, Caller, Clock, Effects, Env, Log, Outside, Part, Settings } from './contract/ports.ts';
 import { projectNames, sharedRepo } from './contract/projects.ts';
 import { COMMANDS } from './contract/shapes.ts';
@@ -143,7 +143,8 @@ export async function start(o: StartOptions): Promise<Running> {
     log = await EventLog.open(factoryDir(o.factory, 'log.db'), clock);
     const store = log;
     // what the states must know of a repository (RepoSetting)
-    const repos = (): void => settings.now.repos.forEach((r) => store.appendIfNew({ kind: 'setting', ref: `repo:${r.id}`, data: { by: 'tiller', value: { local: r.local, production: r.production, test_site: r.test_site, ...(r.local && r.land ? { land: true } : {}) } } }));
+    const releaseBranch = (): string => String((settings.now.outside as { release?: { branch?: string } } | undefined)?.release?.branch ?? 'main');
+    const repos = (): void => settings.now.repos.forEach((r) => store.appendIfNew({ kind: 'setting', ref: `repo:${r.id}`, data: { by: 'tiller', value: repoSetting(r, releaseBranch()) } }));
     repos();
     // `work` asks the readers of `outside`, which store through the effects of `work`
     let readers: Outside | undefined;

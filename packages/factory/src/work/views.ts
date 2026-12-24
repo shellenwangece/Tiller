@@ -158,7 +158,7 @@ const RISKS = ['money', 'permission', 'migration'];
 /** What holds a card, in the words the page has. The first that applies counts. */
 const HELD: Record<string, { class: string; reason?: string }> = {
   asked_you: { class: 'needs_you' }, answered: { class: 'blocked', reason: 'coordinator' }, no_verify: { class: 'needs_spec', reason: 'scenarios' }, stuck: { class: 'blocked', reason: 'retries_exhausted' }, by_hand: { class: 'running' },
-  on_hold: { class: 'blocked', reason: 'parked' }, waits_for_person: { class: 'blocked', reason: 'outside' }, after: { class: 'blocked', reason: 'queued' }, not_before: { class: 'blocked', reason: 'time' }, needs_test_site: { class: 'blocked', reason: 'staging_batch' }, failed_often: { class: 'blocked', reason: 'coordinator' },
+  on_hold: { class: 'blocked', reason: 'parked' }, waits_for_person: { class: 'blocked', reason: 'outside' }, after: { class: 'blocked', reason: 'queued' }, not_before: { class: 'blocked', reason: 'time' }, needs_test_site: { class: 'blocked', reason: 'staging_batch' }, needs_production: { class: 'blocked', reason: 'production' }, needs_backmerge: { class: 'blocked', reason: 'backmerge' }, at_gate: { class: 'needs_you' },failed_often: { class: 'blocked', reason: 'coordinator' },
 };
 const BY_STATE: Record<string, { class: string; reason?: string }> = { working: { class: 'running' }, to_merge: { class: 'blocked', reason: 'checks_on_head' }, to_verify: { class: 'blocked', reason: 'verify' }, to_release: { class: 'blocked', reason: 'release' } };
 /** Why a ready card did not start, as a cause the page has words for. */

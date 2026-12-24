@@ -17,7 +17,7 @@ type Dot = NonNullable<Shapes['cockpit.waits']>['dots'][number];
 const byKey = (a: { key: string }, b: { key: string }): number => a.key.localeCompare(b.key, 'en', { numeric: true });
 
 /** After these a card can stand elsewhere. */
-export const MOVES = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'branch', 'link', 'review', 'arrived', 'build', 'question', 'answer', 'message', 'wait', 'wait_end', 'setting'] as const;
+export const MOVES = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'branch', 'link', 'review', 'arrived', 'build', 'run', 'question', 'answer', 'message', 'wait', 'wait_end', 'setting'] as const;
 
 /** The places of all cards, made again when something happened or a minute went by: some labels change with the clock. */
 export class Cards {

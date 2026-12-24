@@ -69,6 +69,8 @@ const WAITS: Record<WaitFor, Watch> = {
   cards: { ms: 24 * HOUR },
   staging_batch: { ms: 4 * HOUR },
   checks_on_head: { ms: 2 * HOUR },
+  production: { ms: 2 * HOUR },
+  backmerge: { ms: 2 * HOUR },
   landing: { ms: HOUR },
   coordinator: { ms: 2 * HOUR },
   review_failed: { ms: 2 * HOUR },
@@ -155,7 +157,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       for (const b of l.all(`SELECT * FROM (SELECT m.card, u.ref, max(u.since, coalesce((SELECT max(g.at) FROM merged g WHERE g.card = m.card), ''), coalesce((SELECT max(end_at) FROM lease e WHERE e.card = m.card), '')) AS since
         FROM label m JOIN unmerged u ON u.card = m.card AND u.ref = m.about WHERE m.label = 'more_to_merge') WHERE since < ?`, ago(now, HOUR)))
         if (!worked.has(String(b.card)) && (!parked.has(b.card) || owed.has(b.card))) out.push({ on: `branch:${b.ref}`, since: String(b.since), text: `${b.card} is merged, but ${b.ref} holds commits in no merge for ${span(String(b.since), now)}, and nobody goes on with it`, facts: [String(b.card)] });
-      const waiting = l.all(`SELECT m.card, m.at FROM merged m JOIN card c ON c.card = m.card WHERE c.state = 'to_verify' AND NOT m.on_test AND m.at < ? ORDER BY m.at`, ago(now, 2 * HOUR));
+      const waiting = l.all(`SELECT m.card, m.at FROM merged m JOIN card c ON c.card = m.card WHERE c.state = 'to_verify' AND NOT m.on_test AND NOT m.hot AND m.at < ? ORDER BY m.at`, ago(now, 2 * HOUR));
       const first = waiting[0];
       if (first) out.push({ on: 'env:test-site', since: String(first.at), text: `${new Set(waiting.map((w) => w.card)).size} merged cards wait for the test site, ${first.card} for ${span(String(first.at), now)}`, facts: waiting.slice(0, 10).map((w) => String(w.card)) });
       const tests = new Set(l.all('SELECT DISTINCT test_site FROM repo WHERE test_site IS NOT NULL').map((r) => `site:${r.test_site}`));

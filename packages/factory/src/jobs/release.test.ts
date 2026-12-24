@@ -10,6 +10,21 @@ import{ liveRoad, runsOf } from './release-road.ts';
 import { PASS, stand } from './testing/release.ts';
 
 describe('the gate', { timeout: SPAWN_TIMEOUT }, () => {
+  test('a hotfix is no part of the release of the main line: not its main step, not its batch, not the test site', async () => {
+    const s = await stand();
+    s.put({ kind: 'setting', ref: 'repo:me/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging', hotfix: { base: 'dev', branch: 'main' } } } });
+    await s.r.round();
+    const before = s.r.journey();
+    s.put({ kind: 'card', card: 'REQ-9', data: { by: 'person' } }, { kind: 'field', card: 'REQ-9', ref: 'verify', data: { value: 'v', by: 'person' } },
+      { kind: 'pull', ref: 'me/web#50', data: { repo: 'me/web', state: 'open', head: 'a'.repeat(40), base: 'main', branch: 'req-9', cards: ['REQ-9'], checks: 'green' } });
+    await s.r.round();
+    expect(s.r.journey()?.stages).toEqual(before?.stages);
+    s.put({ kind: 'pull', ref: 'me/web#50', data: { repo: 'me/web', state: 'merged', head: 'a'.repeat(40), base: 'main', branch: 'req-9', cards: ['REQ-9'], merge: 'c'.repeat(40) } });
+    await s.r.round();
+    expect(s.r.journey()).toMatchObject({ sha: before?.sha, stages: before?.stages, batch: [], outside: [] });
+    expect(s.r.pipeline()?.test_site.waiting).toEqual([]);
+  });
+
   test('an unaccepted card holds every build that has it; the newest clean one goes', async () => {
     const s = await stand();
     const one = s.card('REQ-1', { file: 'prisma/migrations/1/m.sql' });

@@ -1,6 +1,7 @@
 // Green pull requests of the other repositories (not the one of `automerge`, not the one of the release) that nobody merged.
 // `outside.github.merge_rules` says per repository what happens: `auto` merges, `ask` puts it to the person, who merges it
 // by saying yes. A repository without a rule is `ask`, and so is a pull request from a fork, whatever the rule.
+// A hotfix (view `hot`) is none of these: it goes into production, and Tiller never merges it.
 import type { Doer, Env, Log } from '../contract/ports.ts';
 import { attempt, type MergeDeps } from './merge.ts';
 import type { JobSettings } from './settings.ts';
@@ -11,7 +12,7 @@ type Pull = { ref: string; repo: string; head: string; open: boolean; ready: boo
 
 function pullsOf(log: Log, ref?: string): Pull[] {
   return log.all(`SELECT p.ref, p.repo, p.head, p.state, p.checks, p.conflict, p.held, p.cards, e.data FROM pull p JOIN event e ON e.pos = p.pos
-      WHERE p.ref LIKE '%#%' ${ref ? 'AND p.ref = ?' : `AND p.state = 'open'`} ORDER BY p.pos`, ...(ref ? [ref] : [])).map((r) => {
+      WHERE p.ref LIKE '%#%' AND p.ref NOT IN (SELECT ref FROM hot) ${ref ? 'AND p.ref = ?' : `AND p.state = 'open'`} ORDER BY p.pos`, ...(ref ? [ref] : [])).map((r) => {
     const data = JSON.parse(String(r.data)) as { ready?: boolean; fork?: boolean; base: string; branch: string; title?: string };
     return {
       ref: String(r.ref), repo: String(r.repo), head: String(r.head), open: r.state === 'open', ready: !!data.ready,

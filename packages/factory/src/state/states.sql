@@ -6,7 +6,7 @@ CREATE TEMP VIEW field AS
 
 CREATE TEMP VIEW repo AS
   SELECT substr(ref, 6) AS repo, data -> 'value' ->> 'local' AS local, data -> 'value' ->> 'production' AS production,
-         data -> 'value' ->> 'test_site' AS test_site, data -> 'value' ->> 'land' AS land, max(pos) AS pos
+         data -> 'value' ->> 'test_site' AS test_site, data -> 'value' ->> 'land' AS land, data ->> '$.value.hotfix.base' AS hot_base, data ->> '$.value.hotfix.branch' AS hot_branch, max(pos) AS pos
   FROM event WHERE kind = 'setting' AND ref LIKE 'repo:%' GROUP BY ref;
 
 CREATE TEMP VIEW lease AS
@@ -19,7 +19,7 @@ CREATE TEMP VIEW lease AS
 -- Each pull request as it was last seen. `head_pos`: when its newest commit was first seen.
 CREATE TEMP VIEW pull AS
   SELECT l.ref, l.data ->> 'repo' AS repo, l.data ->> 'state' AS state, l.data ->> 'head' AS head, l.data ->> 'merge' AS merge_sha,
-    l.data ->> 'checks' AS checks, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at,
+    l.data ->> 'checks' AS checks, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at, l.data ->> 'base' AS base, l.data ->> 'branch' AS branch,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'head' = l.data ->> 'head') AS head_pos,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'merge' = l.data ->> 'merge') AS merged_pos,
     (SELECT min(h.at) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'merge' = l.data ->> 'merge') AS merged_at,
@@ -59,15 +59,28 @@ CREATE TEMP VIEW round AS
     1 + (SELECT count(*) FROM event b WHERE b.card = c.card AND (b.kind = 'sent_back' OR b.kind = 'verdict' AND b.data ->> 'pass' = 0)) AS n
   FROM event c WHERE c.kind = 'card' GROUP BY c.card;
 
+-- Hotfixes: pull requests straight into the branch of production, of a repository that works on another. A release PR is not one.
+CREATE TEMP VIEW hot AS SELECT p.ref FROM pull p JOIN repo s ON s.repo = p.repo AND p.base = s.hot_branch
+  WHERE p.branch NOT LIKE 'release/%' AND p.branch <> s.hot_base;
+-- What brings a hotfix back is no card's own work: it would ask for a new verdict.
+CREATE TEMP VIEW own_pull AS SELECT p.* FROM card_pull p WHERE NOT EXISTS (SELECT 1 FROM repo s WHERE s.repo = p.repo AND p.base = s.hot_base
+  AND (p.branch = s.hot_branch OR p.branch LIKE '%backmerge%' OR p.branch LIKE '%back-merge%'));
+
 CREATE TEMP TABLE moved (card TEXT PRIMARY KEY) WITHOUT ROWID;
-CREATE TEMP TABLE now_pull AS SELECT * FROM card_pull WHERE 0;
+CREATE TEMP TABLE now_pull AS SELECT * FROM own_pull WHERE 0;
 CREATE INDEX temp.now_pull_card ON now_pull (card);
 -- Every merge of a card, with what it still has to reach. `now`: of the present round, and not older than the card. `deploy` = none on the card lifts the test site.
+-- A hotfix is checked on production, not on the test site, and `owes`: the branch of the work does not have it back yet. It has
+-- when a build of `base:repo` holds it, or a pull request from production's branch was merged there after it.
 CREATE TEMP VIEW any_merge AS
   SELECT r.card, p.ref, p.repo, p.merge_sha, p.merged_at AS at, p.merged_pos AS pos, p.merged_pos > max(r.start, r.created) AS now,
     CASE WHEN s.production IS NULL THEN 1 ELSE EXISTS (SELECT 1 FROM arrived a WHERE a.env = s.production AND a.merge_sha = p.merge_sha) END AS in_production,
-    CASE WHEN s.test_site IS NULL OR EXISTS (SELECT 1 FROM field f WHERE f.card = r.card AND f.name = 'deploy' AND f.value = 'none') THEN 1
-      ELSE EXISTS (SELECT 1 FROM runs_now a WHERE a.env = s.test_site AND a.merge_sha = p.merge_sha) END AS on_test
+    CASE WHEN p.ref IN (SELECT ref FROM hot) THEN EXISTS (SELECT 1 FROM runs_now a WHERE a.env = s.production AND a.merge_sha = p.merge_sha)
+      WHEN s.test_site IS NULL OR EXISTS (SELECT 1 FROM field f WHERE f.card = r.card AND f.name = 'deploy' AND f.value = 'none') THEN 1
+      ELSE EXISTS (SELECT 1 FROM runs_now a WHERE a.env = s.test_site AND a.merge_sha = p.merge_sha) END AS on_test,
+    p.ref IN (SELECT ref FROM hot) AS hot,
+    p.ref IN (SELECT ref FROM hot) AND NOT EXISTS (SELECT 1 FROM arrived a WHERE a.env = 'base:' || p.repo AND a.merge_sha = p.merge_sha)
+      AND NOT EXISTS (SELECT 1 FROM pull b WHERE b.repo = p.repo AND b.state = 'merged' AND b.base = s.hot_base AND b.branch = s.hot_branch AND b.merged_at > p.merged_at) AS owes
   FROM round r JOIN now_pull p ON p.card = r.card AND p.state = 'merged' LEFT JOIN repo s ON s.repo = p.repo;
 CREATE TEMP VIEW last_verdict AS
   SELECT card, data, max(pos) AS pos FROM event WHERE kind = 'verdict' GROUP BY card;
@@ -103,6 +116,8 @@ CREATE TEMP VIEW judged AS
     coalesce((SELECT min(m.in_production) FROM now_merge m WHERE m.card = r.card AND m.now),
       (SELECT min(m.in_production) FROM now_merge m JOIN now_verdict v ON v.card = m.card WHERE m.card = r.card AND m.merge_sha IN (SELECT value FROM json_each(v.data, '$.merges')))) AS in_production,
     (SELECT min(m.on_test) FROM now_merge m WHERE m.card = r.card AND m.now) AS on_test,
+    EXISTS (SELECT 1 FROM now_merge m WHERE m.card = r.card AND m.hot) AS hot,
+    EXISTS (SELECT 1 FROM now_merge m WHERE m.card = r.card AND m.owes) AS owes,
     coalesce((SELECT value FROM field f WHERE f.card = r.card AND f.name = 'verify'), '') AS verify,
     (SELECT max(pos) FROM event d WHERE d.card = r.card AND d.kind = 'dropped') AS dropped,
     -- closed on the old board, and nobody took that back
@@ -148,7 +163,8 @@ CREATE TEMP VIEW card_rule AS
     WHEN dropped > start THEN 'dropped'
     WHEN closed_before THEN 'done'
     -- `in_production` is NULL, unknown, only where the accepted work holds no code: there is nothing to release
-    WHEN accepted AND NOT part_open THEN iif(in_production = 0, 'to_release', 'done')
+    -- an accepted hotfix waits for the merge back into the branch of the work
+    WHEN accepted AND NOT part_open THEN CASE WHEN owes THEN 'to_merge' WHEN in_production = 0 THEN 'to_release' ELSE 'done' END
     WHEN merges > 0 AND NOT part_open AND NOT goes_on AND NOT more THEN 'to_verify'
     WHEN builders > 0 THEN 'working'
     WHEN no_code THEN 'to_verify'
@@ -173,7 +189,12 @@ CREATE TEMP VIEW label AS
   -- after one failed verdict the next builder starts by itself, with what the verifier found; after two the coordinator looks
   UNION ALL SELECT card, 'failed_often', cast(fails AS TEXT) FROM card WHERE state = 'to_start' AND fails >= 2
   UNION ALL SELECT card, 'verifying', verifying_since FROM card WHERE verifying_since IS NOT NULL AND state = 'to_verify'
-  UNION ALL SELECT card, 'needs_test_site', '' FROM card WHERE state = 'to_verify' AND NOT on_test
+  UNION ALL SELECT card, 'needs_test_site', '' FROM card WHERE state = 'to_verify' AND NOT on_test AND NOT hot
+  UNION ALL SELECT card, 'needs_production', '' FROM card WHERE state = 'to_verify' AND NOT on_test AND hot
+  UNION ALL SELECT card, 'needs_backmerge', '' FROM card WHERE state = 'to_merge' AND accepted AND owes
+  -- a hotfix that is ready to merge waits for the user: nothing merges into production by itself
+  UNION ALL SELECT DISTINCT c.card, 'at_gate', p.ref FROM card c JOIN now_pull p ON p.card = c.card AND p.state = 'open' AND p.checks = 'green' AND p.held = '[]' AND NOT coalesce(p.conflict, 0)
+    WHERE c.state = 'to_merge' AND p.ref IN (SELECT ref FROM hot)
   UNION ALL SELECT card, 'asked_you', ref FROM open_question WHERE card <> ''
   -- the person's word is there and nobody has settled it yet; it may be a no
   UNION ALL SELECT DISTINCT q.card, 'answered', q.ref FROM event q JOIN event a ON a.kind = 'answer' AND a.ref = q.ref AND a.data ->> 'outcome' = 'answer'

@@ -17,7 +17,7 @@ export const LINE_COLORS: { css: string; variant: string; crate: string }[] = [
 ];
 
 /** Station kind (data §5) to building sprite. */
-const SPRITE: Record<string, string> = { intake: 'desk', ready: 'desk', work: 'arm', review: 'gate', check: 'scan', merge: 'split', build: 'scan', deploy: 'chamber', accept: 'lens', gate: 'gate', main: 'split', cloud: 'scan', launch: 'chamber', prod: 'chamber', done: 'finish' };
+const SPRITE: Record<string, string> = { intake: 'desk', ready: 'desk', work: 'arm', review: 'gate', check: 'scan', merge: 'split', build: 'scan', deploy: 'chamber', accept: 'lens', gate: 'gate', main: 'split', cloud: 'scan', launch: 'chamber', prod: 'chamber', backmerge: 'split', done: 'finish' };
 export const spriteOf = (kind: string) => SPRITE[kind] ?? 'scan';
 
 /** Floor zone of a station kind after the machine room: id, label, colour, lift. */

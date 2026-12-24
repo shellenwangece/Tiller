@@ -17,7 +17,7 @@ type Holder = 'ai' | 'machine' | 'queued' | 'parked' | 'you' | 'outside' | 'none
  * Every reason a card can wait for. A new one is added here, and then the build asks who watches it: alerts/alarms.ts.
  * A refusal to start is no reason of its own: it is the `why` of a wait.
  */
-export type WaitFor = 'worker' | 'verify' | 'cards' | 'wait' | 'event' | 'checks_on_head' | 'landing' | 'staging_batch' | 'release' | 'coordinator' | 'review_failed' | 'no_time' | 'wait_due' | 'failed' | 'no_clauses' | 'no_rule';
+export type WaitFor = 'worker' | 'verify' | 'cards' | 'wait' | 'event' | 'checks_on_head' | 'landing' | 'staging_batch' | 'production' | 'backmerge' | 'release' | 'coordinator' | 'review_failed' | 'no_time' | 'wait_due' | 'failed' | 'no_clauses' | 'no_rule';
 type Waits = Omit<NonNullable<Row['waits']>, 'for'> & { for?: WaitFor };
 type Step = { at: string; station: string };
 export type Place = {
@@ -65,13 +65,22 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   const pulls = new Map<string, { local: boolean; held: boolean }>();
   for (const p of log.all(`SELECT p.card, p.held, s.local FROM now_pull p LEFT JOIN repo s ON s.repo = p.repo WHERE p.state IN ('open', 'draft')`)) pulls.set(String(p.card), { local: !!p.local, held: p.held !== '[]' });
 
+  // which branch the card's work goes into says which line it is on: straight into production's is the hotfix line, also
+  // without P0; into the branch of the work is not, also with P0. Before there is a pull request P0 says it
+  const hot = new Set<string>();
+  const usual = new Set<string>();
+  for (const p of log.all(`SELECT p.card, p.ref IN (SELECT ref FROM hot) AS hot FROM now_pull p JOIN repo s ON s.repo = p.repo WHERE p.state <> 'closed' AND s.hot_branch IS NOT NULL AND (p.base = s.hot_base OR p.ref IN (SELECT ref FROM hot))`)) (p.hot ? hot : usual).add(String(p.card));
   const lineFor = (card: string): LineDef => {
     const f = fields.get(card) ?? {};
+    const fast = lines.find((l) => l.p0);
+    if (hot.has(card) && fast) return fast;
     const repo = names.get(f.repo?.value ?? '');
     const own = repo && lines.find((l) => l.repos?.some((r) => r === repo.id || repo.aliases.includes(r)));
-    return own ?? (f.priority?.value === 'P0' ? lines.find((l) => l.p0) : undefined) ?? mainLine(lines);
+    return own ?? (f.priority?.value === 'P0' && !usual.has(card) ? fast : undefined) ?? mainLine(lines);
   };
-  const steps = stepsOf(log);
+  // where a hotfix that is not in production yet is on its way: the newest deploy of its merge
+  const deploys = new Map(log.all(`SELECT m.card, r.data ->> 'state' AS state, max(r.pos) AS pos FROM merged m JOIN event r ON r.kind = 'run' AND r.data ->> 'sha' = m.merge_sha AND r.data ->> 'what' = 'deploy' WHERE m.hot AND NOT m.on_test GROUP BY m.card`).map((r) => [String(r.card), String(r.state)]));
+  const steps = stepsOf(log, hot);
   const known = new Map<string, string | undefined>();
   const stationAt = (line: LineDef, step: string): string | undefined => {
     const key = `${line.id} ${step}`;
@@ -99,14 +108,15 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
     const id = (step: string): string | undefined => stationAt(line, step);
     const mine: Step[] = [];
     for (const s of t.steps) {
-      const station = id(s.station);
+      // a hotfix passed its gate before the verdict: after it comes the way back
+      const station = id(s.station === 'accepted' && hot.has(c.card) ? 'backmerge' : s.station);
       if (station && mine.at(-1)?.station !== station) mine.push({ at: s.at, station });
     }
     const pull = pulls.get(c.card);
     const q = queue.get(c.card);
     const begun = t.first_work !== undefined || !['to_start', 'dropped'].includes(c.state);
     const built = t.env && ['to_verify', 'to_release'].includes(c.state) ? id(`env:${t.env}`) : undefined;
-    const now = c.state === 'dropped' ? mine.at(-1)?.station : id(stepNow(c, l, t, pull));
+    const now = c.state === 'dropped' ? mine.at(-1)?.station : id((hot.has(c.card) ? hotStep(c, l, deploys.get(c.card)) : undefined) ?? stepNow(c, l, t, pull));
     // a build that holds the card moves it on, never back: the test site comes after the build it runs
     const far = (s: string | undefined): number => line.stations.findIndex((x) => x.id === s);
     const station = (far(built) > far(now) ? built : now) ?? line.stations[0]?.id ?? '';
@@ -127,7 +137,7 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
 
 type Told = { /** The last build that held it, of those that are no site. */ env?: string; steps: Step[]; rounds: number; first_work?: string; accepted?: string; merged?: string; live?: string; back?: string };
 /** When each card came to each step, over all its rounds. */
-function stepsOf(log: Log): Map<string, Told> {
+function stepsOf(log: Log, hot: ReadonlySet<string>): Map<string, Told> {
   const out = new Map<string, Told>();
   const owners = new Map<string, string[]>();
   const add = (card: string, at: string, station: string): Told => {
@@ -170,7 +180,12 @@ function stepsOf(log: Log): Map<string, Told> {
     } else {
       for (const c of owners.get(String(r.merge_sha)) ?? []) {
         const now = out.get(c)?.steps.at(-1)?.station;
-        if (sites.get(String(r.ref)) === 'test' && now === 'merged') add(c, at, 'test');
+        // the branch of the work is no place a card stands at
+        if (String(r.ref).startsWith('base:')) continue;
+        // a hotfix has no test site and no build of its own on the way; in production it is not finished
+        if (hot.has(c)) {
+          if (sites.get(String(r.ref)) === 'live') (out.get(c) as Told).live = at;
+        } else if (sites.get(String(r.ref)) === 'test' && now === 'merged') add(c, at, 'test');
         // a build of the phone app that holds it: the road to the store has a station for each
         else if (!sites.has(String(r.ref))) Object.assign(add(c, at, `env:${r.ref}`), { env: String(r.ref) });
         else if (sites.get(String(r.ref)) === 'live') {
@@ -193,12 +208,26 @@ function stationOf(l: LineDef, step: string): string | undefined {
     case 'building': return build;
     case 'again': return build && `before:${build}`;
     case 'review': return byKind(l, 'review', 'work');
-    case 'merged': return byKind(l, 'merge', 'review');
+    case 'merged': return byKind(l, 'merge', 'main', 'review');
     case 'test': return byKind(l, 'deploy', 'merge');
+    // the steps of a hotfix only
+    case 'gate': return byKind(l, 'gate', 'review', 'work');
+    case 'ci': return byKind(l, 'cloud', 'main', 'merge');
+    case 'launch': return byKind(l, 'launch', 'cloud', 'main', 'merge');
+    case 'judge': return byKind(l, 'accept', 'deploy', 'merge');
+    case 'backmerge': return byKind(l, 'backmerge', 'gate', 'done');
     // a line without a gate ends at the verdict, the phone's at the store
     case 'accepted': return byKind(l, 'gate') ?? (l.stations.some((s) => s.kind === 'cloud') ? byKind(l, 'merge') : byKind(l, 'done'));
     default: return byKind(l, 'done');
   }
+}
+
+/** Where a hotfix stands, when the usual step is not it: gate, main, cloud, launch, production, the check there, the way back. */
+function hotStep(c: CardRow, l: ReadonlyMap<string, string[]>, deploy: string | undefined): string | undefined {
+  if (c.state === 'to_merge') return l.has('needs_backmerge') ? 'backmerge' : l.has('at_gate') ? 'gate' : undefined;
+  if (c.state !== 'to_verify' || !c.hot) return undefined;
+  if (!l.has('needs_production')) return 'judge';
+  return deploy === 'running' ? 'ci' : deploy === 'green' ? 'launch' : 'merged';
 }
 
 /** The step a card stands at now. */
@@ -231,8 +260,11 @@ function heldBy(c: CardRow, l: ReadonlyMap<string, string[]>, pull: { local: boo
   if (still) return { holder: 'machine', waits: { for: 'coordinator' } };
   if (l.has('on_hold')) return { holder: 'parked' };
   if (c.state === 'to_release') return { holder: 'machine', waits: { for: 'release' } };
+  if (l.has('needs_backmerge')) return { holder: 'machine', waits: { for: 'backmerge' } };
+  if (l.has('at_gate')) return { holder: 'you' };
   if (c.state === 'to_merge') return { holder: 'machine', waits: { for: pull?.held ? 'coordinator' : pull?.local ? 'landing' : 'checks_on_head' } };
   if (l.has('needs_test_site')) return { holder: 'machine', waits: { for: 'staging_batch' } };
+  if (l.has('needs_production')) return { holder: 'machine', waits: { for: 'production' } };
   if (q) {
     const waits: Waits = { for: q.role === 'verify' ? 'verify' : 'worker', place: q.place };
     // a card nobody has begun yet stands in the store, not in somebody's way

@@ -1,0 +1,20 @@
+{
+  "id": "emergency",
+  "name": "紧急修复线",
+  "rule": "直接合进 main 的卡；还没有 PR 的 P0",
+  "p0": true,
+  "stage_groups": ["登记", "在做", "放行", "发布", "生产", "验收", "合并", "完成"],
+  "stations": [
+    { "id": "registered", "kind": "intake", "name": "分诊", "group": "登记" },
+    { "id": "building", "kind": "work", "name": "修复", "group": "在做" },
+    { "id": "pr_ci", "kind": "review", "name": "PR · CI", "group": "在做" },
+    { "id": "gate", "kind": "gate", "name": "放行门", "group": "放行" },
+    { "id": "main", "kind": "main", "name": "main", "group": "发布" },
+    { "id": "cloud_build", "kind": "cloud", "name": "云端构建", "group": "发布" },
+    { "id": "launch", "kind": "launch", "name": "发射", "group": "发布" },
+    { "id": "production", "kind": "prod", "name": "生产", "group": "生产" },
+    { "id": "verify", "kind": "accept", "name": "验收", "group": "验收" },
+    { "id": "backmerge", "kind": "backmerge", "name": "合回 dev", "group": "合并" },
+    { "id": "done", "kind": "done", "name": "完成", "group": "完成" }
+  ]
+}

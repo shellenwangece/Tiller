@@ -96,6 +96,31 @@ describe('the merging', () => {
     expect([off.hub.calls, off.log.events('effect')]).toEqual([[], []]);
   });
 
+  test('a hotfix into production is never merged by itself, also where the rule says auto', async () => {
+    const s = stand();
+    s.jobs.github.merge_rules['me/web'] = 'auto';
+    s.put({ kind: 'setting', ref: 'repo:me/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging', hotfix: { base: 'dev', branch: 'main' } } } });
+    s.put(s.pull(1, { base: 'main', p0: true }));
+    s.p0('A-1');
+    await s.merges.round();
+    s.later(60);
+    // nor one of a repository that has no road of its own here
+    s.jobs.github.merge_rules['me/other'] = 'auto';
+    s.put({ kind: 'setting', ref: 'repo:me/other', data: { by: 'tiller', value: { local: false, production: 'production', test_site: null, hotfix: { base: 'dev', branch: 'main' } } } });
+    s.put({ kind: 'pull', ref: 'me/other#3', data: { repo: 'me/other', state: 'open', head: sha('3'), base: 'main', branch: 'b-3', cards: [], checks: 'green', ready: true } });
+    await s.merges.round();
+    expect([s.hub.calls, s.log.events('effect'), s.log.events('question')]).toEqual([[], [], []]);
+  });
+
+  test('a P0 hotfix that waits for the person at its gate does not hold the merges into the branch of the work', async () => {
+    const s = stand();
+    s.put({ kind: 'setting', ref: 'repo:me/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging', hotfix: { base: 'dev', branch: 'main' } } } });
+    s.p0('A-1');
+    s.put(s.pull(1, { base: 'main' }), s.pull(2));
+    await s.merges.round();
+    expect(s.hub.calls.filter((c) => c.startsWith('squash'))).toEqual(['squash #2']);
+  });
+
   test('never into the branch of production', async () => {
     const s = stand({ base: 'main' });
     s.put(s.pull(1, { base: 'main' }));
