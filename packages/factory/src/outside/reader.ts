@@ -75,7 +75,7 @@ export function readings(s: Start): { jobs: Job[]; one: (q: Question) => Promise
   const auth = async (): Promise<Record<string, string>> => ({ authorization: `Bearer ${await token()}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' });
   // `gh` of every worker spends from the same two limits of 5000 an hour, so one reader asks at a time and leaves them their part
   const only = new OnlyOne(`tiller-reads-github-${process.getuid?.()}`);
-  const limit = (name: string): Source => new Source({ auth, per_hour: 1000, keep: 2000, shared: { only, file: join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `tiller-github-${name}.json`) } });
+  const limit = (name: string): Source => new Source({ auth, per_hour: 1000, keep: 500, shared: { only, file: join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), `tiller-github-${name}.json`) } });
   const [api, graph] = [limit('rest'), limit('graphql')];
   const repos = o.github.repos.map((id) => new Github(id, { api, graph, since: s.pulls_since[id] ?? new Date(Date.now() - 7 * 86_400_000).toISOString(), ...(o.github.automerge ? { automerge: o.github.automerge } : {}) }));
   const builds = new Builds(s.repos);
