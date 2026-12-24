@@ -1,0 +1,476 @@
+#!/usr/bin/env bash
+# Run memory-heavy commands on this machine: heavy <command> [args...]
+# Added 2026-12-07 after WSL ran out of memory. Not for long-running servers or emulators.
+# Installed as ~/.local/bin/heavy (docs/heavy.md). The file name must stay `heavy`: Tiller finds the calls by it.
+#
+# Up to HEAVY_SLOTS (default 8) commands run at once, each in its own flock slot.
+# Admission needs HEAVY_MIN_GB (default 12) free memory, half of swap free, and
+# room in a conservative memory budget of HEAVY_SLOTS * HEAVY_SLOT_GB (default 6).
+# Nested calls pass straight through: the outer call owns the slot.
+#
+# Per-command estimates (GB / CPU threads); override with HEAVY_MEM_GB, HEAVY_CPU.
+#   next build, npm run build     9 / 20
+#   vitest, npm test, test:db     6 /  8
+#   playwright, test:e2e          5 /  3
+#   tsc                           4 /  2
+#   npm run check, biome          1 /  1
+#   anything else                 4 /  2
+#
+# HEAVY_SLOTS, HEAVY_SLOT_GB, HEAVY_MIN_GB and HEAVY_CPU_TOTAL (default nproc)
+# can be set in the environment.
+#
+# Busy gate (INC-204, reworked INC-236 2026-12-13): admission also needs the machine not busy
+# (CPU >= 90% or disk wait >= 40, see "Gate" below). Busy: re-check every 15 s for at most HEAVY_LOAD_WAIT
+# (default 600 s), then run anyway and print one line.
+#
+# Other computers (REQ-687, docs/heavy.md): when every local slot is taken, a vitest, tsc, lint or build call may run
+# in Docker on a machine of ~/.config/heavy/machines. Without that file nothing leaves this computer. HEAVY_REMOTE=0
+# turns it off for a call.
+
+[ $# -gt 0 ] || { echo "usage: heavy <command> [args...]" >&2; exit 2; }
+case "$1" in
+  -h|--help) echo "usage: heavy <command> [args...]" >&2; exit 0 ;;
+esac
+
+[ -n "$HEAVY_HELD" ] && exec "$@"   # nested call: the outer one owns the slot
+
+slots=${HEAVY_SLOTS:-8}
+case "$slots" in ''|*[!0-9]*|0) echo "heavy: HEAVY_SLOTS must be a positive integer" >&2; exit 2 ;; esac
+slot_gb=${HEAVY_SLOT_GB:-6}
+case "$slot_gb" in ''|*[!0-9]*) echo "heavy: HEAVY_SLOT_GB must be a non-negative integer" >&2; exit 2 ;; esac
+min_gb=${HEAVY_MIN_GB:-12}
+case "$min_gb" in ''|*[!0-9]*) echo "heavy: HEAVY_MIN_GB must be a non-negative integer" >&2; exit 2 ;; esac
+cpu_total=${HEAVY_CPU_TOTAL:-$(nproc 2>/dev/null || echo 8)}
+case "$cpu_total" in ''|*[!0-9]*|0) cpu_total=8 ;; esac
+budget=$(( slots * slot_gb ))
+min_kb=$(( min_gb * 1024 * 1024 ))
+
+cmd=" $* "
+case "$cmd" in
+  *" next build "*|*" run build "*|*" npm build "*) mem=9; cpu=20 ;;
+  *" test:db "*)                                      mem=6; cpu=8 ;;
+  *" test:e2e "*|*playwright*)                        mem=5; cpu=3 ;;
+  *vitest*|*" npm test "*|*" npm run test "*)         mem=6; cpu=8 ;;
+  *tsc*)                                              mem=4; cpu=2 ;;
+  *" run check "*|*biome*)                            mem=1; cpu=1 ;;
+  *)                                                  mem=4; cpu=2 ;;
+esac
+is_vitest=0
+case "$cmd" in
+  *vitest*|*" npm test "*|*" npm run test "*|*" test:db "*) is_vitest=1 ;;
+esac
+mem=${HEAVY_MEM_GB:-$mem}
+cpu=${HEAVY_CPU:-$cpu}
+case "$mem" in ''|*[!0-9]*) mem=4 ;; esac
+case "$cpu" in ''|*[!0-9]*) cpu=2 ;; esac
+
+# Fixed per-user path, not XDG_STATE_HOME: Orca gives each agent its own XDG
+# state directory, and the slots must be shared by every agent on the machine.
+state_dir=${HEAVY_STATE_DIR:-$HOME/.local/state/heavy}
+slots_dir=$state_dir/slots
+mkdir -p "$slots_dir" || { echo "heavy: cannot create $slots_dir" >&2; exit 1; }
+
+enough_floor() {
+  awk -v min="$min_kb" '/^MemAvailable:/{a=$2} /^SwapTotal:/{t=$2} /^SwapFree:/{f=$2}
+    END{exit !(a>=min && f*2>=t)}' "${HEAVY_PROC_MEMINFO:-/proc/meminfo}"
+}
+meta_value() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1; }
+
+# Gate (INC-236): BUSY when cpu_busy_pct >= HEAVY_CPU_MAX (default 90, from two /proc/stat
+# reads HEAVY_CPU_GAP seconds apart (default 1), iowait counts as idle) OR io pressure "full"
+# avg10 >= HEAVY_IO_MAX (default 40, /proc/pressure/io). Load average misleads here: tasks
+# blocked on disk count in it. Fallback when /proc/pressure/io is missing: load1 >= 1.25 x nproc.
+# HEAVY_LOAD_MAX, when set explicitly, is a legacy extra check (and replaces 1.25 x nproc).
+# Test hooks: HEAVY_PROC_STAT, HEAVY_PROC_MEMINFO, HEAVY_PSI_IO, HEAVY_LOADAVG (file paths), HEAVY_TEST_CPU_PCT
+# (skips sampling). `heavy --gate` prints the verdict, exits 0 (ok) or 1 (busy).
+psi_file=${HEAVY_PSI_IO:-/proc/pressure/io}
+stat_file=${HEAVY_PROC_STAT:-/proc/stat}
+loadavg_file=${HEAVY_LOADAVG:-/proc/loadavg}
+cpu_line() { awk '/^cpu /{print $2,$3,$4,$5,$6,$7,$8,$9; exit}' "$stat_file" 2>/dev/null; }
+# cpu_pct_between "<line1>" "<line2>" -> busy percent, empty when no time passed
+cpu_pct_between() {
+  awk -v a="$1" -v b="$2" 'BEGIN{
+    split(a,x," "); split(b,y," ")
+    for(i=1;i<=8;i++){ta+=x[i]; tb+=y[i]}
+    ia=x[4]+x[5]; ib=y[4]+y[5]
+    dt=tb-ta; if(dt<=0){exit}
+    printf "%d", 100*(1-(ib-ia)/dt)+0.5 }'
+}
+cpu_pct() {
+  if [ -n "${HEAVY_TEST_CPU_PCT:-}" ]; then echo "$HEAVY_TEST_CPU_PCT"; return; fi
+  local a b
+  a=$(cpu_line); [ -n "$a" ] || return 0
+  sleep "${HEAVY_CPU_GAP:-1}"
+  b=$(cpu_line)
+  cpu_pct_between "$a" "$b"
+}
+io_full10() {
+  awk '$1=="full"{for(i=2;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=","",$i); print $i; exit}}' "$psi_file" 2>/dev/null
+}
+# gate_verdict <cpu_pct> <io_full10> <load1> <nproc> -> prints "" (ok) or the reason text
+gate_verdict() {
+  awk -v cpu="$1" -v io="$2" -v ld="$3" -v n="$4" \
+      -v cmax="${HEAVY_CPU_MAX:-90}" -v imax="${HEAVY_IO_MAX:-40}" -v lmax="${HEAVY_LOAD_MAX:-}" 'BEGIN{
+    out=""
+    if (io == "") {
+      m = (lmax != "") ? lmax : 1.25*n
+      if (ld != "" && ld+0 >= m+0) out = sprintf("load1 %.1f >= %g", ld, m)
+    } else if (lmax != "" && ld != "" && ld+0 >= lmax+0) out = sprintf("load1 %.1f >= %g", ld, lmax)
+    if (cpu != "" && cpu+0 >= cmax+0) out = out (out==""?"":", ") sprintf("cpu %d%% >= %g%%", cpu, cmax)
+    if (io != "" && io+0 >= imax+0) out = out (out==""?"":", ") sprintf("disk wait %.0f >= %g", io, imax)
+    print out }'
+}
+gate_reason=
+gate_check() {
+  gate_reason=$(gate_verdict "$(cpu_pct)" "$(io_full10)" "$(awk '{print $1}' "$loadavg_file" 2>/dev/null)" "$(nproc 2>/dev/null || echo 8)")
+  [ -n "$gate_reason" ]
+}
+if [ "${1:-}" = "--gate" ]; then
+  if gate_check; then echo "busy: $gate_reason"; exit 1; fi
+  echo ok; exit 0
+fi
+
+# ---- Other computers (REQ-687) ----
+
+remote_config=${HEAVY_REMOTE_CONFIG:-$HOME/.config/heavy/machines}
+remote_dir=$state_dir/remote
+remote_image=${HEAVY_REMOTE_IMAGE:-node:24-bookworm}
+remote_cpus=${HEAVY_REMOTE_CPUS:-4}
+remote_mem=${HEAVY_REMOTE_MEM_GB:-8}
+remote_retry=${HEAVY_REMOTE_RETRY:-30}
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+
+# Only a call that reads the code and answers with output and an exit status goes out. Anything else, and anything not
+# recognised, stays: database and browser tests, calls that write into the tree, paths of this computer.
+remote_eligible() {
+  local a
+  for a in "$@"; do
+    [[ "${a,,}" =~ (^|[^a-z])(db|e2e|playwright|browser|integration)([^a-z]|$) ]] && return 1
+    case "$a" in
+      --fix*|--write*|-u|--update*|-w|--watch*|--changed*|--ui|--inspect*) return 1 ;;
+      /*|*=/*|..|../*|*/../*|*=..*) return 1 ;;
+    esac
+  done
+  case "$1" in
+    vitest|tsc) return 0 ;;
+    npx) case "$2" in vitest|tsc) return 0 ;; esac ;;
+    npm) [ "$2" = run ] && case "$3" in lint|build|typecheck) return 0 ;; esac ;;
+    pnpm)
+      shift
+      while :; do
+        case "$1" in
+          --filter) shift 2 || return 1 ;;
+          --filter=*|-r|--recursive|--fail-if-no-match|--workspace-concurrency=*) shift ;;
+          *) break ;;
+        esac
+      done
+      case "$1" in
+        exec) case "$2" in vitest|tsc) return 0 ;; esac ;;
+        run) case "$2" in lint|build|typecheck) return 0 ;; esac ;;
+        vitest|tsc|lint|build|typecheck) return 0 ;;
+      esac ;;
+  esac
+  return 1
+}
+
+# The files to send, one per line in $1: what git knows or would add. Ignored files (.env and the like) are never in it,
+# and files that are named like a secret are held back even when git tracks them. A private key inside any other file
+# keeps the whole call here.
+remote_manifest() {
+  local f name
+  : > "$1" || return 1
+  while IFS= read -r -d '' f; do
+    [[ "$f" == *$'\n'* ]] && return 1
+    [ -f "$top/$f" ] || [ -L "$top/$f" ] || continue
+    name=${f##*/}
+    case "/${f,,}" in */node_modules/*|*/node_modules|*/.ssh/*|*/.aws/*|*/.gnupg/*|*/secrets/*) continue ;; esac
+    case "${name,,}" in
+      .env*|*.env|.envrc|.netrc|.pgpass|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|*.kdbx|*.gpg|id_rsa*|id_ed25519*|id_ecdsa*|id_dsa*) continue ;;
+      credentials|credentials.*|*service-account*.json|*secret*.json|*secret*.yaml|*secret*.yml|*secret*.txt|*secret*.toml) continue ;;
+      .npmrc|.yarnrc*) grep -qiE '_auth|_password|npmAuth' "$top/$f" && continue ;;
+    esac
+    printf '%s\n' "$f" >> "$1"
+  done < <(git -C "$top" ls-files -z --cached --others --exclude-standard)
+  [ -s "$1" ] || return 1
+  ! (cd "$top" && while IFS= read -r f; do [ -L "$f" ] || printf '%s\0' "./$f"; done < "$1" |
+    xargs -0 -r grep -lE -e '^-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----[[:space:]]*$' -e '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----\\n[A-Za-z0-9+/]' 2>/dev/null | grep -q .)
+}
+
+# What runs over there is a script on ssh's stdin, its values quoted into its head.
+remote_vars() {
+  local v
+  for v in "$@"; do printf '%s=%q\n' "$v" "${!v}"; done
+}
+
+remote_probe() {
+  local load_max=${HEAVY_REMOTE_LOAD_MAX:-} min_free=${HEAVY_REMOTE_MIN_GB:-$remote_mem}
+  { remote_vars remote_image load_max min_free base; cat <<'EOF'
+for tool in docker rsync; do command -v "$tool" >/dev/null || { echo "no $tool"; exit 1; }; done
+docker image inspect "$remote_image" >/dev/null 2>&1 || { echo "no image $remote_image"; exit 1; }
+awk -v max="$load_max" -v n="$(nproc)" '{ exit !($1 < (max == "" ? 0.75 * n : max)) }' /proc/loadavg || { echo busy; exit 1; }
+awk -v min="$min_free" '/^MemAvailable:/{a=$2} END{exit !(a >= min*1024*1024)}' /proc/meminfo || { echo "low memory"; exit 1; }
+mkdir -p "$base/tree" "$base/cache" && touch "$base" || exit 1
+find .cache/heavy-remote -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+echo ok
+EOF
+  } | timeout 30 ssh "${ssh_opts[@]}" "$dest" bash -s 2>/dev/null
+}
+
+# Sends the tree, drops what is no longer part of it, installs the dependencies when the lock files changed.
+remote_prepare() {
+  timeout 600 rsync -a -e "ssh ${ssh_opts[*]}" --files-from="$list" "$top/" "$dest:$base/tree/" >/dev/null 2>&1 || return 1
+  timeout 60 rsync -a -e "ssh ${ssh_opts[*]}" "$list" "$dest:$base/files" >/dev/null 2>&1 || return 1
+  { remote_vars remote_image base cname; cat <<'EOF'
+( cd "$base/tree" && find . -name node_modules -prune -o \( -type f -o -type l \) -print | sed 's|^\./||' |
+  { grep -vxF -f ../files || true; } | while IFS= read -r f; do rm -f -- "$f"; done ) || exit 1
+docker run --rm -i --name "$cname" --user "$(id -u):$(id -g)" -v "$PWD/$base/tree:/work" -v "$PWD/$base/cache:/cache" -w /work \
+  -e HOME=/cache -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "$remote_image" bash -s <<'IN'
+set -e
+mkdir -p /cache/bin
+stamp=$(find . -name node_modules -prune -o \( -name package.json -o -name pnpm-lock.yaml -o -name package-lock.json -o -name pnpm-workspace.yaml -o -name schema.prisma \) -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)
+if [ -f pnpm-lock.yaml ]; then corepack enable --install-directory /cache/bin; fi
+[ -d node_modules ] && [ "$(cat /cache/installed 2>/dev/null)" = "$stamp" ] && exit 0
+rm -f /cache/installed
+if [ -f pnpm-lock.yaml ]; then PATH=/cache/bin:$PATH pnpm install --frozen-lockfile
+elif [ -f package-lock.json ]; then npm ci
+else exit 1; fi
+if [ -x node_modules/.bin/prisma ]; then node_modules/.bin/prisma generate; fi
+echo "$stamp" > /cache/installed
+IN
+EOF
+  } | timeout 900 ssh "${ssh_opts[@]}" "$dest" bash -s >/dev/null 2>&1
+}
+
+remote_command() {
+  local args
+  args=$(printf '%q ' "$@")
+  remote_vars remote_image base cname prefix remote_cpus remote_mem
+  printf 'set -- %s\n' "$args"
+  cat <<'EOF'
+exec docker run --rm --name "$cname" --user "$(id -u):$(id -g)" --cpus "$remote_cpus" --memory "${remote_mem}g" \
+  -v "$PWD/$base/tree:/work" -v "$PWD/$base/cache:/cache" -w "/work/$prefix" \
+  -e HOME=/cache -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 -e VITEST_MAX_WORKERS="$remote_cpus" "$remote_image" \
+  bash -c 'PATH=/cache/bin:$PWD/node_modules/.bin:/work/node_modules/.bin:$PATH; exec "$@"' heavy-remote "$@" </dev/null
+EOF
+}
+
+remote_pid=
+remote_kill() {
+  [ -n "$remote_pid" ] || return 0
+  kill "$remote_pid" 2>/dev/null
+  timeout 20 ssh "${ssh_opts[@]}" "$dest" "docker rm -f $cname" </dev/null >/dev/null 2>&1
+  remote_pid=
+}
+# In the background and waited for, so that a signal is handled at once and the container over there is removed.
+remote_wait() {
+  local rc
+  "$@" <&0 &
+  remote_pid=$!
+  wait "$remote_pid"
+  rc=$?
+  remote_pid=
+  return "$rc"
+}
+
+remote_release() {
+  [ -n "$remote_meta" ] && rm -f "$remote_meta"
+  remote_meta=
+  exec 7>&-
+}
+
+# Runs the call elsewhere and ends this script with its status, or returns for the local queue.
+remote_run() {
+  local name dest n rest i rc said
+  # One call of a tree at a time: both would write the same folder over there.
+  exec 6>>"$remote_dir/tree.$tree_id.lock"
+  flock -n 6 || { exec 6>&-; return 1; }
+  while read -r name dest n rest <&5; do
+    case "$name" in ''|'#'*) continue ;; esac
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    [[ "$name" =~ ^[A-Za-z0-9_.-]+$ && "$dest" != -* ]] || continue
+    for ((i=1; i<=n; i++)); do
+      exec 7>>"$remote_dir/$name.$i.lock"
+      flock -n 7 && break
+      exec 7>&-
+    done
+    [ "$i" -le "$n" ] || continue
+    base=.cache/heavy-remote/$tree_id
+    cname=heavy-$tree_id-$$
+    # The descriptors of the loop and the locks are closed for what is started: a kept ssh master would hold them.
+    if ! said=$(remote_probe 5<&- 6>&- 7>&-) || [ "$said" != ok ]; then
+      [ -n "${told_remote[*]}" ] || echo "heavy: $name not used: ${said:-no answer}" >&2
+      told_remote=1
+      exec 7>&-
+      continue
+    fi
+    remote_meta=$remote_dir/$name.$i.meta
+    printf 'pid=%s\nstart=%s\n' "$$" "$(date +%s)" > "$remote_meta"
+    list=$remote_dir/tree.$tree_id.files
+    if ! remote_manifest "$list"; then
+      echo "heavy: this tree cannot be sent (no file list, or a private key in it)" >&2
+      remote_off=1
+    elif ! remote_wait remote_prepare 5<&- 6>&- 7>&-; then
+      echo "heavy: $name could not be prepared, waiting for a local slot" >&2
+      remote_off=1
+    else
+      echo "heavy: local slots full, running on $name" >&2
+      remote_wait timeout "${HEAVY_REMOTE_TIMEOUT:-1800}" ssh "${ssh_opts[@]}" "$dest" bash -s < <(remote_command "$@") 5<&- 6>&- 7>&-
+      rc=$?
+      case "$rc" in
+        # ssh, docker or the machine failed, not the command: these calls only read, so they run again here
+        124|125|126|127|137|255)
+          echo "heavy: $name failed (status $rc), waiting for a local slot" >&2
+          remote_off=1
+          timeout 20 ssh "${ssh_opts[@]}" "$dest" "docker rm -f $cname" </dev/null >/dev/null 2>&1 ;;
+        *) exit "$rc" ;;
+      esac
+    fi
+    remote_release
+    break
+  done 5< "$remote_config"
+  exec 6>&-
+  return 1
+}
+
+# Sets remote_off unless this call may leave the computer at all.
+remote_off=1
+told_remote=
+remote_meta=
+if [ "${HEAVY_REMOTE:-1}" != 0 ] && [ -r "$remote_config" ] && remote_eligible "$@" &&
+   top=$(git rev-parse --show-toplevel 2>/dev/null) && prefix=$(git rev-parse --show-prefix 2>/dev/null) &&
+   mkdir -p "$remote_dir"; then
+  remote_off=
+  tree_id=$(printf '%s:%s' "$(hostname)" "$top" | sha256sum | cut -c1-16)
+  # A build that reads .env files would fail over there, where they are not.
+  case " $* " in
+    *" build "*)
+      [ -z "$(find "$top" -maxdepth 4 -name node_modules -prune -o -name '.env*' ! -name '*.example' ! -name '*.sample' ! -name '*.template' -print -quit)" ] || remote_off=1 ;;
+  esac
+fi
+remote_next=0
+
+load_waited=
+load_start=$SECONDS
+load_limit=${HEAVY_LOAD_WAIT:-600}
+case "$load_limit" in ''|*[!0-9]*) load_limit=600 ;; esac
+load_gave_up=
+
+slot=
+slot_acquired=
+cleanup() {
+  remote_kill
+  remote_release
+  if [ -n "$slot_acquired" ]; then rm -f "$slots_dir/slot.$slot.meta"; fi
+  exec 8>&-
+  exec 9>&-
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+other_mem=0
+other_cpu=0
+other_n=0
+told_slots=
+told_mem=
+told_budget=
+while :; do
+  # Admission lock: one caller at a time chooses a slot and checks the budget.
+  exec 9>>"$slots_dir/admission.lock"
+  flock 9
+
+  slot=
+  for ((i=1; i<=slots; i++)); do
+    exec 8>>"$slots_dir/slot.$i.lock"
+    if flock -n 8; then slot=$i; break; fi
+    exec 8>&-
+  done
+
+  if [ -z "$slot" ]; then
+    exec 9>&-
+    if [ -z "$remote_off" ] && [ "$SECONDS" -ge "$remote_next" ]; then
+      remote_run "$@"
+      remote_next=$((SECONDS + remote_retry))
+    fi
+    [ -n "$told_slots" ] || echo "heavy: waiting for another heavy task to finish" >&2
+    told_slots=1
+    sleep 2
+    continue
+  fi
+
+  other_mem=0
+  other_cpu=0
+  other_n=0
+  for ((j=1; j<=slots; j++)); do
+    [ "$j" = "$slot" ] && continue
+    if ! flock -n "$slots_dir/slot.$j.lock" -c true 2>/dev/null; then
+      other_n=$((other_n + 1))
+      meta="$slots_dir/slot.$j.meta"
+      m=$(meta_value "$meta" mem_gb)
+      c=$(meta_value "$meta" cpu)
+      other_mem=$((other_mem + ${m:-0}))
+      other_cpu=$((other_cpu + ${c:-0}))
+    fi
+  done
+
+  reason=
+  if [ -z "$load_gave_up" ] && gate_check; then
+    if [ $((SECONDS - load_start)) -ge "$load_limit" ]; then
+      load_gave_up=$gate_reason
+    else
+      reason=load
+    fi
+  fi
+  if [ -n "$reason" ]; then :
+  elif ! enough_floor; then
+    reason=mem
+  elif [ "$other_n" -gt 0 ] && [ $((other_mem + mem)) -gt "$budget" ]; then
+    reason=budget
+  fi
+
+  if [ -n "$reason" ]; then
+    exec 8>&-
+    exec 9>&-
+    case "$reason" in
+      load)
+        [ -n "$load_waited" ] || echo "heavy: waiting, machine busy: $gate_reason" >&2
+        load_waited=1
+        left=$((load_limit - (SECONDS - load_start)))
+        [ "$left" -gt 15 ] && left=15
+        [ "$left" -lt 1 ] && left=1
+        sleep "$left"
+        ;;
+      mem)
+        [ -n "$told_mem" ] || echo "heavy: waiting for $min_gb GB free memory and half of swap" >&2
+        told_mem=1
+        sleep 15
+        ;;
+      budget)
+        [ -n "$told_budget" ] || echo "heavy: waiting for memory budget ($budget GB across $slots slots)" >&2
+        told_budget=1
+        sleep 2
+        ;;
+    esac
+    continue
+  fi
+
+  printf 'pid=%s\nstart=%s\nmem_gb=%s\ncpu=%s\n' "$$" "$(date +%s)" "$mem" "$cpu" \
+    > "$slots_dir/slot.$slot.meta"
+  slot_acquired=1
+  exec 9>&-
+  break
+done
+
+[ -n "$load_gave_up" ] && echo "heavy: ran while busy ($load_gave_up) after waiting" >&2
+
+# Vitest gets fewer workers while other heavy commands occupy the CPU.
+if [ "$is_vitest" = 1 ] && [ -z "$VITEST_MAX_WORKERS" ]; then
+  workers=$(( cpu_total - other_cpu ))
+  [ "$workers" -lt 2 ] && workers=2
+  [ "$workers" -gt 8 ] && workers=8
+  export VITEST_MAX_WORKERS=$workers
+fi
+
+# 8>&- keeps daemons the command leaves behind (Gradle, a stray next start)
+# from holding the slot after the command exits.
+HEAVY_HELD=1 HEAVY_SLOT="$slot" "$@" 8>&-

@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
@@ -32,6 +31,11 @@ test('a live heavy call that no slot file names waits; its subshells, gate probe
   call(41, 1, ['timeout', '9', 'heavy', 'sleep', '1']); // its `bash` child is the call
   call(42, 1, ['vim', 'heavy', 'notes']);
   expect(heavySlots(slots, proc).heavy_queued).toBe(2);
+  // one of them runs on another computer: it does not wait
+  mkdirSync(join(root, 'remote'));
+  writeFileSync(join(root, 'remote', 'w.1.meta'), 'pid=20\n');
+  expect(heavySlots(slots, proc).heavy_queued).toBe(1);
+  rmSync(join(root, 'remote'), { recursive: true });
   expect(heavySlots(slots, join(root, 'none'))).not.toHaveProperty('heavy_queued');
   // each waiting call is told apart: its kind, its card and repository from its folder, and since when it waits
   const repo = join(root, 'shop');
@@ -49,16 +53,18 @@ test('a live heavy call that no slot file names waits; its subshells, gate probe
   expect(Object.entries(n).flatMap(([k, v]) => (k.startsWith('heavy_wait:20:typecheck:') ? [v] : []))).toEqual([0]);
 });
 
-// The script of this machine, run for real on slots of its own. A machine without it has nothing to compare with.
-const HEAVY = join(userInfo().homedir, '.local/bin/heavy');
+// The script of this repository, run for real on slots of its own.
+const HEAVY = join(import.meta.dirname, '../../../../scripts/heavy');
 
-test.skipIf(!existsSync(HEAVY))('the real `heavy`: a call waiting for a slot or for a quiet machine is counted', { timeout: SPAWN_TIMEOUT }, async () => {
+test('the real `heavy`: a call waiting for a slot or for a quiet machine is counted', { timeout: SPAWN_TIMEOUT }, async () => {
   const root = makeTemp('real-heavy-');
   const slots = join(root, 'slots');
   const proc = join(root, 'proc');
+  const meminfo = join(root, 'meminfo');
+  writeFileSync(meminfo, 'MemAvailable: 99999999 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n');
   const groups: number[] = [];
   const run = (env: Record<string, string>): void => {
-    const child = spawn(HEAVY, ['sleep', '50'], { detached: true, stdio: 'ignore', env: { ...process.env, HEAVY_HELD: '', HEAVY_STATE_DIR: root, HEAVY_SLOTS: '1', HEAVY_MIN_GB: '0', HEAVY_CPU_GAP: '0', ...env } });
+    const child = spawn('bash', [HEAVY, 'sleep', '50'], { detached: true, stdio: 'ignore', env: { ...process.env, HEAVY_HELD: '', HEAVY_STATE_DIR: root, HEAVY_SLOTS: '1', HEAVY_MIN_GB: '0', HEAVY_CPU_GAP: '0', HEAVY_PROC_MEMINFO: meminfo, ...env } });
     groups.push(child.pid as number);
   };
   // only the processes started here: other `heavy` calls of this machine have slots of their own

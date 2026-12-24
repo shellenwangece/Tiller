@@ -229,13 +229,22 @@ export function heavySlots(dir: string, proc = '/proc'): Numbers {
   const total = names.filter((n) => /^slot\.\d+\.lock$/.test(n)).length;
   if (!total) return {};
   const used = names.filter((n) => /^slot\.\d+\.meta$/.test(n) && alive(join(dir, n)));
-  const holders = new Set(used.map((n) => {
+  const pidOf = (file: string): string => {
     try {
-      return /^pid=(\d+)$/m.exec(readFileSync(join(dir, n), 'utf8'))?.[1] ?? '';
+      return /^pid=(\d+)$/m.exec(readFileSync(file, 'utf8'))?.[1] ?? '';
     } catch {
       return '';
     }
-  }));
+  };
+  // a call that runs on another computer (REQ-687) holds no slot here and does not wait either
+  const away = join(dirname(dir), 'remote');
+  let elsewhere: string[] = [];
+  try {
+    elsewhere = readdirSync(away).filter((n) => n.endsWith('.meta')).map((n) => join(away, n));
+  } catch {
+    // nothing was ever sent away
+  }
+  const holders = new Set([...used.map((n) => join(dir, n)), ...elsewhere].map(pidOf));
   const queued = heavyWaiting(proc, holders);
   return Object.assign({ heavy_used: used.length, heavy_total: total, ...(queued === undefined ? {} : { heavy_queued: queued.length }) }, ...used.map((n) => heavyJob(dir, n, proc)), ...(queued ?? []).map((pid) => heavyWait(proc, pid)));
 }
