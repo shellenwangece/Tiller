@@ -30,6 +30,8 @@ export type LinePlace = {
   path: (number | Vec3)[];
   /** The release road: it carries the verified batch, not items; its chips are numbered like the main line's. */
   road?: boolean;
+  /** False: the line has no test station, so its AIs stay where they are while tests run. */
+  testRoom?: boolean;
 };
 
 export type Camera = { tx: number; tz: number; zoom: number; sh: number };

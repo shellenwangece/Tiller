@@ -152,7 +152,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const at1 = (stations[stations.length - 1]?.at[0] ?? 0) + 7;
     if (campus && gated(l)) path.push([joinX, 0, z] as Vec3, [joinX, 0, roadZ] as Vec3);
     else path.push([campus ? at1 : end, 0, z] as Vec3);
-    return { id: l.id, css: c.css, crate: c.crate, sc: 0.85, stations, path };
+    return { id: l.id, css: c.css, crate: c.crate, sc: 0.85, stations, path, testRoom: allOf(l).some((s) => s.kind === 'deploy') };
   });
   const zMax = zOf(n - 1);
   // the release road runs east from the gate; its steps stand big behind it, each on its own stretch

@@ -2670,10 +2670,11 @@ export class World {
   }
 
   /** Where tests are watched: before the test room of the yard, else at the test station of the parcel's line. */
-  private testSpot(c: Crate): Vec3 {
+  private testSpot(c: Crate): Vec3 | undefined {
+    const line = this.lines[c.li] as ResolvedLine;
+    if (line.testRoom === false) return undefined;
     const lot = this.o.layout.lots?.find((l) => l.id === 'site:staging');
     if (lot) return [(lot.box[0] + lot.box[2]) / 2 - 2, 0, lot.box[3] + 2];
-    const line = this.lines[c.li] as ResolvedLine;
     const si = line.stations.findIndex((s) => s.kind === 'deploy' || s.kind === 'chamber');
     const p = spot(line, si < 0 ? c.s : si);
     return [p[0] - 2, 0, p[2] + 9];

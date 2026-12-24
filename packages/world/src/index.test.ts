@@ -205,3 +205,11 @@ describe('worker route replay', () => {
     expect(frameAt(p, p.total_ms + 5).done).toBe(true);
   });
 });
+
+describe('running tests are watched in a test room only by a line that has one (REQ-655)', () => {
+  test('a line without a deploy step is marked', () => {
+    const stations = [{ id: 'work', kind: 'work' }, { id: 'room', kind: 'deploy' }];
+    const L = multiLineLayout({ lines: [{ id: 'web' }, { id: 'tool', stations: [{ id: 'work', kind: 'work' }] }], stations });
+    expect(L.lines.map((l) => l.testRoom)).toEqual([true, false]);
+  });
+});
