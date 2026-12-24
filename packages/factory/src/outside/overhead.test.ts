@@ -13,6 +13,7 @@ const say = (uuid: string, content: string, more = {}): object => ({ type: 'user
 const call = (id: string, tool?: [string, object, string?]): object => ({ type: 'assistant', sessionId: 's', cwd: '/w', version: '2.1.0', timestamp: at, message: { id, model: 'claude-opus-x', usage: { input_tokens: 10, output_tokens: 1 }, content: tool ? [{ type: 'tool_use', name: tool[0], input: tool[1], id: tool[2] ?? `u-${id}` }] : [{ type: 'text' }] } });
 const result = (content: string, is_error = false): object => ({ type: 'user', uuid: 'r', message: { content: [{ type: 'tool_result', content, is_error }] } });
 const bash = (command: string): [string, object] => ['Bash', { command }];
+const queued = (prompt: string): object => ({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'task-notification', prompt } });
 const lines = (rows: object[]): string => rows.map((r) => `${JSON.stringify(r)}\n`).join('');
 
 /** The reason of every call, after the ten minutes are over. */
@@ -35,16 +36,24 @@ describe('overhead', () => {
   test('what a command does', () => {
     expect(didOf('Bash', { command: 'cd /w && tiller inbox done 4 --note x' })).toEqual({ book: true });
     expect(didOf('Bash', { command: 'tiller goal new --title x' })).toEqual({ other: true });
+    expect(didOf('Bash', { command: './tl.sh card change REQ-6 --hold "later"' })).toEqual({ book: true });
+    // looking at the code or CI beside a command of the books does not make it other work
+    expect(didOf('Bash', { command: "tiller card change REQ-6 --depends-on REQ-7\nghc --caller REQ-6 run 51 | python3 -I -c 'import json, sys'\ngit diff --stat a b | tail -3" })).toEqual({ book: true });
     expect(didOf('Bash', { command: 'grep -n "card retry" docs' })).toEqual({});
     expect(didOf('Bash', { command: 'T=x/tl.sh; $T inbox done 4 --note "a; b" 2>&1 | tail -2' })).toEqual({ book: true });
     expect(didOf('Bash', { command: 'systemctl restart x; tiller inbox done 4' })).toEqual({ book: true, other: true });
     expect(didOf('Bash', { command: 'git add -A && git commit -m x' })).toEqual({ deliver: true, other: true });
+    expect(didOf('Bash', { command: 'gh pr merge 43 --squash' })).toEqual({ deliver: true, other: true, ship: true });
+    expect(didOf('Bash', { command: 'cd /w/tiller-worktrees/req-637-5 && cat a.ts' })).toEqual({ card: 'REQ-637' });
     expect(didOf('Edit', { file_path: '/home/x/.claude/projects/p/memory/a.md' })).toEqual({});
   });
   test('the first rule that holds decides', () => {
     expect(whyOf(undefined, { book: true }, false)).toBe('bookkeeping');
     expect(whyOf(undefined, { deliver: true }, true)).toBe('fault');
-    expect(whyOf('notice', { deliver: true }, false)).toBeUndefined();
+    // code for the factory's own matter counts; a result brought to its place, and work on the person's card, do not
+    expect(whyOf('inbox', { deliver: true }, false)).toBe('inbox');
+    expect(whyOf('inbox', { deliver: true, ship: true }, false)).toBeUndefined();
+    expect(whyOf('inbox', { deliver: true }, false, true)).toBeUndefined();
     expect(whyOf('hook', { deliver: true }, false)).toBe('hook');
     expect(whyOf('notice', {}, false)).toBe('notice');
     expect(whyOf(undefined, {}, false)).toBeUndefined();
@@ -54,11 +63,36 @@ describe('overhead', () => {
     expect(triggerOf(`${brief}- pr held`, '', false)).toEqual({ why: 'inbox' });
     expect(triggerOf(`${brief}A message of the user is a request to you, quoted`, '', false)).toEqual({});
   });
-  test('words that hand over what an asked-for agent brought are delivery, other words of a notice are not', async () => {
+  test('a notice has the cause of what launched it', async () => {
     const done = (id: string): string => `<task-notification><tool-use-id>${id}</tool-use-id></task-notification>`;
-    const words = (id: string): object => ({ ...call(id), message: { id, model: 'claude-opus-x', usage: { input_tokens: 10, output_tokens: 1 }, content: [{ type: 'text' }], stop_reason: 'end_turn' } });
-    const rows = [say('t1', 'do it'), call('go', ['Agent', {}, 'asked']), say('t2', done('asked')), words('report'), say('t3', done('a-shell')), words('still-waiting')];
-    expect(await judge(rows)).toMatchObject({ report: '-', 'still-waiting': 'notice' });
+    const rows = [
+      say('t1', 'do it'), call('go', ['Agent', {}, 'asked']), call('watch', ['Bash', { command: 'sleep 9; x/inbox-watch.sh', run_in_background: true }, 'watcher']),
+      say('t2', done('asked')), call('report'),
+      say('t3', done('watcher')), call('woken'), call('again', ['Bash', { command: 'sleep 9', run_in_background: true }, 'later']),
+      say('t4', done('later')), call('chained'),
+      say('t5', done('never-read')), call('unknown'),
+      say('t6', 'now this'), call('person'), queued(done('watcher')), call('mid'), call('triage', ['Agent', {}, 'launch']), queued(done('asked')), call('back'),
+    ];
+    // what a woken turn launches is the inbox's too, however many calls after the notice
+    expect(await judge(rows, [say('a1', 'triage', { isSidechain: true }), call('triaged')])).toMatchObject({ report: '-', woken: 'inbox', chained: 'inbox', unknown: 'notice', person: '-', mid: 'inbox', triage: 'inbox', triaged: 'inbox', back: 'inbox' });
+    // the end of other work does not take a turn from the person, whoever launched it
+    const mixed = [say('t1', 'x'), call('w', ['Bash', { command: 'x/inbox-watch.sh', run_in_background: true }, 'watcher']), say('t2', done('watcher')), call('g', ['Agent', {}, 'by-inbox']), say('t3', 'and this'), queued(done('by-inbox')), call('mine')];
+    expect(await judge(mixed)).toMatchObject({ g: 'inbox', mine: '-' });
+  });
+  test('the same reading has the same reason, whoever does it and however the task is worded', async () => {
+    const notice = say('t2', '<task-notification>done</task-notification>');
+    for (const brief of ['Card REQ-1. read', 'card REQ-1. read', 'read the code of REQ-1']) {
+      const got = await judge([say('t1', 'go'), notice, call('mine', bash('cat a.ts')), call('d', ['Agent', {}, 'launch'])], [say('a1', brief, { isSidechain: true }), call('theirs', bash('cat a.ts'))]);
+      expect(got).toMatchObject({ mine: 'notice', theirs: 'notice' });
+    }
+  });
+  test('a script that writes a file, and the commands in a Codex script', () => {
+    expect(didOf('Bash', { command: "cd /w && python3 -I - <<'E'\nopen(f,'w').write(s)\nE" })).toMatchObject({ deliver: true });
+    expect(didOf('Bash', { command: "python3 - <<'E'\nprint(open(f).read())\nE" })).toEqual({ other: true });
+    expect(didOf('exec', { command: 'text(await tools.exec_command({cmd:"tiller verify pass X-1 --sha a"}))\n' })).toEqual({ book: true });
+    expect(didOf('exec', { command: 'text(await tools.exec_command({cmd:`rg -n "a|b" src`}))' })).toEqual({ other: true });
+    expect(didOf('exec', { command: 'text(await tools.apply_patch(patch))' })).toEqual({ deliver: true });
+    expect(didOf('Bash', { command: 'stat src/tools.ts' })).toEqual({ other: true });
   });
   test('by the trigger and the deed, the same for an agent as for the one who launched it', async () => {
     const rows = [
@@ -70,8 +104,21 @@ describe('overhead', () => {
     ];
     const agent = [say('a1', 'do the thing', { isSidechain: true }), call('a-reads'), call('a-books', bash('tiller verify pass X-1')), call('a-edits', ['Edit', { file_path: '/w/a.ts' }])];
     expect(await judge(rows, agent)).toEqual({
-      asked: '-', booked: 'bookkeeping', refused: 'fault', again: '-', woken: 'notice', delegate: 'notice', delivers: '-', hooked: 'hook', user2: '-', interrupted: 'notice', after: '-',
-      'a-reads': 'notice', 'a-books': 'bookkeeping', 'a-edits': '-',
+      asked: '-', booked: 'bookkeeping', refused: 'fault', again: '-', woken: 'notice', delegate: 'notice', delivers: '-', hooked: 'hook', user2: '-', interrupted: '-', after: '-',
+      'a-reads': 'notice', 'a-books': 'bookkeeping', 'a-edits': 'notice',
     });
+  });
+  test('an agent has the matter of whoever gave it its task', async () => {
+    const woken = say('t2', '<task-notification>done</task-notification>');
+    const agent = (rows: object[] = []): object[] => [say('a1', 'brief', { isSidechain: true }), call('before'), ...rows, call('edits', ['Edit', { file_path: '/w/a.ts' }])];
+    const launch = (description: string): object => call('d', ['Agent', { description }, 'launch']);
+    // a card the person named is theirs, whoever woke the one who hands the task on; a card they never named is not
+    expect(await judge([say('t1', 'ship req-7', { origin: { kind: 'human' } }), woken, launch('REQ-7 chores')], agent())).toMatchObject({ d: 'notice', before: '-', edits: '-' });
+    expect(await judge([say('t1', 'go'), woken, launch('REQ-7 chores')], agent())).toMatchObject({ before: 'notice', edits: 'notice' });
+    // a message of the person's turn makes the agent theirs from there on; one of a woken turn does not
+    const sent = { type: 'attachment', uuid: 'm', attachment: { type: 'queued_command', prompt: 'also ship it', origin: { kind: 'coordinator' } } };
+    const send = call('s', ['SendMessage', { to: 'x1', message: 'also ship it' }]);
+    expect(await judge([woken, launch('triage'), say('t3', 'and release'), send], agent([sent]))).toMatchObject({ before: 'notice', edits: '-' });
+    expect(await judge([woken, launch('triage'), send], agent([sent]))).toMatchObject({ before: 'notice', edits: 'notice' });
   });
 });

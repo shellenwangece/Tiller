@@ -1,5 +1,5 @@
 // The overhead of some Claude Code sessions, counted by the code the factory runs, beside the count of before (REQ-669).
-// `npm run overhead -- SESSION-ID... [--until ISO] [--sample FILE]`. It reads transcripts and writes only the sample; no model
+// `npm run overhead -- SESSION-ID... [--until ISO] [--sample FILE [--salt WORD]]`. It reads transcripts and writes only the sample; no model
 // is asked. `--until` cuts a session that is still growing, so that the numbers can be had again.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,12 @@ const option = (name: string): string | undefined => {
   return i < 0 ? undefined : args.splice(i, 2)[1];
 };
 const sample = option('--sample');
+// another salt draws another 50 calls, for a check that did not see the rules being made
+const salt = option('--salt') ?? '';
+// the same calls without what the rules said, for the one who judges them
+const blind = args.includes('--blind') && args.splice(args.indexOf('--blind'), 1).length > 0;
+// more rows than the check needs, to look for what the rules get wrong
+const rowsWanted = Number(option('--rows') ?? SAMPLE);
 const until = option('--until') ?? '~';
 const root = join(homedir(), '.claude/projects');
 const files = (readdirSync(root, { recursive: true }) as string[]).filter((n) => n.endsWith('.jsonl') && args.some((id) => n.includes(id))).map((n) => join(root, n)).sort();
@@ -73,9 +79,11 @@ if (sample) {
     }
   }
   const calls = judged.flatMap((j) => j.d.ids.map((id) => ({ id, ...j })));
-  const hash = (s: string): string => createHash('sha256').update(s).digest('hex');
+  const hash = (s: string): string => createHash('sha256').update(salt + s).digest('hex');
   calls.sort((a, b) => (hash(a.id) < hash(b.id) ? -1 : 1));
   const cell = (s: string): string => s.replace(/\s+/g, ' ').replaceAll('|', '/').trim();
-  const rows = calls.slice(0, SAMPLE).map((c, i) => `| ${i + 1} | ${c.ref.slice(12, 20)}${c.ref.includes('/') ? '/agent' : ''} | ${c.id} | ${c.at.slice(0, 16)} | ${c.d.why ?? '-'} | ${cell((opened.get(c.d.turn) ?? '').slice(0, 70))} | ${cell((did.get(c.id) ?? []).join('; ') || '(text only)')} |`);
-  writeFileSync(sample, ['| # | session | call | ten minutes (UTC) | reason | turn opened by | did |', '|---|---|---|---|---|---|---|', ...rows, ''].join('\n'));
+  const rows = calls.slice(0, rowsWanted).map((c, i) => `| ${i + 1} | ${c.ref.slice(12, 20)}${c.ref.includes('/') ? '/agent' : ''} | ${c.id} | ${c.at.slice(0, 16)} | ${c.d.why ?? '-'} | ${cell((opened.get(c.d.turn) ?? '').slice(0, 70))} | ${cell((did.get(c.id) ?? []).join('; ') || '(text only)')} |`);
+  const table = ['| # | session | call | ten minutes (UTC) | reason | turn opened by | did |', '|---|---|---|---|---|---|---|', ...rows];
+  // blind: neither the reason nor what led to it
+  writeFileSync(sample, [...(blind ? table.map((r) => r.split('|').filter((_, i) => i !== 5 && i !== 6).join('|')) : table), ''].join('\n'));
 }
