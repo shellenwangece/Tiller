@@ -90,9 +90,9 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const mainAll = main ? allOf(main) : [];
   const mainIds = mainAll.map((s) => s.id);
   const roadSteps = main ? mainAll.filter((s) => shared(main, s)) : [];
-  // the test site is an island: the test room and acceptance stand on it. A line with no test-site step stands in a
-  // row north of it, so its belt never crosses the island
-  const onSite = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => !s.release && (s.kind === 'deploy' || s.kind === 'build'));
+  // the test site is an island: the test room and acceptance stand on it. A line with no test room (deploy step) stands
+  // in a row north of it, so its belt never crosses the island. A build step alone (the phone's internal build) is no test site
+  const onSite = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => !s.release && s.kind === 'deploy');
   const site = !!main && onSite(main);
   const rows = site ? [...o.lines].sort((a, b) => Number(onSite(a)) - Number(onSite(b))) : o.lines;
   const firstOnSite = site ? rows.findIndex(onSite) : -1;

@@ -122,7 +122,9 @@ describe('world layout', () => {
 
   test('the test site is one island with the test room and acceptance, outside the gate and off the belts with no test step (REQ-688)', () => {
     const plain = steps.filter((s) => s.kind !== 'deploy');
-    const all = [{ id: 'web' }, { id: 'phone', stations: plain }, { id: 'app' }, { id: 'factory', stations: plain }];
+    // the phone line builds for the store's internal test (a build step) and has no test room
+    const phone = [...steps.slice(0, 4), { id: 'p_cloud', kind: 'cloud' }, { id: 'p_internal', kind: 'build' }, { id: 'p_review', kind: 'accept' }, { id: 'p_store', kind: 'launch' }, { id: 'done', kind: 'done' }];
+    const all = [{ id: 'web' }, { id: 'phone', stations: phone }, { id: 'app' }, { id: 'factory', stations: plain }];
     const L = multiLineLayout({ lines: all, stations: steps });
     const island = L.zones!.find((z) => z.id === 'staging')!;
     const [x0, z0, x1, z1] = island.box;
