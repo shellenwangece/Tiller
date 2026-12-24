@@ -1,12 +1,13 @@
 // why-long: every alert and who gets it, all against the one factory of stand-ins below
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { EventIn } from '../contract/events.ts';
 import type { Attempts, Effects, Env, Outside, Questions, Reading, Settings } from '../contract/ports.ts';
 import { EffectPort } from '../effects/port.ts';
 import { pushDoer } from '../effects/push.ts';
+import { Cards } from '../state/cards.ts';
 import { EventLog } from '../state/log.ts';
 import { Alerts } from './round.ts';
 import { coordinatorWaits } from './coordinator.ts';
@@ -120,7 +121,7 @@ describe('an alert is lit when its witness says yes, and only then', () => {
   test.each([
     ['AI works on it, and its process is gone', (f: F): void => f.put(-5, { kind: 'lease', card: 'A-1', ref: 'A-1.1', data: { role: 'build', by: 'tiller', unit: 'u' } }), /A-1\.1 has no living process/],
     ['queued, a place is free and nobody starts it', () => undefined, /could start and a place is free for 3 min/],
-    ['waits for a time, and the time has passed', (f: F): void => f.put(-120,{ kind: 'wait', card: 'A-1', data: { by: 'coordinator', check_at: f.at(-60) } }), /stuck for 2 h: wait_due/],
+    ['waits for a time, and the time has passed', (f: F): void => f.put(-120,{ kind: 'wait', card: 'A-1', data: { by: 'coordinator', check_at: f.at(-60) } }), /stuck for 60 min: wait_due/],
   ] as const)('card-stuck: %s', async (_name, set, text) => {
     const f = factory();
     f.card('A-1');
@@ -339,6 +340,78 @@ describe('an alert is lit when its witness says yes, and only then', () => {
     g.put(12, { kind: 'lease', card: 'A-1', ref: 'w', data: { role: 'build', by: 'tiller' } });
     await g.go(12);
     expect(g.codes()).toEqual([]);
+  });
+});
+
+// The false alerts 66, 70, 76, 77, 78 and 82 of docs/alerts-accuracy.md (REQ-621), played again
+describe('no false alarm', () => {
+  const ID = 'card-stuck@item:A-1';
+
+  // 66, 76, 77, 78: "stuck for 90 min" seconds after the time of a wait had come
+  test('a wait for a pull request, set 90 minutes ago, whose time to look has just come', async () => {
+    const f = factory();
+    f.card('A-1');
+    f.put(-90, { kind: 'wait', card: 'A-1', data: { by: 'coordinator', check_at: f.at(0), note: '[pr:acme/web#1]' } });
+    for (const min of [-1, 0.1, 3, 59]) {
+      await f.go(min);
+      expect(f.codes()).toEqual([]);
+    }
+    // nobody looked for an hour: then it is stuck
+    await f.go(61);
+    expect(f.codes()).toEqual([ID]);
+    expect(f.alerts.view().alerts[0]?.text).toMatch(/stuck for 61 min: wait_due/);
+  });
+
+  test('a wait for a time, seconds after that time: the list still has the card waiting', async () => {
+    const f = factory();
+    f.card('A-1');
+    f.put(-90, { kind: 'wait', card: 'A-1', data: { by: 'coordinator', until: f.at(0.5), check_at: f.at(0.5) } });
+    await f.go(0.1);
+    await f.go(0.6);
+    expect(f.codes()).toEqual([]);
+  });
+
+  /** An agent of the coordinator has the card, and finishes in the same minute: the list still shows it as worked on. */
+  const handOver = (f: F): void => {
+    f.card('A-1');
+    f.put(-10, { kind: 'link', card: 'A-1', ref: 'claude-code:x/a1', data: { on: true, by: 'coordinator', what: 'session' } });
+    f.put(-1, { kind: 'usage', ref: 'claude-code:x/a1', data: { tool: 'claude-code', model: 'm', input: 1, output: 1, cache_read: 0, cache_create: 0, calls: 1, usd: 0 } });
+  };
+  const finished = (f: F): void => f.put(0, reading('finished:claude-code:x/a1', { finished: true }));
+
+  // 70, 82: "shows as worked on, and nobody holds it" in the seconds of a hand-over
+  test('a hand-over of some seconds', async () => {
+    const f = factory();
+    handOver(f);
+    await f.go(0);
+    finished(f);
+    for (const min of [0.1, 0.3, 1.1]) {
+      await f.go(min);
+      expect(f.codes()).toEqual([]);
+    }
+    // and when nobody takes it on after that, it is still said
+    await f.go(4);
+    expect(f.codes()).toEqual([ID]);
+    expect(f.alerts.view().alerts[0]?.text).toMatch(/could start and a place is free/);
+  });
+
+  test('a card that goes on showing as worked on, and nobody holds it', async () => {
+    const f = factory();
+    // no free place, so that nothing else speaks for the card
+    f.env.settings.drive.ceiling = 0;
+    handOver(f);
+    const stale = new Cards(f.env).places;
+    const shown = vi.spyOn(Cards.prototype, 'places', 'get').mockReturnValue(stale);
+    try {
+      finished(f);
+      await f.go(0);
+      expect(f.codes()).toEqual([]);
+      await f.go(3);
+      expect(f.codes()).toEqual([ID]);
+      expect(f.alerts.view().alerts[0]?.text).toMatch(/nobody holds it/);
+    } finally {
+      shown.mockRestore();
+    }
   });
 });
 

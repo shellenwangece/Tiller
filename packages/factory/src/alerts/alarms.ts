@@ -1,3 +1,4 @@
+// why-long: all ten alerts in one list, with the helpers and the memory they share.
 // The ten alerts. Each says what goes wrong when nobody acts, what in the log speaks for it, and who else can say so. Nothing
 // here lights anything: round.ts does, and only when the witness says yes. An answer that did not come is "not known".
 import { hostname } from 'node:os';
@@ -198,6 +199,8 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
   /** Cards that were refused a start, and since when that was seen. */
   const refused = new Map<string, string>();
   let freeSince = '';
+  /** Cards shown as worked on that nobody holds, and since when that was seen. */
+  const unheld = new Map<string, string>();
   /** The promises of the lists that are broken: see state/buckets.ts. */
   const buckets = (l: Log, now: string): Evidence[] => {
     const out: Evidence[] = [];
@@ -215,11 +218,14 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
     const waiting = new Set(owed.map((w) => w.card));
     const all = bucketsOf(cards);
     const lists = new Map(all.map(([p, b]) => [p.key, b.list]));
+    const loose = new Set(all.filter(([p, b]) => b.list === 'ai' && !own.has(p.key) && !held.has(p.key)).map(([p]) => p.key));
+    for (const card of unheld.keys()) if (!loose.has(card)) unheld.delete(card);
+    for (const card of loose) if (!unheld.has(card)) unheld.set(card, now);
     for (const [p, b] of all) {
       const why = b.waits?.why ?? b.waits?.for;
       const attempt = own.get(p.key);
       if (b.list === 'ai' && attempt) row(p.key, p.since, `shows as worked on, and ${attempt} has no living process`, attempt, 'gone');
-      else if (b.list === 'ai' && !held.has(p.key)) row(p.key, p.since, 'shows as worked on, and nobody holds it', '', 'bucket');
+      else if (loose.has(p.key)) row(p.key, p.since, 'shows as worked on, and nobody holds it', '', 'unheld');
       // `none` holds what Tiller itself could not place (no_rule); a parked card is left to what it waits for
       if ((b.list !== 'stuck' && b.list !== 'queued' && b.list !== 'step' && why !== 'no_rule') || !why || waiting.has(p.key)) continue;
       if (b.waits?.why && !refused.has(p.key)) refused.set(p.key, now);
@@ -229,7 +235,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       if (why === 'cards' && b.waits?.on?.some((k) => ['you', 'outside'].includes(lists.get(k) as string))) continue;
       // a finished pull request that waits for its merge has its own alert too: line-stuck says it
       if ((why === 'landing' || why === 'checks_on_head') && l.all('SELECT ref FROM now_pull WHERE card = ?', p.key).some((r) => unmergedPulls.has(`pr:${r.ref}`))) continue;
-      const since = b.waits?.why ? (refused.get(p.key) as string) : why === 'no_time' || why === 'wait_due' ? String(l.one(`SELECT at FROM wait WHERE card = ? AND kind = 'wait'`, p.key)?.at ?? p.since) : movedAt(log, p.key, why === 'cards' ? namedAt(l, p.key, p.since) : p.since);
+      const since = b.waits?.why ? (refused.get(p.key) as string) : why === 'wait_due' ? String(b.waits?.at) : why === 'no_time' ? String(l.one(`SELECT at FROM wait WHERE card = ? AND kind = 'wait'`, p.key)?.at ?? p.since) :movedAt(log, p.key, why === 'cards' ? namedAt(l, p.key, p.since) : p.since);
       if (limit !== undefined && since <= ago(now, limit)) row(p.key, since, `is stuck for ${span(since, now)}: ${why}`, '', 'bucket');
     }
     for (const card of refused.keys()) if (env.attempts.refusal?.(card, 'build') === undefined && env.attempts.refusal?.(card, 'verify') === undefined) refused.delete(card);
@@ -261,6 +267,8 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
     over: async (e, attempts) => e.facts[1] === 'gone' && (await attempts.alive(e.facts[0] as string)) === 'yes',
     witness: async (e, ask, attempts, now) => {
       if (e.facts[1] === 'bucket') return says('its log', now, stuck.evidence(log, now).some((x) => x.on === e.on));
+      // at a hand-over the list and the holder disagree for seconds (the places are made anew once a minute): only what stays counts
+      if (e.facts[1] === 'unheld') return says('its log', now, stuck.evidence(log, now).some((x) => x.on === e.on) && (unheld.get(e.on.slice(5)) ?? now) <= ago(now, DISPATCH_MS));
       if (e.facts[1] === 'gone') {
         const attempt = e.facts[0] as string;
         const lives = await attempts.alive(attempt).catch(() => 'unknown' as const);

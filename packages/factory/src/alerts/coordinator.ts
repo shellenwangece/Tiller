@@ -56,8 +56,8 @@ export function trackCoordinator(cards: Cards): void {
     open.delete(p.key);
     if (had && taken.has(p.key) && p.state === had.state) continue;
     if (waits) {
-      // a wait that ran out is the coordinator's since its time was set, not since somebody first looked
-      const since = why === 'wait_due' ? String(log.one(`SELECT at FROM wait WHERE card = ? AND kind = 'wait'`, p.key)?.at ?? cards.now) : why ? cards.now : movedAt(log, p.key, p.since);
+      // a wait that ran out is the coordinator's from the time it named, not from when it was set or first looked at
+      const since = why === 'wait_due' ? String(b.waits?.at) : why ? cards.now : movedAt(log, p.key, p.since);
       if (!had) mark(p.key, false, { state: p.state, since, ...(why ? { why } : {}) });
     } else if (had && !(p.state === had.state && p.holder !== 'you' && p.holder !== 'ai' && (mine.some((l) => PUT_OFF.has(l.label)) || delayed(log, p.key, had.since)))) mark(p.key, true, {});
   }
