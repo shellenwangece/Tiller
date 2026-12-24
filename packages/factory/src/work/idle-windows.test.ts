@@ -64,7 +64,7 @@ describe('a full disk is no card\'s fault', () => {
     const root = makeTemp('factory-full-');
     s = await standIn(root);
     s.plan('build', HANG);
-    (s.settings.repos[1] as (typeof s.settings.repos)[number]).prepare = `test -f '${root}/room' || { echo 'cp: ${FULL}' >&2; exit 1; }`;
+    (s.settings.repos[1] as (typeof s.settings.repos)[number]).prepare = `test -f '${root}/room' || { sleep 0.6; echo 'cp: ${FULL}' >&2; exit 1; }`; // slower than one look for ended workers: the round still waits
     s.card('A-1', 'web');
     for (let i = 0; i < 4; i++) await s.work().dispatcher.round();
     expect(s.leases('A-1')).toEqual([1, 2, 3, 4].map((n) => `A-1.${n} build interrupted`));

@@ -98,7 +98,8 @@ export class Dispatcher {
   private async held(starts: Promise<void>[]): Promise<void> {
     if (!starts.length) return;
     // a worker that ends meanwhile frees a place, and the round that fills it comes only after this one
-    const ends = (): number => Number(this.d.log.one(`SELECT max(pos) AS n FROM event WHERE kind = 'lease_end'`)?.n);
+    // a position is text: as a number it would differ from itself at every look
+    const ends = (): string => String(this.d.log.one(`SELECT max(pos) AS n FROM event WHERE kind = 'lease_end'`)?.n);
     const had = ends();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let poll: ReturnType<typeof setInterval> | undefined;
