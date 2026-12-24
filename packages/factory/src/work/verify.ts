@@ -74,10 +74,21 @@ function judge(d: VerifyDeps, b: Asked, who: Caller): Ready | string {
 }
 
 /** The Verify text as it was when work on the card began, when it is another one now. */
-export function changed(log: Log, card: string, now: string): string | undefined {
+function changed(log: Log, card: string, now: string): string | undefined {
   const began = log.one(`SELECT min(pos) AS pos FROM lease WHERE card = ? AND role = 'build'`, card)?.pos;
   const was = began ? String(log.one(`SELECT data ->> 'value' AS v FROM event WHERE kind = 'field' AND card = ? AND ref = 'verify' AND pos < ? ORDER BY pos DESC LIMIT 1`, card, began)?.v ?? '') : now;
   return was === now ? undefined : `The Verify text was changed after work began. Is the new one easier? It was:\n${was || '(none)'}`;
+}
+
+/**
+ * For a script, which cannot ask whether a new text is easier: work was seen to begin before the merge, and the Verify text
+ * has not been another one since, not even for a while. A card done with no build lease has no such moment.
+ */
+export function asWritten(log: Log, card: string, now: string, merge: string): boolean {
+  const began = log.one(`SELECT min(pos) AS pos FROM lease WHERE card = ? AND role = 'build'`, card)?.pos;
+  const merged = log.one(`SELECT min(pos) AS pos FROM event WHERE kind = 'pull' AND data ->> 'merge' = ?`, merge)?.pos;
+  if (!began || !merged || Number(began) > Number(merged) || changed(log, card, now) !== undefined) return false;
+  return !log.one(`SELECT 1 AS yes FROM event WHERE kind = 'field' AND card = ? AND ref = 'verify' AND pos > ? AND data ->> 'value' != ?`, card, began, now);
 }
 
 /** The build the test site had at the check before the commands ran: another one now means they saw two builds. */

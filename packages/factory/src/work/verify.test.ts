@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
@@ -245,26 +246,47 @@ describe('a card whose clauses are all commands', () => {
     expect(await outlook('A-2')).toMatchObject({ script: { by_script: false, why: expect.stringContaining('not written') as string } });
   });
 
-  test('a clause changed after work began goes to a verifier, not to the script', slow, async () => {
+  test.each([['', ['easy']], [' and back', ['easy', 'hard']]])('a clause changed after work began%s goes to a verifier, not to the script', slow, async (_name, words) => {
     await open();
     for (const r of s.settings.repos) r.allow.script = ['proof run *'];
     s.plan('build', BUILD);
     s.plan('verify', 'sleep 100 & wait\n');
     s.card('A-1', 'tool', { verify: 'it holds: $ proof run hard' });
     await s.until('handed over', () => s.state('A-1') === 'to_merge');
-    s.log.append({ kind: 'field', card: 'A-1', ref: 'verify', data: { value: 'it holds: $ proof run easy', by: 'person' } });
+    for (const word of words) s.log.append({ kind: 'field', card: 'A-1', ref: 'verify', data: { value: `it holds: $ proof run ${word}`, by: 'person' } });
     s.merge('tool', 'a-1-1');
     await s.until('a verifier', () => s.leases('A-1').length === 2);
     expect(s.log.events('lease', { ref: 'A-1.2' })[0]?.data.tool).toBe('stand-in');
     await s.work().attempts.stop('A-1.2', 'person');
   });
 
-  test.each(['结算金额按分取整', '工资单算对加班费', '余额扣减不能为负', '店员不能删除别人的工单（仅管理员可删）', '只有老板能看到利润', '数据库加一列并回填旧数据', 'payroll totals are right', 'checkout charges the card once'])('money, rights and data are for a verifier: %s', (title) => {
+  test('work done with no build lease: nobody saw what the clauses were before it, so a verifier', slow, async () => {
+    await open();
+    for (const r of s.settings.repos) r.allow.script = ['proof run *'];
+    s.plan('verify', 'sleep 100 & wait\n');
+    const tool = s.settings.tools[0] as { at_once: number };
+    tool.at_once = 0;
+    s.card('A-1', 'tool', { verify: 'it holds: $ proof run bad' });
+    const git = (...args: string[]): string => execFileSync('git', ['-C', s.at('tool'), ...args], { encoding: 'utf8' });
+    git('checkout', '-q', '-b', 'a-1-hand');
+    writeFileSync(s.at('tool', 'work.txt'), 'by hand\n');
+    git('add', 'work.txt');
+    git('commit', '-qm', 'A-1: by hand');
+    git('checkout', '-q', 'main');
+    s.merge('tool', 'a-1-hand');
+    s.log.append({ kind: 'field', card: 'A-1', ref: 'verify', data: { value: 'it holds: $ proof run good', by: 'person' } });
+    tool.at_once = 5;
+    await s.until('a verifier', () => s.leases('A-1').length === 1);
+    expect(s.log.events('lease', { ref: 'A-1.1' })[0]?.data).toMatchObject({ role: 'verify', tool: 'stand-in' });
+    await s.work().attempts.stop('A-1.1', 'person');
+  });
+
+  test.each(['折扣后总价正确', '押金按单退还', '提成按人计算', '报销单合计', '应收对得上', '工时费按小时算', 'the discount is applied once', 'commission is split per person', 'only a manager can delete an order', '技师只能查看自己的工单', '结算金额按分取整','工资单算对加班费', '余额扣减不能为负', '店员不能删除别人的工单（仅管理员可删）', '只有老板能看到利润', '数据库加一列并回填旧数据', 'payroll totals are right', 'checkout charges the card once'])('money, rights and data are for a verifier: %s', (title) => {
     const log = new EventLog(':memory:', { now: () => '2026-01-01T00:00:00.000Z' });
     log.append({ kind: 'card', card: 'A-1', data: { by: 'person' } }, ...Object.entries({ title, verify: 'it holds: $ npx vitest run a.test.ts' }).map(([ref, value]) => ({ kind: 'field' as const, card: 'A-1', ref, data: { value, by: 'person' } })));
     expect(scriptClauses(log, 'A-1', { id: 'x', allow: { build: [], verify: [], script: ALLOW } } as unknown as Parameters<typeof scriptClauses>[2])).toContain('it is about');
   });
 
-  test.each(['src/lib/settlement.ts', 'src/lib/payroll.ts', 'src/lib/checkout.ts', 'src/server/access-control.ts', 'prisma/seed.ts', 'scripts/backfill-balances.ts', 'src/lib/policy/canDelete.ts'])('its file makes it one for a verifier: %s', (file) => expect(riskyFile(file)).toBe(true));
+  test.each(['src/lib/discount.ts', 'src/lib/total.ts', 'src/lib/orderTotals.ts', 'src/lib/commission.ts', 'src/lib/payout.ts', 'src/lib/fees.ts', 'src/lib/settlement.ts','src/lib/payroll.ts', 'src/lib/checkout.ts', 'src/server/access-control.ts', 'prisma/seed.ts', 'scripts/backfill-balances.ts', 'src/lib/policy/canDelete.ts'])('its file makes it one for a verifier: %s', (file) => expect(riskyFile(file)).toBe(true));
   test.each(['src/lib/parse.ts', 'src/cancel.ts', 'src/authors.ts'])('%s does not', (file) => expect(riskyFile(file)).toBe(false));
 });

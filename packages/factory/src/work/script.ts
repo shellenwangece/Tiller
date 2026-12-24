@@ -76,7 +76,12 @@ const RISK_LABELS = new Set(['money', 'permissions', 'permission', 'migration', 
 // a word too many only costs a verifier; a word too few lets a script close a card about money or rights
 const RISK_WORDS = [
   /钱|付款|收款|退款|支付|扣款|扣减|结算|结账|金额|余额|工资|薪|加班费|利润|收入|发票|账单|定金|税|价格|报价|费用|\b(money|payments?|invoices?|refunds?|tax(es)?|billing|pric(e|es|ing)|deposits?|payroll|salar(y|ies)|wages?|balances?|settlements?|check-?out|charg(e|es|ed|ing)|profits?|revenue|amounts?|fees?)\b/i,
+  /折扣|打折|优惠|总价|总额|总计|合计|小计|押金|订金|预付|提成|佣金|分成|报销|应收|应付|欠款|账款|货款|对账|账务|财务|账户|工时费|手续费|服务费|运费|收费|计费|缴费|费率|汇率|单价|成本|毛利|净利|营业额|营收|奖金|补贴|罚款|赔偿|充值|储值|积分|现金|刷卡|抹零|找零/,
+  /\b(discounts?|coupons?|(sub)?totals?|commissions?|payouts?|reimburs\w*|receivables?|payables?|credits?|debits?|debts?|owed?|owing|bonus(es)?|costs?|margins?|cash|surcharges?|penalt(y|ies)|currenc(y|ies)|rounding|quotations?|pay|pays|paid|unpaid)\b/i,
   /权限|角色|登录|密码|管理员|老板|店员|不能删除|访问控制|\b(permissions?|roles?|log-?in|passwords?|auth|authori[sz]ation|rbac|admins?|owners?|access|allowed|forbidden)\b/i,
+  // who may do what, said without the word
+  /只能|只有|仅限|仅.{0,12}可|无权|越权|授权|禁止|经理|主管|技师|员工|账号|帐号|可见/,
+  /\b(managers?|technicians?|mechanics?|staff|employees?|clerks?|cashiers?|supervisors?)\b|\bcan only\b|\bonly\b[^\n]{0,60}\b(can|may)\b/i,
   /迁移|数据库|回填|\b(migrat(e|es|ion|ions)|backfill(s|ed|ing)?|database|schema)\b/i,
   /界面|页面|按钮|样式|布局|弹窗|屏幕|截图|\b(ui|ux|pages?|buttons?|screens?|screenshots?|css|layout|dialogs?)\b/i,
 ];
@@ -85,7 +90,8 @@ const RISK_PATHS = [
   /(^|\/)migrations?\/|(^|\/)schema\.prisma$|(^|\/)prisma\/|\.sql$|backfill/i,
   /\.(tsx|jsx|css|scss|less|html|vue|svelte)$|(^|\/)packages\/ui\/|(^|\/)(messages|locales|i18n)\//i,
   /money|payment|invoice|refund|billing|pricing|deposit|ledger|stripe|payroll|salary|wage|balance|settlement|checkout|charge|(^|[/._-])(tax|price)/i,
-  /permission|authori[sz]ation|rbac|access[-_]?control|polic(y|ies)\/|(^|[/._-])(auth|acl|admin|roles?)([/._-]|$)/i,
+  /discount|coupon|total|commission|payout|reimburs|receivable|payable|surcharge|bonus|credit|debt|cost|cashier|(^|[/._-])(fees?|cash|pay)([/._-]|$)/i,
+  /permission|visibility|guards?[/._-]|authori[sz]ation|rbac|access[-_]?control|polic(y|ies)\/|(^|[/._-])(auth|acl|admin|roles?)([/._-]|$)/i,
   // canDelete.ts; no `i`, so that cancel.ts is not one
   /(^|\/)can[A-Z]\w*\.[cm]?[jt]s$/,
 ];

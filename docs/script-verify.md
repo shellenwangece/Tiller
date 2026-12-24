@@ -16,7 +16,8 @@ Name a test the card itself adds: it does not exist before the work, so it canno
 Every other card gets a verifier as before. That is the case when
 
 - one clause is not a command, or a command is not on the list below;
-- the Verify text was changed after work on the card began;
+- the Verify text was changed after work on the card began (also when changed back);
+- no build lease saw the work begin before the merge, as with work done by hand;
 - the card is about money, rights, data, a migration or the UI: by its labels, its words, or the files its merge touches.
   The lists are in `packages/factory/src/work/script.ts`. They are word lists and can miss a case: label such a card;
 - it has no single merge, or a script already failed on this merge.

@@ -18,7 +18,7 @@ import { Fleet, sentTo } from './fleet.ts';
 import { ASK_MS, handedOver } from './hand-over.ts';
 import { folders, leftBy, passed, placeOf, repoOf, reposOf, siteOfBrief, type Place, type Refusal } from './place.ts';
 import { mergeProblem, scriptClauses } from './script.ts';
-import { changed } from './verify.ts';
+import { asWritten } from './verify.ts';
 
 export type Lease = { card: string; attempt: string; role: Role; pos: string; at: string; repo: string; branch: string; worktree: string; tool: string; model: string; unit: string; /** Null: this computer. */ machine: string | null };
 export type WorkDeps = {
@@ -329,7 +329,7 @@ export class Workers implements Attempts {
     if (p.merges.length !== 1 || !p.merge || typeof scriptClauses(log, card, p.repo) === 'string') return false;
     const verify = String(log.one('SELECT verify FROM card WHERE card = ?', card)?.verify ?? '');
     const before = log.one(`SELECT 1 AS yes FROM event l JOIN pull m ON m.merge_sha = ?2 WHERE l.kind = 'lease' AND l.card = ?1 AND l.data ->> 'tool' = ?3 AND l.pos > m.pos`, card, p.merge, SCRIPT);
-    return !before && changed(log, card, verify) === undefined && (await mergeProblem(run, p.repo, p.merge)) === '';
+    return !before && asWritten(log, card, verify, p.merge) && (await mergeProblem(run, p.repo, p.merge)) === '';
   }
 
   private gave(card: string, attempt: string, words: { ref: string }[]): void {
