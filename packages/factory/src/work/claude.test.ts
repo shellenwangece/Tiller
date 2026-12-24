@@ -81,13 +81,27 @@ test('a run is testing from the call of a test command until its answer', () => 
   writeFileSync(file, call('1', 'git log --grep vitest') + call('2', 'cat scripts/gate.sh'));
   o.read();
   expect(o.testing).toBe(false);
-  for (const [i, command] of ['heavy pnpm check', 'npx vitest run a.test.ts', 'scripts/gate.sh', 'pnpm --filter @tiller/ui test', 'gh pr checks 3 --watch', 'tiller verify pass --run "heavy pnpm check"'].entries()) {
+  for (const [i, command] of ['heavy pnpm check', 'npx vitest run a.test.ts', 'scripts/gate.sh', 'pnpm --filter @tiller/ui test','tiller verify pass --run "heavy pnpm check"'].entries()) {
     appendFileSync(file, call(`t${i}`, command));
     o.read();
     expect(o.testing, command).toBe(true);
     appendFileSync(file, answer(`t${i}`));
     o.read();
     expect(o.testing, command).toBe(false);
+  }
+});
+
+test('a run that watches CI waits for a machine and is not testing', () => {
+  const file = join(makeTemp('factory-out-'), 'out.jsonl');
+  writeFileSync(file, '');
+  const o = new RunOutput(file);
+  for (const [i, command] of ['gh pr checks 3 --watch', 'gh run watch 77'].entries()) {
+    appendFileSync(file, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `c${i}`, name: 'Bash', input: { command } }] } })}\n`);
+    o.read();
+    expect([o.waiting, o.testing], command).toEqual([true, false]);
+    appendFileSync(file, `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `c${i}` }] } })}\n`);
+    o.read();
+    expect(o.waiting, command).toBe(false);
   }
 });
 

@@ -53,6 +53,7 @@ export const ONE_REPO_ONE_MACHINE: Layout = {
     [-27, 0, 20.5],
   ],
   machineScale: 0.62,
+  waitBay: [-32, 12.5, -23, 19.5],
   meetings: [['main', -9, 0, 14, 0.55]],
   legend: [-14, 0, 44],
 };
@@ -71,6 +72,8 @@ export function oneMachineWithBays(n: number): Layout {
   return {
     ...ONE_REPO_ONE_MACHINE,
     machineSlots: [[-44, 0, 15]],
+    // in front of the machine, left of the bays
+    waitBay: [-47.5, 17, -37.5, 22],
     heavySlots: Array.from({ length: count }, (_, h) => [-35.5 + (h % 4) * 3.6, 0, 19 - 5.6 * (rows - 1 - Math.floor(h / 4))]),
   };
 }

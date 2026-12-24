@@ -48,7 +48,7 @@ export type HolderLamp = 'ai' | 'machine' | 'queued' | 'step' | 'stuck' | 'parke
 export const HOLDER_COLOR: Record<HolderLamp, string> = { ai: '#2f62e0', machine: '#17b3c9', queued: '#8a63e6', step: '#6f8f7a', parked: '#9aa3b5', you: '#f59a23', outside: '#d0508f', none: '#e5484d', stuck: '#e5484d', backlog: '#8d96b0', release: '#a487ff', done: '#35d0a2' };
 
 /** One AI: who it is (`role`, translated), what it holds, and where that card stands. */
-export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean;/** The whole identity in words (hover, screen readers). */ title: string };
+export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It waits for CI (the word for that): it stands in the waiting plot beside its parcel. */ waiting?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean;/** The whole identity in words (hover, screen readers). */ title: string };
 
 /** A person of a plant that is about to be built anew: the new one goes on from here. */
 export type FigureSnapshot = { w: WorkerInput; x: number; z: number; carry?: string | undefined; /** Its parcel, for one whose card has left the plant. */ crate?: { li: number; s: number; d: number } | undefined };
@@ -72,6 +72,8 @@ export type WorldInput = {
   heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[]; /** What the pointer is told over each bay, first bay first, and over a waiting parcel. */ tips?: string[]; queueTip?: string; /** The waiting calls, first in line first: each parcel wears its kind's colour and says its own words. */ waiting?: { kind: JobKind; tip?: string }[] };
   /** A release is under way: every runner that is online flickers. */
   releasing?: boolean;
+  /** The name of the waiting plot beside the machines. */
+  waitBay?: string;
   /** The words the machine room writes under its pictures. */
   fxWords?: Partial<Record<FxKind, string>>;
   /** The batch tray at the release gate (already formatted). */
@@ -277,6 +279,7 @@ export class World {
   private readonly equip = new Map<string, { e: Ent; pin: Pin | null; slot: number }>();
   private readonly groupPins = new Map<string, Pin>();
   private gatePin: Pin | null = null;
+  private waitPin: Pin | null = null;
   private readonly figures = new Map<string, Figure>();
   private figuresSeen = false;
   private downAt = { x: 0, y: 0 };
@@ -539,6 +542,11 @@ export class World {
       const p = this.pin('zs', '', z.sign[0], z.sign[1], z.sign[2], 5);
       p.d.style.display = 'none';
       this.zoneSigns.set(z.id, p);
+    }
+    if (o.layout.waitBay) {
+      const [x0, , x1, z1] = o.layout.waitBay;
+      this.waitPin = this.pin('zs wait', '', (x0 + x1) / 2, 0.9, z1, 5);
+      this.waitPin.d.style.display = 'none';
     }
     for (const [line, x, y, z, sc] of o.layout.meetings ?? []) {
       this.ent('meeting0', x, y, z, sc);
@@ -1111,7 +1119,8 @@ export class World {
       }
       const key = `${at[0]}:${at[1]}`;
       const k = per.get(key) ?? 0;
-      if (k >= max) continue;
+      // the parcel an AI waits beside is drawn also where the station has more than it shows
+      if (k >= max && !input.workers?.some((w) => w.waiting && cardOf(w) === it.id)) continue;
       per.set(key, k + 1);
       keep.add(it.id);
       const d = this.slotD(at[0], at[1], k);
@@ -1352,6 +1361,7 @@ export class World {
       this.racks.delete(id);
     }
     this.updateWest(input);
+    if (this.waitPin) this.setPin(this.waitPin, esc(input.waitBay ?? ''));
     this.updateFigures(input);
     this.room.update(
       input,
@@ -1360,6 +1370,7 @@ export class World {
       this.bays.map((b) => b.at),
       (card) => this.crates.get(card)?.e,
       !!this.o.layout.bays,
+      this.o.layout.waitBay,
     );
     // idle is still: a cabinet's picture moves only while something runs on it
     for (const m of input.machines ?? []) {
@@ -1703,6 +1714,23 @@ export class World {
   private drawTruck(t: Truck): void {
     const ax = Math.abs(t.hx ?? 1) >= Math.abs(t.hz ?? 0);
     this.truck(t.e.x, t.e.z, ax, (ax ? (t.hx ?? 1) : (t.hz ?? 1)) >= 0 ? 1 : -1, this.batchN, t.bad);
+  }
+
+  /** The marked plot beside the machines: a tinted floor with a dashed edge. */
+  private drawWaitBay(): void {
+    const b = this.o.layout.waitBay;
+    if (!b) return;
+    const c = this.ctx;
+    const [x0, z0, x1, z1] = b;
+    const y = this.floorAt((x0 + x1) / 2, (z0 + z1) / 2) + 0.03;
+    this.poly([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]]);
+    c.fillStyle = 'rgba(47,111,228,.12)';
+    c.fill();
+    c.strokeStyle = 'rgba(47,111,228,.75)';
+    c.lineWidth = Math.max(1, 0.12 * this.K);
+    c.setLineDash([0.7 * this.K, 0.4 * this.K]);
+    c.stroke();
+    c.setLineDash([]);
   }
 
   /** One heavy-job bay: a low cabinet, lit blue while its slot is taken. */
@@ -2510,6 +2538,8 @@ export class World {
     let tests = 0;
     let seats = 0;
     let met = 0;
+    let waiting = 0;
+    const plot = this.o.layout.waitBay;
     const rooms = this.o.layout.meetings ?? [];
     const first = !this.figuresSeen;
     if (first) for (const s of this.o.figures ?? []) this.adopt(s);
@@ -2564,12 +2594,19 @@ export class World {
       const over = !!crate?.gone && handles(w);
       const was = this.figures.get(w.id);
       if (over && !test && !room) to = was?.post ?? was?.to ?? to;
+      // it waits for CI: it stands in the plot beside the machines, its parcel next to it
+      const waits = !!w.waiting && !!plot && !room && !bay;
+      if (waits) {
+        const cols = Math.max(1, Math.floor((plot[2] - plot[0]) / 3));
+        const k = waiting++;
+        to = [plot[0] + 0.9 + (k % cols) * 3, 0, plot[1] + 3.2 + Math.floor(k / cols) * 2.2];
+      }
       const f = was ?? this.figure(w, first ? to : home);
       f.w = w;
       delete f.bye;
-      if (post) f.post = to;
-      if ((test || over) && !watched.has(card as string)) f.carry = card;
-      else if (f.carry && (w.testing || f.carry !== card)) this.putBack(f);
+      if (post && !waits) f.post = to;
+      if ((test || over || (waits && crate)) && !watched.has(card as string)) f.carry = card;
+      else if (f.carry && (w.testing || w.waiting || f.carry !== card)) this.putBack(f);
       if (f.carry) watched.add(f.carry);
       if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
       if (slot && i < slots.length) {
@@ -2620,7 +2657,7 @@ export class World {
     });
   }
 
-  private tagOf(w: WorkerInput, doing = w.testing): string {
+  private tagOf(w: WorkerInput, doing = w.testing ?? w.waiting): string {
     return `<i style="background:${w.kind === 'lead' ? '#3e5f8a' : TOOL_COLOR[w.tool]}"></i>${esc(w.role)}${w.kind === 'lead' && !w.card ? '' : `<b>${esc(w.card ?? w.nocard)}</b>`}${doing ? `<em>${esc(doing)}</em>` : ''}`;
   }
 
@@ -2719,8 +2756,8 @@ export class World {
     const c = f.carry ? this.crates.get(f.carry) : undefined;
     if (!c) return;
     const walks = f.path.length > 0;
-    if (!walks && !f.w.testing && !f.bye && !c.gone) return this.putBack(f);
-    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : { x: f.e.x + 1.6, y: f.e.y + 0.9, z: f.e.z });
+    if (!walks && !f.w.testing && !f.w.waiting && !f.bye && !c.gone) return this.putBack(f);
+    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : { x: f.e.x + 1.6, y: f.e.y + (f.w.waiting ? 0.1 : 0.9), z: f.e.z });
   }
 
   /** A step of the way to where it works, and its tag over its head. */
@@ -2991,6 +3028,7 @@ export class World {
     ctx.clearRect(0, 0, this.W, this.H);
     this.calls = 0;
     if (!this.o.layout.plate) this.drawFloor();
+    this.drawWaitBay();
     for (const b of this.beaconPins.values()) {
       const k = (this.t * 0.7 + b.p) % 1;
       this.ring(b.x, b.y, b.z, 2.4 * (0.6 + k * 1.6), '#f59a23', 2, 0.9 * (1 - k));

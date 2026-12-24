@@ -51,6 +51,13 @@ describe('each machine has its own platform (REQ-657)', () => {
       }
     }
   });
+  test('the waiting plot lies on the platform of the machine with the heavy slots, clear of its machine, racks and bays', () => {
+    const L = multiLineLayout({ lines: [{ id: 'x' }], stations: st, machines });
+    const [x0, z0, x1, z1] = L.waitBay!;
+    const pc = L.bays![0]!;
+    expect(x0 >= pc.box[0] && z0 >= pc.box[1] && x1 <= pc.box[2] && z1 <= pc.box[3]).toBe(true);
+    for (const at of [pc.machine, ...pc.racks, ...L.heavySlots!]) expect(at[0] > x0 && at[0] < x1 && at[2] > z0 && at[2] < z1).toBe(false);
+  });
   test('no two heavy bays stand close enough for their pictures to cover each other', () => {
     const h = multiLineLayout({ lines: [{ id: 'x' }], stations: st, machines }).heavySlots!;
     expect(h).toHaveLength(8);

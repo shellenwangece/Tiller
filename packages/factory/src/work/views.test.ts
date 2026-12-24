@@ -252,6 +252,16 @@ describe('the page and the command line', () => {
     expect(s.work().part.views.agents?.()).toMatchObject({ rows: [{ session: 'claude-code:x', item: 'A-1', role: 'worker', model: 'one' }], done: [{ session: 'claude-code:x/a1', role: 'review', model: 'two', how: 'done' }] });
   });
 
+  test('the builder of a card whose pull request waits for CI waits for a machine', slow, async () => {
+    s = await standIn(makeTemp('factory-page-'));
+    s.card('A-1', 'tool');
+    s.log.append({ kind: 'link', card: 'A-1', ref: 'claude-code:x', data: { on: true, by: 'person', what: 'session' } }, { kind: 'usage', ref: 'claude-code:x', data: { tool: 'claude-code', model: 'm', input: 1, output: 1, cache_read: 0, cache_create: 0, calls: 1, usd: 0 } });
+    expect(s.work().part.views.agents?.()).toMatchObject({ rows: [{ item: 'A-1', state: 'running' }] });
+    s.log.append({ kind: 'pull', ref: 'acme/web#1', data: { repo: 'acme/web', state: 'open', head: 'a'.repeat(40), base: 'main', branch: 'a-1-x', cards: ['A-1'] } });
+    expect(s.state('A-1')).toBe('to_merge');
+    expect(s.work().part.views.agents?.()).toMatchObject({ rows: [{ item: 'A-1', state: 'waiting_machine' }], tally: { waiting_machine: 1, running: 0 } });
+  });
+
   test('an agent that says it has finished is not counted; the number of those at work adds up with the cards an AI works on', slow, async () => {
     s = await standIn(makeTemp('factory-page-'));
     s.card('A-1', 'tool');

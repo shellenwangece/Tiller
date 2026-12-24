@@ -23,6 +23,8 @@ export class MachineRoom {
   private words: Partial<Record<FxKind, string>> = {};
   private bays: { at: Vec3; tip: string }[] = [];
   private slots: Vec3[] = [];
+  /** The waiting plot: the line of waiting calls stands along its back. */
+  private plot: [number, number, number, number] | undefined;
   /** What the pointer can rest on, as last drawn: the later entry lies on top. */
   private hits: (Box & { tip: string })[] = [];
   private first = true;
@@ -30,7 +32,8 @@ export class MachineRoom {
   constructor(private readonly w: World) {}
 
   /** `platforms`: each machine stands on its own platform, racks close beside it. */
-  update(input: WorldInput, machines: Map<string, Spot>, racks: Map<string, Spot>, bays: Vec3[], crate: (card: string) => Spot | undefined, platforms = false): void {
+  update(input: WorldInput, machines: Map<string, Spot>, racks: Map<string, Spot>, bays: Vec3[], crate: (card: string) => Spot | undefined, platforms = false, plot?: [number, number, number, number]): void {
+    this.plot = plot;
     this.words = input.fxWords ?? {};
     const units: Unit[] = [];
     const parcels = new Map<string, Omit<Parcel, 'from' | 't0'>>();
@@ -145,9 +148,9 @@ export class MachineRoom {
     if (this.queued) {
       const { at, n, tip, each } = this.queued;
       for (let i = 0; i < Math.min(7, n); i++) {
-        // two abreast, left of the first bay and back from it: further out the list of running jobs lies over them
-        const x = at[0] - 1.6 - (i % 2) * 1.4;
-        const z = at[2] + 0.6 - Math.floor(i / 2) * 1.6;
+        // in one row along the back of the waiting plot; with no plot two abreast, left of the first bay and back from it
+        const x = this.plot ? this.plot[2] - 0.8 - i * 1.15 : at[0] - 1.6 - (i % 2) * 1.4;
+        const z = this.plot ? this.plot[1] + 0.8 : at[2] + 0.6 - Math.floor(i / 2) * 1.6;
         const one = each[i];
         this.crate(x, 0.5 + Math.abs(Math.sin(t * 2 - i * 0.6)) * 0.15, z, one && one.kind !== 'unknown' ? FX_COLOR[one.kind] : '#f2c94c');
         hit(x, 0.9, z, 1.3, 1.4, one?.tip ?? tip);

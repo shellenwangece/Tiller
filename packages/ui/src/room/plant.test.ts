@@ -18,6 +18,9 @@ test('one person per live AI: those at work are as many as the AIs at work, each
   expect(people.map((w) => w.testing)).toEqual([undefined, undefined, undefined, undefined]);
   const testing = roomOf({ ...views, sessions: { ...views.sessions, sessions: [{ ...row('a', 'worker', 'running', 'REQ-1'), testing: true }] } }, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
   expect(inputOf(testing, ONE_REPO_ONE_MACHINE, undefined).workers?.[0]?.testing).toBe('跑测试');
+  const waiting = roomOf({ ...views, sessions: { ...views.sessions, sessions: [row('a', 'worker', 'waiting_machine', 'REQ-1')] } }, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
+  const inPlot = inputOf(waiting, ONE_REPO_ONE_MACHINE, undefined);
+  expect([inPlot.waitBay, inPlot.workers?.[0]?.waiting, inPlot.workers?.[0]?.state]).toEqual(['等机器', '等机器', 'wait']);
   const talking = roomOf({ ...views, sessions: { ...views.sessions, sessions: [row('a', 'meeting', 'running', 'REQ-1'), row('b', 'meeting', 'running')] } }, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
   const seated = inputOf(talking, ONE_REPO_ONE_MACHINE, undefined);
   expect(seated.workers?.map((w) => [w.meeting, w.role])).toEqual([[true, '开会'], [true, '开会']]);

@@ -225,6 +225,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   return {
     stations, items, beacons, zones, meetings,
     leaving: t('交活'),
+    waitBay: t('等机器'),
     // one entry per physical machine: the plant with platforms also shows a host that is known only by its runners
     machines: bayIds((machines?.machines ?? []).map((m) => m.name), layout.bays ? (ck?.runners?.rows ?? []).map((r) => r.host) : [], machines?.local).map((id) => {
       const m = machines?.machines.find((x) => x.name === id);
@@ -280,6 +281,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
         ...(r.item && r.role !== 'coordinator' && r.role !== 'meeting' && placeOf.has(r.item) ? { station: r.role === 'review' ? atDesk(r.item, placeOf.get(r.item) as string) : (placeOf.get(r.item) as string) } : {}),
         ...(r.role === 'meeting' ? { meeting: true } : {}),
         ...(r.testing ? { testing: t('跑测试') } : {}),
+        ...(r.state === 'waiting_machine' ? { waiting: t('等机器') } : {}),
         nocard: t('没挂卡'),
         title: [role, r.tool, r.model, r.item ?? t('没挂卡')].filter(Boolean).join(' · '),
       };

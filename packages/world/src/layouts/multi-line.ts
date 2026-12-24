@@ -40,6 +40,8 @@ const STEP = 17;
 const BAY_DX = 19;
 /** Between the two rows of heavy bays: the front row's pictures stay under the back row's card keys. */
 const ROW_GAP = 5.6;
+/** Floor in front of a platform for the AIs that wait for CI. */
+const WAIT_DEEP = 6;
 /** The belt of line `li` bends this far (z) inside the machine room, so lines do not run as parallel copies. */
 const BEND = [3, -3, 0, 2];
 const BENCH_DX = 10.5;
@@ -197,11 +199,15 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const heavySlots: Vec3[] = [];
   const branches: Vec3[][] = [];
   let roomBottom = beltZ(n - 1) + 4;
+  let waitBay: Layout['waitBay'];
   if (room) {
     const half = (room.x1 - room.x0) / bayCols;
     const all = o.machines ?? [];
     const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
-    const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0);
+    // one platform (the heavy slots' machine, else the first) has the waiting plot along its front
+    const waits = all.find((m) => slotsOf(m)) ?? all[0];
+    const plotOf = (m: (typeof all)[number]) => (m === waits ? WAIT_DEEP : 0);
+    const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + plotOf(m);
     let gap = 0;
     for (let i = 0; i < all.length; i += bayCols) {
       const pair = all.slice(i, i + bayCols);
@@ -219,7 +225,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
         if (up !== null) for (const at of racks.slice(0, 4)) branches.push([[at[0], 0, up], [at[0], 0, at[2] - 1.6]]);
         // four bays to a row, so each one's picture stands clear of the next
         const rows = Math.ceil(slotsOf(m) / 4);
-        for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 3 + (h % 4) * ((half - 7.2) / 3), 0, zTop + d - 3.8 - ROW_GAP * (rows - 1 - Math.floor(h / 4))]); // the next row's racks stand tall in front of this edge
+        for (let h = 0; h < slotsOf(m); h++) heavySlots.push([x0 + 3 + (h % 4) * ((half - 7.2) / 3), 0, zTop + d - plotOf(m) - 3.8 - ROW_GAP * (rows - 1 - Math.floor(h / 4))]); // the next row's racks stand tall in front of this edge
+        if (m === waits) waitBay = [x0 + 0.8, zTop + d - WAIT_DEEP, x0 + half - 2, zTop + d - 0.6];
       });
     }
   }
@@ -343,6 +350,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     benchSlots,
     bays,
     heavySlots,
+    ...(waitBay ? { waitBay } : {}),
     machineScale: 0.62,
     rackScale: 0.72,
     scenery: sc,

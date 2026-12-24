@@ -71,6 +71,8 @@ export type Layout = {
   release?: Vec3;
   /** The west block: one bench per live AI session, in order. */
   benchSlots?: Vec3[];
+  /** The plot beside a machine where the AIs that wait for CI stand, and where waiting heavy calls queue: x0, z0, x1, z1. */
+  waitBay?: [number, number, number, number];
   /** Heavy-job bays of the machine room, one per slot. */
   heavySlots?: Vec3[];
   /** The frame of the accepted cards that wait for a release, beside the release road. */

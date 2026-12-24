@@ -42,7 +42,10 @@ export function agentsView(d: ViewDeps): AgentsView {
   const ours = attemptsOf(log, { since: new Date(now - DAY_MS).toISOString() });
   const own = new Set<string>();
   // each card's list: what an agent's row says of its card is that word
-  const lists = new Map<string, Shown>([...placesOf(log, d.settings).values()].filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), {}).list]));
+  const places = [...placesOf(log, d.settings).values()];
+  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), {}).list]));
+  /** Cards whose pull request waits for its CI checks. */
+  const inCi = new Set(places.filter((p) => p.holder === 'machine' && p.waits?.for === 'checks_on_head').map((p) => p.key));
   const rows: AgentRow[] = [];
   const done: DoneAgentRow[] = [];
   /** Cards a script checks now. */
@@ -64,7 +67,7 @@ export function agentsView(d: ViewDeps): AgentsView {
       continue;
     }
     const heard = Math.max(out.heard, Date.parse(w.at));
-    rows.push({ ...about, attempt: w.attempt, started: w.at, step: { ...(lists.has(w.card) ? { stage: CARD_WORD[lists.get(w.card) as Shown].zh } : {}),...(said.calls ? { progress: 'tool_use' } : {}) }, ...(out.testing ? { testing: true } : {}), last_progress: new Date(heard).toISOString(), state: d.workers.lost(w.attempt) ? 'lost' : now - heard > QUIET_MS ? 'stalled' : 'running' });
+    rows.push({ ...about, attempt: w.attempt, started: w.at, step: { ...(lists.has(w.card) ? { stage: CARD_WORD[lists.get(w.card) as Shown].zh } : {}),...(said.calls ? { progress: 'tool_use' } : {}) }, ...(out.testing ? { testing: true } : {}), last_progress: new Date(heard).toISOString(), state: d.workers.lost(w.attempt) ? 'lost' : out.waiting ? 'waiting_machine' : now - heard > QUIET_MS ? 'stalled' : 'running' });
   }
   // sessions nobody started through Tiller: the coordinator's and the user's own. They are shown, and never judged
   const used = log.all(`SELECT ref, max(at) AS at, min(at) AS since, data ->> 'model' AS model, data ->> 'tool' AS tool FROM event WHERE kind = 'usage' AND at >= ? GROUP BY ref`, new Date(now - DAY_MS).toISOString());
@@ -91,7 +94,9 @@ export function agentsView(d: ViewDeps): AgentsView {
     const ended = lease?.end_at ?? finished.get(session);
     const last = String(ended ?? u.at);
     const fresh = now - Date.parse(last) <= QUIET_MS;
-    if (!ended && (fresh || holds(lease))) rows.push({ ...about, step: {}, last_progress: last, state: fresh ? 'running' : 'stalled' });
+    // the builder of a card that waits for CI waits with it
+    const waits = !!card && about.role === 'worker' && inCi.has(card);
+    if (!ended && (fresh || holds(lease))) rows.push({ ...about, step: {}, last_progress: last, state: waits ? 'waiting_machine' : fresh ? 'running' : 'stalled' });
     else done.push({ ...about, ended: last, took_s: Math.round((Date.parse(last) - Date.parse(about.started)) / 1000), how: 'done' });
   }
   // an agent of the coordinator whose own file was not read (another folder, or quiet for over a day) still holds its card

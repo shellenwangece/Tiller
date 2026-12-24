@@ -116,6 +116,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     ...(v.release.steps.some((s) => s.state === 'running' && !gates.has(s.id)) ? { releasing: true } : {}),
     fxWords: fxWords(t),
     leaving: t('交活'),
+    waitBay: t('等机器'),
     workers: workerIds(v.workers).map(([id, w]) => {
       const role = t(roleOf(w));
       const card = w.lead ? t('在线') : w.cards.join(' ');
@@ -128,6 +129,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
         ...(card ? { card } : {}),
         ...(!w.lead && w.cards[0] && at.has(w.cards[0]) ? { station: w.review ? atDesk(at.get(w.cards[0]) as string) : (at.get(w.cards[0]) as string) } : {}),
         ...(w.testing ? { testing: t('跑测试') } : {}),
+        ...(w.state === 'waiting_machine' ? { waiting: t('等机器') } : {}),
         nocard: t('没挂卡'),
         title: [role, w.tool, w.model, card || t('没挂卡')].filter(Boolean).join(' · '),
       };

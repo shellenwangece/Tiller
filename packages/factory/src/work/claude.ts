@@ -101,16 +101,20 @@ export function claudeArgv(o: { bin: string; repo: RepoSettings; role: Role; mod
 export type Said = { session?: string; /** The id `codex exec --json` gives its session; kept apart, as it is not one to resume. */ thread?: string; model?: string;/** The words the last turn ended with. */ last?: string; failed?: boolean; /** Commands of its own that still ran then. */ open: string[]; /** Commands its rules refused, each once. */ refused: string[]; calls: number; turns: number };
 type Line = { type?: string; subtype?: string; session_id?: string; thread_id?: string; task_id?: string; tool_use_id?: string; item?: { id?: string; type?: string; command?: string }; model?: string; result?: unknown; is_error?: boolean; tasks?: { description?: string }[];message?: { content?: unknown }; permission_denials?: { tool_name?: string; tool_input?: { command?: string } }[] };
 
-/** A command that runs tests or a check, or waits for one. */
-const TESTS = /^(?:\w+=\S* )*(?:heavy )?(?:(?:npx |pnpm exec )?(?:vitest|jest|playwright test|pytest|tsc)\b|(?:npm|pnpm|yarn)(?: --filter \S+| run)* (?:test|check|typecheck|gate)\b|(?:\S*\/)?(?:gate|test|accept-run)\.sh\b|(?:cargo|go) test\b|gh (?:run watch|pr checks)\b)/;
+/** A command that runs tests or a check. */
+const TESTS = /^(?:\w+=\S* )*(?:heavy )?(?:(?:npx |pnpm exec )?(?:vitest|jest|playwright test|pytest|tsc)\b|(?:npm|pnpm|yarn)(?: --filter \S+| run)* (?:test|check|typecheck|gate)\b|(?:\S*\/)?(?:gate|test|accept-run)\.sh\b|(?:cargo|go) test\b)/;
+/** A command that waits for CI. */
+const CI_WAIT = /^(?:\w+=\S* )*gh (?:run watch|pr checks)\b/;
 
 /** Codex runs a command through a shell: `bash -lc '…'`. */
 const SHELL = /^(?:\S*\/)?(?:ba|z)?sh -l?c (["']?)([\s\S]*)\1$/;
-const runsTests = (command: string): boolean => {
+/** What a command waits on: its own tests, CI, or neither. */
+const kindOf = (command: string): 'test' | 'ci' | undefined => {
   const own = SHELL.exec(command)?.[2] ?? command;
   // a verifier's check may run inside its record: `tiller verify pass --run "…"`
   const inner = /\s--run[= ](["'])(.*?)\1/.exec(own)?.[2];
-  return [own, inner ?? ''].flatMap(simple).some((x) => TESTS.test(x));
+  const parts = [own, inner ?? ''].flatMap(simple);
+  return parts.some((x) => TESTS.test(x)) ? 'test' : parts.some((x) => CI_WAIT.test(x)) ? 'ci' : undefined;
 };
 /** What a command that was sent to the background answers at once. */
 const BACKGROUND = /^Command (?:is )?(?:was manually )?(?:running in background|backgrounded by user) with ID: ([\w-]+)/;
@@ -122,8 +126,8 @@ export class RunOutput {
   private readonly decoder = new StringDecoder('utf8');
   private at = 0;
   private rest = '';
-  /** The calls of tests that still run; for one in the background, the id of its task. */
-  private readonly tests = new Map<string, string | undefined>();
+  /** The calls of tests and of CI waits that still run; for one in the background, the id of its task. */
+  private readonly tests = new Map<string, { kind: 'test' | 'ci'; task?: string }>();
 
   constructor(private readonly file: string) {}
 
@@ -134,7 +138,12 @@ export class RunOutput {
 
   /** A command of tests still runs (as far as `read` has come). */
   get testing(): boolean {
-    return this.tests.size > 0;
+    return [...this.tests.values()].some((c) => c.kind === 'test');
+  }
+
+  /** It waits for CI and runs no test of its own. */
+  get waiting(): boolean {
+    return this.tests.size > 0 && !this.testing;
   }
 
   read(): Said {
@@ -181,24 +190,27 @@ export class RunOutput {
   private watchTests(d: Line): void {
     // Codex (`codex exec --json`): a command is an item that starts and completes
     if (d.item?.type === 'command_execution' && d.item.id) {
-      if (d.type === 'item.started' && runsTests(d.item.command ?? '')) this.tests.set(d.item.id, undefined);
+      const kind = d.type === 'item.started' ? kindOf(d.item.command ?? '') : undefined;
+      if (kind) this.tests.set(d.item.id, { kind });
       if (d.type === 'item.completed') this.tests.delete(d.item.id);
     }
     if (d.type === 'turn.completed' || d.type === 'turn.failed') this.tests.clear();
     // Claude: a task in the background outlives the turn that started it
-    if (d.type === 'result') for (const [call, task] of this.tests) if (!task) this.tests.delete(call);
+    if (d.type === 'result') for (const [call, { task }] of this.tests) if (!task) this.tests.delete(call);
     const none = d.subtype === 'background_tasks_changed' && !d.tasks?.length;
     if (none || d.subtype === 'task_notification') {
-      for (const [call, task] of this.tests) if (task && (none || task === d.task_id || call === d.tool_use_id)) this.tests.delete(call);
+      for (const [call, { task }] of this.tests) if (task && (none || task === d.task_id || call === d.tool_use_id)) this.tests.delete(call);
     }
     if (!Array.isArray(d.message?.content)) return;
     for (const c of d.message.content as { type?: string; id?: string; tool_use_id?: string; content?: unknown; input?: { command?: string } }[]) {
       if (c.type === 'tool_result' && c.tool_use_id && this.tests.has(c.tool_use_id)) {
         const task = BACKGROUND.exec(textOf(c.content))?.[1];
-        if (task) this.tests.set(c.tool_use_id, task);
+        const call = this.tests.get(c.tool_use_id);
+        if (task && call) call.task = task;
         else this.tests.delete(c.tool_use_id);
       }
-      if (c.type === 'tool_use' && c.id && runsTests(c.input?.command ?? '')) this.tests.set(c.id, undefined);
+      const kind = c.type === 'tool_use' && c.id ? kindOf(c.input?.command ?? '') : undefined;
+      if (kind) this.tests.set(c.id as string, { kind });
     }
   }
 }
