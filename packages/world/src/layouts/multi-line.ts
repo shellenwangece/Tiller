@@ -39,6 +39,9 @@ const ROW = 22;
 const STEP = 17;
 /** A machine's platform is this wide, with the gap to the next; the machine room holds two or three side by side. */
 const BAY_DX = 19;
+/** The first runner rack from its platform's west edge, and from one rack to the next: clear floor between them. */
+const RACK_X0 = 7;
+const RACK_DX = 5.5;
 /** Between the two rows of heavy bays: the front row's pictures stay under the back row's card keys. */
 const ROW_GAP = 5.6;
 /** Floor in front of a platform for the AIs that wait for CI. */
@@ -109,7 +112,12 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const reviewCol = mainAll.findIndex((s) => s.kind === 'review' || s.kind === 'check');
   const gateCol = mainAll.findIndex((s) => s.kind === 'gate');
   // the machine room is its own district across the lines: platforms one behind the other, a rail on each side
-  const ROOM = BAY_DX + 12;
+  // a server that neither runs CI nor takes heavy jobs (a site's own host) is no part of the machine room
+  const inRoom = (o.machines ?? []).filter((m) => m.runners > 0 || (m.heavy ?? 0) > 0);
+  const all = inRoom.length ? inRoom : (o.machines ?? []);
+  // a machine's runner racks stand in one row, so the platforms are as wide as the longest row
+  const bayW = Math.max(BAY_DX, RACK_X0 + (Math.max(1, ...all.map((m) => m.runners)) - 1) * RACK_DX + 3.2);
+  const ROOM = bayW + 12;
   const xOf = (c: number) =>c * STEP + (reviewCol >= 0 && c > reviewCol ? ROOM : 0);
   const lastCol = Math.max(0, ...cols.flat());
   const lastX = xOf(lastCol);
@@ -118,13 +126,10 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const zOf = (li: number) => z0 + li * ROW;
   const gx = reviewCol >= 0 ? xOf(reviewCol) : null;
   const room = gx === null ? null : { x0: gx + 6, x1: gx + ROOM + 4 };
-  // a server that neither runs CI nor takes heavy jobs (a site's own host) is no part of the machine room
-  const inRoom = (o.machines ?? []).filter((m) => m.runners > 0 || (m.heavy ?? 0) > 0);
-  const all = inRoom.length ? inRoom : (o.machines ?? []);
   const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
   // one platform (the heavy slots' machine, else the first) has the waiting plot along its front and stands north of the trunk
   const waits = all.find((m) => slotsOf(m)) ?? all[0];
-  const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + (m === waits ? WAIT_DEEP : 0);
+  const deepOf = (m: (typeof all)[number]) => 8 + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + (m === waits ? WAIT_DEEP : 0);
   const trunkZ = Math.max((zOf(0) + zOf(n - 1)) / 2, waits ? z0 - 6 + deepOf(waits) + AISLE : 0);
   const bendOf = (li: number) => (room ? trunkZ - zOf(li) : 0);
   const beltZ = (li: number) => zOf(li) + bendOf(li);
@@ -231,14 +236,14 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   let waitBay: Layout['waitBay'];
   if (room) {
     const x0 = room.x0 + 5.6;
-    const x1 = x0 + BAY_DX - 1.2;
+    const x1 = x0 + bayW - 1.2;
     const rail = room.x0; // the feeders go on from the side where the belts join the trunk
     for (const m of all) {
       const d = deepOf(m);
       const north = m === waits;
       const zTop = north ? trunkZ - AISLE - d : roomBottom + AISLE;
       if (!north) roomBottom = zTop + d;
-      const racks = Array.from({ length: m.runners }, (_, r) => [x0 + 6.4 + (r % 4) * 3.4, 0, zTop + 4.4 + Math.floor(r / 4) * 3.8] as Vec3);
+      const racks = Array.from({ length: m.runners }, (_, r) => [x0 + RACK_X0 + r * RACK_DX, 0, zTop + 4.4] as Vec3);
       bays.push({ id: m.id, box: [x0, zTop, x1, zTop + d], machine: [x0 + 2.4, 0, zTop + 4.4], racks });
       const mid = zTop + d / 2;
       branches.push([[rail, 0, trunkZ], [rail, 0, mid], [x0, 0, mid]]);
@@ -266,7 +271,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   }
   // the yard: the test room under the test station and the acceptance room under acceptance (row A, right under
   // the belts, or under the release road east of the gate); connected services on a strip along the south edge,
-  // one building per group, spread over the strip; nothing when no fact stands there
+  // one building per group, from its west end so none stands in front of the stations and test rooms; nothing when no fact stands there
   const zA = (x0: number) => (x0 >= gateX - 1 ? southZ : zMax) + 7;
   const lotA: { id: string; box: [number, number, number, number] }[] = [];
   for (const p of after) {
@@ -282,7 +287,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const yX1 = cx0 - 1;
   const m = Math.max(1, Math.floor((yX1 - hx0) / 13));
   const k = Math.min(m, svcN);
-  const lotB = rowB ? Array.from({ length: k }, (_, i) => Math.floor(((i + 0.5) * m) / k)).map((j) => ({ id: 'svc', box: [hx0 + j * ((yX1 - hx0) / m) + 1.2, zB0, hx0 + (j + 1) * ((yX1 - hx0) / m) - 1.2, zB0 + 10] as [number, number, number, number] })) : [];
+  const lotB = rowB ? Array.from({ length: k }, (_, j) => ({ id: 'svc', box: [hx0 + j * ((yX1 - hx0) / m) + 1.2, zB0, hx0 + (j + 1) * ((yX1 - hx0) / m) - 1.2, zB0 + 10] as [number, number, number, number] })) : [];
   const deep = Math.max(rowB ? zB0 + 12 : lotA.length ? Math.max(...lotA.map((l) => l.box[3])) + 2 : southZ + 6, roomBottom + 2, westDeep + 3, (hallBox?.[3] ?? 0) + 3);
   // with a second row the lots stand on their own strip along the south edge (external services)
   const yZ = rowB ? zB0 - 1.5 : deep;

@@ -53,3 +53,17 @@ test('a verifier whose card is done while it still runs keeps the parcel at the 
   expect(inside.crates.size).toBe(0);
   world.destroy();
 });
+
+test('a worker whose tests hold a heavy slot stands at that bay, not in the test room', () => {
+  const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'check', kind: 'check' }, { id: 'accept', kind: 'lens' }, { id: 'staging', kind: 'deploy' }], machines: [{ id: 'pc', runners: 0, heavy: 4 }] });
+  const world = new World(document.body.appendChild(document.createElement('div')), { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
+  const inside = world as unknown as Inside;
+  const worker = { id: 'w', role: 'builder', kind: 'build' as const, tool: 'claude' as const, state: 'work' as const, card: 'REQ-1', station: 'a/work', testing: 'testing', nocard: '', title: '' };
+  world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai' }], beacons: [], workers: [worker], heavy: { used: 1, total: 4, label: '', queue: '', jobs: [{ slot: 2, kind: 'test', card: 'REQ-1' }] } });
+  walk();
+  const { e, carry } = inside.figures.get('w')!;
+  const bay = layout.heavySlots![1]!;
+  expect(Math.hypot(e.x - bay[0], e.z - bay[2])).toBeLessThan(4);
+  expect(carry).toBeUndefined();
+  world.destroy();
+});

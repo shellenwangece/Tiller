@@ -2548,15 +2548,16 @@ export class World {
         at.set(`bay:${job?.slot}`, k + 1);
         to = [bay[0] + 1.6 + k * 1.4, 0, bay[2] + 2.4];
       }
-      // its tests run: it takes the parcel of its card to the test room and watches it there; one AI per parcel
+      // its tests run: it takes the parcel of its card to the test room and watches it there; one AI per parcel. A test run
+      // that holds a heavy slot is watched at that bay instead
       const card = cardOf(w);
       const crate = card ? this.crates.get(card) : undefined;
-      const test = w.testing && crate ? this.testSpot(crate) : undefined;
+      const test = !bay && w.testing && crate ? this.testSpot(crate) : undefined;
       if (test) to = [test[0] + (tests++ % 4) * 3, 0, test[2]];
       // its card is done and it still runs: it stays where it worked, its parcel beside it until it ends
       const over = !!crate?.gone && handles(w);
       const was = this.figures.get(w.id);
-      if (over && !test && !room) to = was?.post ?? was?.to ?? to;
+      if (over && !test && !room && !bay) to = was?.post ?? was?.to ?? to;
       // it waits for CI: it stands in the plot beside the machines, its parcel next to it
       const waits = !!w.waiting && !!plot && !room && !bay;
       if (waits) {
