@@ -9,7 +9,7 @@ import type { Run } from '../effects/run.ts';
 import { refusedRun } from './claude.ts';
 import { SCRIPT, type Workers } from './attempts.ts';
 import { clausesOf } from './brief.ts';
-import { siteOf } from './place.ts';
+import { repoOf, siteOf } from './place.ts';
 import { scriptClauses } from './script.ts';
 
 const Body = z.object({
@@ -81,7 +81,7 @@ export function changed(log: Log, card: string, now: string): string | undefined
 }
 
 /** The build the test site had at the check before the commands ran: another one now means they saw two builds. */
-export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/pass' | 'verify/script' | 'verify/skip', Command> {
+export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/outlook' | 'verify/pass' | 'verify/script' | 'verify/skip', Command> {
   const seen = new Map<string, string | undefined>();
   const refuse = (refused: string): { status: number; body: unknown } => ({ status: 409, body: { refused } });
   const answer = (run: (b: Asked, who: Caller) => Answer | Promise<Answer>): Command => async (body, who) => {
@@ -99,6 +99,12 @@ export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/p
       if (b.checks !== undefined) seen.set(r.attempt, r.build);
       const note = changed(d.log, b.item, r.verify);
       return { status: 200, body: { clauses: r.clauses, ...(note ? { note } : {}) } };
+    }),
+    /** For whoever writes a card: will a script accept it? What its merge will change is not known yet. Stores nothing. */
+    'verify/outlook': answer((b) => {
+      const repo = repoOf(d, b.item);
+      const script = repo ? scriptClauses(d.log, b.item, repo) : 'its repository is not listed';
+      return { status: 200, body: { script: typeof script === 'string' ? { by_script: false, why: script } : { by_script: true } } };
     }),
     /** Asked by the script of Tiller itself: the commands as they stand on the card now. */
     'verify/script': answer((b, who) => {

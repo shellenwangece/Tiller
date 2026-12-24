@@ -89,6 +89,6 @@ export const COMMANDS: Record<string, { part: PartName; ask?: true; stores: stri
   'drive/pattern': { part: 'work', stores: 'setting' }, 'drive/playbook_edit': { part: 'work', stores: 'question' }, 'drive/take': { part: 'work', stores: 'lease person' }, grant: { part: 'front', stores: 'setting' },
   'drive/goal_first': { part: 'front', stores: 'field rank' }, 'drive/retry_item': { part: 'front', stores: 'field retry' }, 'inbox/done': { part: 'front', stores: 'message done' }, 'inbox/reply': { part: 'front', stores: 'message reply' }, where: { part: 'front', ask: true, stores: '' },
   drive: { part: 'work', ask: true, stores: '' }, 'verify/script': { part: 'work', stores: 'verdict' }, 'verify/skip': { part: 'work', stores: 'verdict' },
-  'verify/check': { part: 'work', stores: '' }, 'verify/pass': { part: 'work', stores: 'verdict' },
+  'verify/check': { part: 'work', stores: '' }, 'verify/outlook': { part: 'work', stores: '' }, 'verify/pass': { part: 'work', stores: 'verdict' },
   link: { part: 'state', stores: 'link, excluded, link_check' }, ticket: { part: 'work', ask: true, stores: '' }, 'report/daily': { part: 'state', ask: true, stores: '' },
 };

@@ -46,6 +46,16 @@ describe('cards', () => {
     expect(await newCard()).toBe('REQ-2');
     expect(state('REQ-1')).toBe('to_start');
   });
+  test('its writer is told what the verifying part says about a script', async () => {
+    const script = { by_script: true };
+    const other = await stand({ stand: { commands: { 'verify/outlook': async (b) => ({ status: 200, body: { script: b.item === 'REQ-1' ? script : undefined } }) } } });
+    try {
+      expect((await other.cli('drive/new_item', { text: 'x', done_when: 'it holds: $ proof run', intent: 'dispatch', request: 'o' })).body).toMatchObject({ item: 'REQ-1', script });
+      expect((await other.cli('drive/edit_item', { item: 'REQ-1', acceptance: 'it holds: $ proof run again' })).body).toMatchObject({ changed: ['acceptance'], script });
+    } finally {
+      await other.close();
+    }
+  });
   test('what is wrong is said, with what to write instead', async () => {
     const said = async (body: Record<string, unknown>): Promise<string> => String((await cli('drive/new_item', { text: 'x', done_when: 'y', intent: 'dispatch', ...body })).body.error);
     await newCard();

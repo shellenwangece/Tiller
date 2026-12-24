@@ -236,6 +236,15 @@ describe('a card whose clauses are all commands', () => {
     await s.work().attempts.stop('A-2.3', 'person');
   });
 
+  test('whoever writes the card is told, with no token, whether a script will accept it', slow, async () => {
+    await open();
+    for (const r of s.settings.repos) r.allow.script = ['proof run *'];
+    s.log.append(...Object.entries({ 'A-1': 'it holds: $ proof run good', 'A-2': 'it holds' }).flatMap(([card, value]) => [{ kind: 'card' as const, card, data: { by: 'person' as const } }, { kind: 'field' as const, card, ref: 'verify', data: { value, by: 'person' as const } }]));
+    const outlook = async (item: string): Promise<unknown> => (await s.work().part.commands?.['verify/outlook']?.({ item }, { by: 'tiller', from: 'cli' }))?.body;
+    expect(await outlook('A-1')).toEqual({ script: { by_script: true } });
+    expect(await outlook('A-2')).toMatchObject({ script: { by_script: false, why: expect.stringContaining('not written') as string } });
+  });
+
   test('a clause changed after work began goes to a verifier, not to the script', slow, async () => {
     await open();
     for (const r of s.settings.repos) r.allow.script = ['proof run *'];

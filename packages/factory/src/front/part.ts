@@ -58,7 +58,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
 
   /** The new card's writer is told at once whether a script will accept it. */
   const outlook = async (card: string): Promise<Body> => {
-    const a = await d.ask('verify/check', { card, item: card }, { by: 'tiller', from: 'cli' }).catch(() => undefined);
+    const a = await d.ask('verify/outlook', { item: card }, { by: 'tiller', from: 'cli' }).catch(() => undefined);
     const script = (a?.body as Body | undefined)?.script;
     return script ? { script } : {};
   };
