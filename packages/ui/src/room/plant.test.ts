@@ -25,6 +25,12 @@ test('one person per live AI: those at work are as many as the AIs at work, each
   expect(inputOf(room, ONE_REPO_ONE_MACHINE, undefined).meetings?.main).toEqual({ label: '会议室', sub: '没有会议' });
 });
 
+test('a station without a name is labelled in words, not by its id', () => {
+  const line = { id: 'main', stations: [{ id: 'done', kind: 'done', group: 'done' }], stage_groups: ['done'] };
+  const label = (lang: 'zh' | 'en') => inputOf(roomOf({ flow: { line, lines: [line], items: {}, station_counts: {} } }, { t: makeT(lang), now: 0, lang, connected: true, go: () => undefined }), ONE_REPO_ONE_MACHINE, undefined).stations.done?.label;
+  expect([label('zh'), label('en')]).toEqual(['完成', 'Done']);
+});
+
 test('a verifier stands at the acceptance desk, a builder where its card is', () => {
   const at = '2026-12-23T12:00:00.000Z';
   const stations = [['building', 'work'], ['test_room', 'deploy'], ['gate', 'gate']].map(([id, kind]) => ({ id, kind, group: id }));

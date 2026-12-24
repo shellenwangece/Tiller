@@ -358,7 +358,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       const disk_ = l.trouble();
       if (disk_) row('disk', now, disk_);
       const wrong = readings(l, STATES_REF).find((r) => !r.ok);
-      if (wrong) row('states', wrong.since, `${String(wrong.value.n)} cards stood in a wrong state until all were judged anew: ${((wrong.value.cards ?? []) as { card: string }[]).slice(0, 5).map((c) => c.card).join(', ')}`);
+      if (wrong) row('states', wrong.since, `${String(wrong.value.n)} cards were in a wrong state until all were judged anew: ${((wrong.value.cards ?? []) as { card: string }[]).slice(0, 5).map((c) => c.card).join(', ')}`);
       const crashes = l.all(`SELECT at FROM event WHERE kind = 'self' AND ref = 'crash' AND at > ? ORDER BY at`, ago(now, 30 * MIN));
       if (crashes.length) row('crash', String(crashes[0]?.at), `Tiller fell over ${crashes.length} times in half an hour`);
       // one error is a line in the log (at most one a minute for a place); the same place again and again is somebody's work

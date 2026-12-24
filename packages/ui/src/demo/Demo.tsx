@@ -59,7 +59,7 @@ export function DemoCaption({ t, s, label, stop }: { t: T; s: DemoState; label: 
       <span>{s.route.title}</span>
       <em>
         {t('演示第')} {s.index + 1} / {s.plan.frames.length} · {label(f?.station ?? '')}
-        {f && f.real_min !== null ? ` · ${t('停了')} ${f.real_min} ${t('分')}` : ''}
+        {f && f.real_min !== null ? ` · ${t('停了 {n} 分').replace('{n}', String(f.real_min))}` : ''}
       </em>
       <button onClick={stop} aria-label={t('停止演示')}>
         ×
