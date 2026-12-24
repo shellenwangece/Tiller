@@ -145,7 +145,7 @@ ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o Serv
 remote_eligible() {
   local a
   for a in "$@"; do
-    [[ "${a,,}" =~ (^|[^a-z])(db|e2e|playwright|browser|integration)([^a-z]|$) ]] && return 1
+    [[ "${a,,}" =~ (^|[^a-z])(db|dbtests?|database|e2e|playwright|browser|integration)([^a-z]|$) ]] && return 1
     case "$a" in
       --fix*|--write*|-u|--update*|-w|--watch*|--changed*|--ui|--inspect*) return 1 ;;
       /*|*=/*|..|../*|*/../*|*=..*) return 1 ;;
@@ -185,7 +185,7 @@ remote_manifest() {
     name=${f##*/}
     case "/${f,,}" in */node_modules/*|*/node_modules|*/.ssh/*|*/.aws/*|*/.gnupg/*|*/secrets/*) continue ;; esac
     case "${name,,}" in
-      .env*|*.env|.envrc|.netrc|.pgpass|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|*.kdbx|*.gpg|id_rsa*|id_ed25519*|id_ecdsa*|id_dsa*) continue ;;
+      env.local|.env*|*.env|*.env.*|.envrc|.dev.vars|.git-credentials|*.tfstate*|*.tfvars*|*service_account*.json|.netrc|.pgpass|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|*.kdbx|*.gpg|id_rsa*|id_ed25519*|id_ecdsa*|id_dsa*) continue ;;
       credentials|credentials.*|*service-account*.json|*secret*.json|*secret*.yaml|*secret*.yml|*secret*.txt|*secret*.toml) continue ;;
       .npmrc|.yarnrc*) grep -qiE '_auth|_password|npmAuth' "$top/$f" && continue ;;
     esac

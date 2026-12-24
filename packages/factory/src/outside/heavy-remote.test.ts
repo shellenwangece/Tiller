@@ -162,7 +162,7 @@ describe('heavy on another computer', () => {
   });
 
   test.each([
-    ['npm run test:db'], ['npm run test:e2e'], ['playwright test'], ['npx vitest run --config vitest.db.config.ts'],
+    ['npm run test:db'], ['npm run test:e2e'], ['playwright test'], ['npx vitest run --config vitest.db.config.ts'], ['npx vitest run tests/database'], ['npx vitest run --config vitest.database.config.ts'], ['npx vitest run --project=dbtests'],
     ['pnpm test'], ['npx vitest -u'], ['pnpm run lint --fix'], ['vitest run /abs/a.test.ts'],
   ])('%s is never sent', { timeout: SPAWN_TIMEOUT }, async (command) => {
     const w = await world();
@@ -177,7 +177,7 @@ describe('heavy on another computer', () => {
   });
 
   test('.env files and keys are not in what is sent, tracked or not', { timeout: SPAWN_TIMEOUT }, async () => {
-    const secrets = ['.env', '.env.local', 'app/prod.env', 'certs/server.pem', 'server.key', 'id_ed25519', '.ssh/config', 'credentials.json', 'my-service-account.json', '.npmrc'];
+    const secrets = ['.env', '.env.local', 'app/prod.env', 'certs/server.pem', 'server.key', 'id_ed25519', '.ssh/config', 'credentials.json', 'my-service-account.json', '.npmrc', 'env.local', 'prod.env.local', '.dev.vars', '.git-credentials', 'terraform.tfstate', 'terraform.tfvars', 'service_account.json'];
     const w = await world(Object.fromEntries(secrets.map((f) => [f, f === '.npmrc' ? '//r/:_authToken=SECRET' : 'SECRET'])));
     spawnSync('git', ['-C', w.tree, 'add', '-f', '.env', 'server.key']);
     await w.fill();
