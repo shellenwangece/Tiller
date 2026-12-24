@@ -6,7 +6,7 @@
 // Cost control: nothing is drawn while the page is hidden or the world is covered; sprites are drawn from
 // the smallest baked level that has the pixels the screen needs; crews above a threshold collapse to one
 // counted sprite per station. Frame and draw-call counters are exposed for the perf script.
-import { GROW, houseFoot } from './footprint.ts';
+import { GROW, houseFoot, SLOT, spread } from './footprint.ts';
 import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
 import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
@@ -1777,7 +1777,9 @@ export class World {
     const w = (h.length > 1 ? Math.abs((h[1] as Vec3)[0] - (h[0] as Vec3)[0]) : 4) * 0.82;
     const next = h.find((p) => p[2] !== (h[0] as Vec3)[2]);
     const d = (next ? Math.abs(next[2] - (h[0] as Vec3)[2]) : 5) * 0.82;
-    const [x0, x1, z0, z1, y] = [at[0] - w / 2, at[0] + w / 2, at[2] - d / 2, at[2] + d / 2, at[1] + 0.6];
+    // on a platform every bay is one size; the plate's small plant takes it from the spacing of its slots
+    const [wide, deep] = this.o.layout.bays ? SLOT : [w, d];
+    const [x0, x1, z0, z1, y] = [at[0] - wide / 2, at[0] + wide / 2, at[2] - deep / 2, at[2] + deep / 2, at[1] + 0.6];
     this.poly([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]]);
     c.fillStyle = lit ? 'rgba(47,98,224,.22)' : 'rgba(255,255,255,.28)';
     c.fill();
@@ -2577,6 +2579,9 @@ export class World {
     let met = 0;
     let waiting = 0;
     const plot = this.o.layout.waitBay;
+    const many = (input.workers ?? []).filter((w) => w.waiting).length;
+    const cols = plot ? Math.max(1, Math.floor((plot[2] - plot[0]) / 3)) : 1;
+    const waitSpots = plot ? spread(plot, Array.from({ length: Math.ceil(many / cols) }, (_, r) => Array.from({ length: Math.min(cols, many - r * cols) }, () => [2, 2]))).flat().map(([x, z]) => [x, 0, z] as Vec3) : [];
     const rooms = this.o.layout.meetings ?? [];
     const first = !this.figuresSeen;
     if (first) for (const s of this.o.figures ?? []) this.adopt(s);
@@ -2635,11 +2640,7 @@ export class World {
       if (over && !test && !room && !bay) to = was?.post ?? was?.to ?? to;
       // it waits for CI: it stands in the plot beside the machines, its parcel next to it
       const waits = !!w.waiting && !!plot && !room && !bay;
-      if (waits) {
-        const cols = Math.max(1, Math.floor((plot[2] - plot[0]) / 3));
-        const k = waiting++;
-        to = [plot[0] + 0.9 + (k % cols) * 3, 0, plot[1] + 3.2 + Math.floor(k / cols) * 2.2];
-      }
+      if (waits) to = waitSpots[waiting++] as Vec3;
       // a builder takes the parcel of its card to its own desk and works on it there: the parcel's colour says which line
       const desking = w.kind === 'build' && !!slot && !!crate && !crate.gone && !bay && !test && !waits && !over;
       if (desking) to = home;

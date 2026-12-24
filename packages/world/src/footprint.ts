@@ -88,3 +88,44 @@ export function footprints(L: Layout): Footprint[] {
   });
   return out;
 }
+
+// ── inside an island, platform, room or yard: one rule for where its things stand ──
+export type Size = [number, number];
+/** What stands on a machine's platform: the unit with its fan, a runner rack with its name, a heavy-job bay. */
+export const MACHINE: Size = [8, 8];
+export const RACK: Size = [6.4, 8];
+export const SLOT: Size = [6.5, 6];
+export const sizeOf = ([x0, z0, x1, z1]: Box): Size => [x1 - x0, z1 - z0];
+
+/** The least floor that holds these rows with `gap` between everything and round the edge. */
+export const need = (rows: Size[][], gap: number): Size => [
+  Math.max(0, ...rows.map((r) => r.reduce((a, s) => a + s[0] + gap, gap))),
+  rows.reduce((a, r) => a + Math.max(...r.map((s) => s[1])) + gap, gap),
+];
+
+/** The middle of each thing when the rows are spread evenly over the whole floor: equal gaps between the rows and to
+ * both edges, and in each row equal gaps between its things and to both sides. */
+export function spread([x0, z0, x1, z1]: Box, rows: Size[][]): [number, number][][] {
+  const deep = rows.map((r) => Math.max(...r.map((s) => s[1])));
+  const gz = (z1 - z0 - deep.reduce((a, d) => a + d, 0)) / (rows.length + 1);
+  let z = z0;
+  return rows.map((r, i) => {
+    const gx = (x1 - x0 - r.reduce((a, s) => a + s[0], 0)) / (r.length + 1);
+    const mid = z + gz + (deep[i] as number) / 2;
+    z += gz + (deep[i] as number);
+    let x = x0;
+    return r.map((s) => {
+      const at: [number, number] = [x + gx + s[0] / 2, mid];
+      x += gx + s[0];
+      return at;
+    });
+  });
+}
+
+/** `n` things of one size as rows that suit the shape of the floor. */
+export function grid(box: Box, n: number, size: Size): Size[][] {
+  const [w, d] = sizeOf(box);
+  const fit = (room: number, s: number) => Math.max(1, Math.floor(room / (s + 1)));
+  const cols = Math.min(n, fit(w, size[0]), Math.max(Math.ceil(n / fit(d, size[1])), Math.round(Math.sqrt((n * w) / d))));
+  return Array.from({ length: Math.ceil(n / cols) }, (_, i) => Array.from({ length: Math.min(cols, n - i * cols) }, () => size));
+}

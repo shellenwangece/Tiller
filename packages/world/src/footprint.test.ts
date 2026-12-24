@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Campus, type BigKind, type Pen } from './campus.ts';
-import { bigFoot, BELT_CLEAR, CLEAR, footprints, GROW, houseFoot, multiLineLayout, overlaps, resolveLine, runBoxes, stationBox, type Box } from './index.ts';
+import { bigFoot, BELT_CLEAR, CLEAR, benchBox, footprints, GROW, houseFoot, MACHINE, multiLineLayout, overlaps, RACK, resolveLine, roomBox, runBoxes, sizeOf, SLOT, stationBox, type Box, type Size } from './index.ts';
 import { drawStation, MODEL_TOP, type Model } from './stations.ts';
 
 /** A plant as busy as it gets: four lines, four CI machines with heavy slots, meetings, many services, AI benches. */
@@ -88,4 +88,40 @@ describe('the footprints cover what is drawn', () => {
   test('a lot keeps its building inside its footprint', () => {
     expect(houseFoot([0, 0, 10, 10])).toEqual([-4.52, -4.52, 14.52, 14.52].map((v) => expect.closeTo(v, 1)));
   });
+});
+
+describe('what stands in an island is spread evenly over it (REQ-691)', () => {
+  type Item = { at: [number, number]; size: Size };
+  /** Left margin less right margin of each row, and top less bottom. */
+  const lean = ([x0, z0, x1, z1]: Box, items: Item[]) => {
+    const rows = new Map<number, Item[]>();
+    for (const it of items) rows.set(Math.round(it.at[1]), [...(rows.get(Math.round(it.at[1])) ?? []), it]);
+    const x = [...rows.values()].map((r) => Math.min(...r.map((i) => i.at[0] - i.size[0] / 2)) - x0 - (x1 - Math.max(...r.map((i) => i.at[0] + i.size[0] / 2))));
+    const z = Math.min(...items.map((i) => i.at[1] - i.size[1] / 2)) - z0 - (z1 - Math.max(...items.map((i) => i.at[1] + i.size[1] / 2)));
+    return Math.max(...x.map(Math.abs), Math.abs(z));
+  };
+  const lot = (b: Box): Item => ({ at: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], size: sizeOf(houseFoot(b)) });
+  const of = (v: [number, number, number], size: Size): Item => ({ at: [v[0], v[2]], size });
+  for (const [name, o] of [['with a release road', { gate: true }], ['with a production hall alone', { gate: false, prod: true }]] as const) {
+    test(name, () => {
+      const L = busy(o);
+      const zone = (id: string) => L.zones!.find((z) => z.id === id)!.box;
+      for (const b of L.bays!) {
+        const slots = L.heavySlots!.filter((h) => h[0] > b.box[0] && h[0] < b.box[2] && h[2] > b.box[1] && h[2] < b.box[3]);
+        const w = L.waitBay!;
+        const plot: Item[] = w[1] > b.box[1] && w[3] < b.box[3] ? [{ at: [(w[0] + w[2]) / 2, (w[1] + w[3]) / 2], size: sizeOf(w) }] : [];
+        expect(lean(b.box, [of(b.machine, MACHINE), ...b.racks.map((r) => of(r, RACK)), ...slots.map((h) => of(h, SLOT)), ...plot]), b.id).toBeLessThan(0.01);
+      }
+      // the platforms stand in the middle of the machine room
+      const room = zone('room');
+      for (const b of L.bays!) expect(Math.abs(b.box[0] - room[0] - (room[2] - b.box[2])), b.id).toBeLessThan(0.01);
+      expect(lean(zone('bench'), L.benchSlots!.map((v) => { const b = benchBox(v[0], v[2]); return { at: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], size: sizeOf(b) }; }))).toBeLessThan(0.01);
+      expect(lean(zone('meet'), L.meetings!.map((m) => ({ at: [m[1], m[3]], size: sizeOf(roomBox(m[1], m[3], m[4])) })))).toBeLessThan(0.01);
+      expect(lean(zone('yard'), L.lots!.filter((l) => l.id === 'svc').map((l) => lot(l.box)))).toBeLessThan(0.01);
+      // the test room and acceptance: equal floor at their two sides
+      const island = zone('staging');
+      const lots = L.lots!.filter((l) => l.id === 'site:staging' || l.id === 'accept').map((l) => lot(l.box));
+      expect(lean([island[0], lots[0]!.at[1] - lots[0]!.size[1], island[2], lots[0]!.at[1] + lots[0]!.size[1]], lots)).toBeLessThan(0.01);
+    });
+  }
 });
