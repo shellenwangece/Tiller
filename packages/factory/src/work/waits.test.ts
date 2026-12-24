@@ -32,7 +32,7 @@ const commands = () => cardCommands({ log: s.log, clock: s.clock, settings: s.se
 const set = async (on: string, more = {}): Promise<{ status: number; body: unknown }[]> => Promise.all(CARDS.map(async (item) => (await commands()['drive/wait']?.({ item, on, ...more }, { by: 'coordinator', from: 'cli' })) as { status: number; body: unknown }));
 
 const merged: EventIn = { kind: 'pull', ref: `${WEB}#77`, data: { repo: WEB, state: 'merged', head: sha('c'), base: 'dev', branch: 'x', cards: [], merge: sha('d') } };
-const run = (state: 'red' | 'green'): EventIn => ({ kind: 'run', ref: `${WEB}:run-77`, data: { repo: WEB, workflow: 'ci', branch: 'x', sha: sha('c'), state, what: 'check' } });
+const run = (state: 'red' | 'green' | 'running' | 'cancelled', more: { no_machine?: boolean } = {}): EventIn => ({ kind: 'run', ref: `${WEB}:run-77`, data: { repo: WEB, workflow: 'ci', branch: 'x', sha: sha('c'), state, what: 'check', ...more } });
 const build = (ref: string): EventIn => ({ kind: 'build', ref, data: { repo: WEB, sha: sha('d') } });
 /** What the command takes, and what ends it. */
 const ON: [on: string, there: EventIn][] = [['pr:77', merged], ['ci:run-77', run('green')], [`deploy:${sha('d').slice(0, 7)}`, build('staging')], [`deploy-prod:${sha('d').slice(0, 7)}`, build('production')]];
@@ -42,10 +42,22 @@ test.each(ON)('a wait on %s holds builder and verifier until that is there, howe
   expect((await set(on)).map((r) => r.status)).toEqual([200, 200]);
   expect(await started()).toEqual([]);
   s.clock.ahead = 100 * HOUR;
-  s.log.append(run('red'));
+  // neither a run that goes (again) nor one no machine took is there
+  s.log.append(run('red'), run('running'));
+  waitsThatEnd(s.log);
+  expect(await started()).toEqual([]);
+  s.log.append(run('red', { no_machine: true }));
   waitsThatEnd(s.log);
   expect(await started()).toEqual([]);
   s.log.append(there);
+  waitsThatEnd(s.log);
+  expect(await started()).toEqual(BOTH);
+});
+
+test.each(['red', 'cancelled'] as const)('a wait on a run ends when the run ends %s: what it left can be looked at now', slow, async (state) => {
+  await two();
+  await set('ci:run-77');
+  s.log.append(run(state));
   waitsThatEnd(s.log);
   expect(await started()).toEqual(BOTH);
 });

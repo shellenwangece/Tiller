@@ -94,7 +94,7 @@ const HELP: Record<string, [string, string][]> = {
     ['chat [WORDS] [--since DATE]', 'what the user wrote in the chats on this machine: for writing down what was decided earlier'],
   ],
   goal: [['new --title TEXT --done-when TEXT [--first]', 'a new goal; --first: before all others'], ['order G-1 G-2 ...', 'these come first, in this order; the others keep theirs behind them'], ['group G-1 G-2 ... --name TEXT', 'put goals into a named group; an empty name takes them out']],
-  wait: [['set ITEM --on time:ISO|pr:N|ci:ID|deploy:SHA|deploy-prod:SHA|none [--check-at ISO] [--note TEXT] | wait clear ITEM', 'a card waits; it goes on by itself when the time or the thing is there']],
+  wait: [['set ITEM --on time:ISO|pr:N|ci:ID|deploy:SHA|deploy-prod:SHA|none [--check-at ISO] [--note TEXT] | wait clear ITEM', 'a card waits; it goes on by itself when the time or the thing is there (ci: when the run has ended, green or red)']],
   link: [['--kind session|branch|pr --ref R (--item K | --unlink K | --exclude | --include)', 'this belongs, or does not belong, to that card; or it is no work for this factory']],
   verify: [["check ITEM | verify pass ITEM --sha M --env E --run 'CMD' --look 'PASS: ..' FILE | verify script ITEM | verify skip ITEM --reason R", 'the acceptance gate: a merged card is accepted only through it; skip is the alerted emergency path']],
   inbox: [['wait', 'block until something needs the coordinator, print it with the command that answers each row, exit (no model call)'], ['[--reader NAME] [--read]', 'the alerts a reader has not seen'], ['done ROW --note TEXT | inbox reply ROW [--file PATH]', 'settle a row; or reply (from stdin or the file) under the user\'s message on the page']],

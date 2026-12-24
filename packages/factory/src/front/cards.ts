@@ -294,7 +294,7 @@ export function cardCommands(d: CardDeps) {
   };
 }
 
-/** Ends the waits whose pull request, run or deploy is there. */
+/** Ends the waits whose pull request or deploy is there, or whose run has ended: a red one is a result too, and can be looked at now. */
 export function waitsThatEnd(log: Log): void {
   for (const w of log.all(`SELECT card, note FROM wait WHERE kind = 'wait' AND note LIKE '[%'`)) {
     const m = /^\[(pr|ci|deploy|deploy-prod):([^\]]+)\]/.exec(String(w.note));
@@ -302,7 +302,8 @@ export function waitsThatEnd(log: Log): void {
     const [, kind, ref = ''] = m;
     const there =
       kind === 'pr' ? log.one(`SELECT 1 AS x FROM pull WHERE state = 'merged' AND (ref = ?1 OR ref LIKE '%#' || ?1)`, ref.replace(/^#/, ''))
-      : kind === 'ci' ? log.one(`SELECT 1 AS x FROM event WHERE kind = 'run' AND (ref = ?1 OR ref LIKE '%:' || ?1) AND data ->> 'state' = 'green'`, ref)
+      // the newest word on the run: one that is repeated runs again; a red one no machine took has no result
+      : kind === 'ci' ? log.one(`SELECT data ->> 'state' AS state, data ->> 'no_machine' AS none, max(pos) AS pos FROM event WHERE kind = 'run' AND (ref = ?1 OR ref LIKE '%:' || ?1) GROUP BY ref HAVING state <> 'running' AND coalesce(none, 0) <> 1`, ref)
       : log.one(`SELECT 1 AS x FROM event a JOIN repo r ON a.ref = ${kind === 'deploy' ? 'r.test_site' : 'r.production'} WHERE a.kind = 'arrived' AND a.data ->> 'merge' LIKE ?1 || '%' OR a.kind = 'build' AND a.data ->> 'sha' LIKE ?1 || '%'`, ref);
     if (there) log.append({ kind: 'wait_end', card: String(w.card), data: { by: 'tiller' } });
   }
