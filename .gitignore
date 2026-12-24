@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+.tiller/
+*.log
+# Agent worktrees are full checkouts of this repo, not project code. knip and oxlint read this file, so they skip
+# them too; tsc, the tests and our own checks only look in named root folders.
+.claude/worktrees/

@@ -1,0 +1,81 @@
+// What Tiller changes on GitHub: it starts a workflow, repeats a run, merges finished work and a release, and writes a review on a pull request. Tests hand in a
+// `fetch` of their own; nothing here runs unless the effects are live.
+import { run as realRun, must, type Run } from './run.ts';
+
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Fetch =(url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
+const API = 'https://api.github.com';
+const LIMIT_MS = 30_000;
+
+export class GithubWrites {
+  constructor(private readonly o: { fetch?: Fetch; token?: () => Promise<string>; run?: Run } = {}) {}
+
+  /** The login of `gh` on this machine, never kept. */
+  private async ask(method: Method,repo: string, path: string, body?: object): Promise<{ status: number; body: Record<string, unknown> }> {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`not a repository: ${repo}`);
+    const token = await (this.o.token ?? (() => must(this.o.run ?? realRun, 'gh', ['auth', 'token'])))();
+    const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
+    const r = await (this.o.fetch ?? fetch)(`${API}/repos/${repo}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(LIMIT_MS) });
+    const text = await r.text();
+    return { status: r.status, body: (text ? (JSON.parse(text) as Record<string, unknown>) : {}) };
+  }
+  private async done(what: string, method: Method,repo: string, path: string, body?: object): Promise<Record<string, unknown>> {
+    const r = await this.ask(method, repo, path, body);
+    if (r.status >= 300) throw new Error(`${what}: GitHub answered ${r.status}${typeof r.body.message === 'string' ? `, ${r.body.message.slice(0, 200)}` : ''}`);
+    return r.body;
+  }
+
+  /** Never on `main`: a push to it deploys production by itself, and nothing here may deploy it a second time. */
+  async dispatch(repo: string, workflow: string, ref: string, inputs: Record<string, string>): Promise<void> {
+    if (/^(refs\/heads\/)?(main|master)$/.test(ref)) throw new Error(`nothing is started on ${ref}`);
+    await this.done(`start of ${workflow}`, 'POST', repo, `/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs });
+  }
+  /** `run`: `owner/name:id`. Only its failed jobs run again. */
+  async repeat(run: string): Promise<void> {
+    const [, repo = '', id = ''] = /^([\w.-]+\/[\w.-]+):(\d+)$/.exec(run) ?? [];
+    if (!id) throw new Error(`not a run: ${run}`);
+    await this.done(`repeat of ${run}`, 'POST', repo, `/actions/runs/${id}/rerun-failed-jobs`);
+  }
+
+  /** The branch holds this commit already. */
+  async holds(repo: string, branch: string, sha: string): Promise<boolean> {
+    const { status } = await this.done('compare', 'GET', repo, `/compare/${sha}...${encodeURIComponent(branch)}?per_page=1`);
+    return status === 'ahead' || status === 'identical';
+  }
+  /** A pull request of exactly this commit into `base`: a branch of its own, since the test branch moves on. The one that is open already is used again. */
+  async releasePull(repo: string, base: string, sha: string, body: string): Promise<number> {
+    const branch = `release/${sha.slice(0, 7)}`;
+    const made = await this.ask('POST', repo, '/git/refs', { ref: `refs/heads/${branch}`, sha });
+    if (made.status >= 300) {
+      const there = (await this.done(`branch ${branch}`, 'GET', repo, `/git/ref/heads/${branch}`)).object as { sha?: string } | undefined;
+      if (there?.sha !== sha) throw new Error(`the branch ${branch} is another commit`);
+    }
+    const open = (await this.done('pull requests', 'GET', repo, `/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${repo.split('/')[0]}:${branch}`)}`)) as unknown as { number: number }[];
+    const n = open[0]?.number ?? (await this.done('pull request', 'POST', repo, '/pulls', { base, head: branch, title: `Release ${sha.slice(0, 7)}`, body })).number;
+    if (typeof n !== 'number') throw new Error('GitHub gave no number for the pull request');
+    return n;
+  }
+  /** A finished piece of work goes into its base as one commit. Refused when the head moved. */
+  async squash(repo: string, n: number, sha: string): Promise<string> {
+    const r = await this.done(`merge of #${n}`, 'PUT', repo, `/pulls/${n}/merge`, { merge_method: 'squash', sha });
+    if (typeof r.sha !== 'string') throw new Error(`merge of #${n}: no commit in the answer`);
+    return r.sha;
+  }
+  /** A comment in the conversation of a pull request. */
+  async comment(repo: string, n: number, body: string): Promise<void> {
+    await this.done(`comment on #${n}`, 'POST', repo, `/issues/${n}/comments`, { body });
+  }
+  /** Only while it still is at `sha`, and never a branch others are merged into. */
+  async dropBranch(repo: string, branch: string, sha: string): Promise<void> {
+    if (/^(main|master|dev)$/.test(branch)) return;
+    const path = branch.split('/').map(encodeURIComponent).join('/');
+    const there = (await this.done(`branch ${branch}`, 'GET', repo, `/git/ref/heads/${path}`)).object as { sha?: string } | undefined;
+    if (there?.sha === sha) await this.done(`delete of ${branch}`, 'DELETE', repo, `/git/refs/heads/${path}`);
+  }
+  /** With a merge commit, so that the branch holds the very commits that were tested. Refused when the head moved. */
+  async merge(repo: string, n: number, sha: string): Promise<string> {
+    const r = await this.done(`merge of #${n}`, 'PUT', repo, `/pulls/${n}/merge`, { merge_method: 'merge', sha });
+    if (typeof r.sha !== 'string') throw new Error(`merge of #${n}: no commit in the answer`);
+    return r.sha;
+  }
+}

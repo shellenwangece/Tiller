@@ -1,0 +1,30 @@
+#ov.al{width:880px}
+.al-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:2px 18px 12px}
+.al-card{display:grid;gap:2px;padding:10px 14px;border-radius:12px;background:var(--fill);box-shadow:0 0 0 1px var(--line)}
+.al-card small{font-size:11px;font-weight:700;color:var(--ink3);letter-spacing:.04em}.al-card b{font-size:20px;font-weight:700;color:var(--ink)}
+.al-card em{font-style:normal;font-size:11.5px;color:var(--ink3)}.al-card.ok b{color:var(--mint)}.al-card.bad{box-shadow:0 0 0 1.5px var(--red)}.al-card.bad b{color:var(--red)}
+.al-tabs{display:flex;gap:6px;margin:0 18px 6px}.al-tabs button{height:28px;padding:0 12px;border-radius:8px;font-size:12.5px;font-weight:600;color:var(--ink2);background:transparent}
+.al-tabs button.on{background:var(--fill);color:var(--ink);box-shadow:0 0 0 1px var(--line)}.al-list{display:grid}.al-none{padding:22px;text-align:center;color:var(--ink3)}
+.al-r{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:12px;align-items:start;padding:10px 18px;border-top:1px solid var(--line)}
+.al-r>i{width:12px;height:12px;border-radius:50%;margin-top:4px;background:var(--red);box-shadow:0 0 0 3px rgba(255,93,98,.25)}
+.al-r.yellow>i{background:#f2b400;box-shadow:0 0 0 3px rgba(242,180,0,.25)}.al-r.blue>i{background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.28)}.al-r>div{display:grid;gap:2px;min-width:0}
+.al-t{text-align:left;font-size:13.5px;color:var(--ink);padding:0}.al-t b{font-weight:700;margin-right:4px}.al-t:disabled{cursor:default}.al-fix{font-size:11.5px;color:var(--ink3)}
+.al-ack{font-size:11.5px;color:#a9c1ff}.al-r.red .al-ack{color:var(--red)}.al-r time{font-size:11.5px;color:var(--ink3);white-space:nowrap}
+.alertpill{height:42px;padding:0 8px 0 14px;border-radius:12px;display:flex;align-items:center;gap:6px;font-weight:700;font-size:13.5px;margin-left:8px;white-space:nowrap;cursor:pointer;color:var(--ink);background:var(--fill);box-shadow:0 0 0 1px var(--line),0 8px 20px rgba(0,0,0,.3)}
+.alertpill i{min-width:26px;height:26px;padding:0 6px;border-radius:8px;background:var(--red);color:#fff;font:700 14px/26px var(--sans);text-align:center;font-style:normal}
+.alertpill i.b{background:#2563eb}.alertpill i.w,.alertpill i.c{background:#f2b400;color:#2a2000}.alertpill.zero i:not(.b):not(.w):not(.c){background:var(--mint);color:#06281d}
+.alertpill em{font:600 12px/1 var(--sans);font-style:normal;color:var(--ink2)}.alertpill.stopped{box-shadow:0 0 0 2px #f2b400,0 8px 20px rgba(0,0,0,.3)}
+
+/* the header keeps every KPI tile next to the Alerts pill: search folds to its icon (Ctrl K still works), tiles sit closer */
+#top .ask span,#top .ask kbd{display:none}#top .ask{padding:0 11px}#top .kpi{padding:0 9px}#top .alertpill{margin-left:6px}
+#ov.ag.al{display:flex;flex-direction:column;overflow:hidden}
+.al-list{overflow:auto;min-height:0;-webkit-mask-image:linear-gradient(#000 calc(100% - 28px),transparent);mask-image:linear-gradient(#000 calc(100% - 28px),transparent);padding-bottom:24px}
+.al-tabs{align-items:center}.al-all{margin-left:auto;height:28px;padding:0 12px;border-radius:8px;font-size:12px;font-weight:700;background:#fff;color:#1c2233}.al-g{border-top:1px solid var(--line)}
+.al-g .al-r{border-top:0;padding-left:44px}.al-gh{display:grid;grid-template-columns:14px minmax(0,1fr) auto 64px;gap:12px;align-items:center;padding:9px 18px}
+.al-gh>i{width:12px;height:12px;border-radius:50%;background:var(--red);box-shadow:0 0 0 3px rgba(255,93,98,.25)}.al-g.yellow .al-gh>i{background:#f2b400;box-shadow:0 0 0 3px rgba(242,180,0,.25)}
+.al-g.blue .al-gh>i{background:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.28)}
+.al-gt{display:flex;align-items:baseline;gap:8px;min-width:0;text-align:left;padding:0;font-size:13.5px;color:var(--ink)}.al-gt b{font-weight:700;white-space:nowrap}
+.al-gt u{text-decoration:none;font-weight:700;color:var(--ink2)}.al-gt s{text-decoration:none;font-size:11px;font-weight:700;padding:1px 7px;border-radius:6px;background:var(--orange);color:#1c2233}
+.al-gt span{color:var(--ink3);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.al-gh time{font-size:11.5px;color:var(--ink3);white-space:nowrap}
+.al-ack-btn{height:24px;border-radius:7px;font-size:11.5px;font-weight:700;background:var(--fill);color:var(--ink);box-shadow:0 0 0 1px var(--line)}.al-ack-btn:hover{background:rgba(255,255,255,.14)}
+.al-ack-btn.done{background:none;box-shadow:none}

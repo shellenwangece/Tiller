@@ -1,0 +1,6 @@
+/* The links page: the same glass panels as the cockpit, on a plain backdrop. */
+.shadowpage{background:radial-gradient(1300px 800px at 40% 36%,#f7f9fd 0%,#e6ebf5 60%,#d5dcea 100%)}.shadowpage h1{margin:0 16px 0 8px;font-size:18px;font-weight:700}
+.shadowpage h2{margin:0 0 8px;font-size:13.5px;font-weight:700;display:flex;gap:8px;align-items:baseline}.shadowpage h2 small{color:var(--ink3);font-weight:500}
+.sh-top{left:16px;right:16px;top:12px;height:62px;display:flex;align-items:center;gap:12px;padding:0 16px}
+.sh-chip{border-radius:6px;padding:2px 8px;font-weight:700;font-size:11.5px;background:var(--fill);color:var(--ink2)}.sh-chip.bad{background:rgba(255,93,98,.18);color:var(--red)}
+.sh-chip.ok{background:rgba(53,208,162,.16);color:var(--mint)}.sh-scroll{overflow:auto;min-height:0;flex:1}

@@ -1,0 +1,534 @@
+// One agent on one card, from the lease to its end. Tiller starts every agent itself, so nothing here is guessed: the
+// lease is stored before the start, systemd says whether it lives, and a file says how it ended.
+// why-long: the life of one agent is one chain, lease to end; cut in two, each half would have to know the other's stored steps.
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { Attempts, Clock, Doer, Effects, End, Log, Outside, RepoSettings, Settings } from '../contract/ports.ts';
+import { browserProblem } from '../effects/browser-check.ts';
+import type { Host, RemoteTree } from '../effects/remote.ts';
+import type { Run } from '../effects/run.ts';
+import { makeTree, removeTree, type TreeOrder } from '../effects/tree.ts';
+import { scrub } from '../effects/scrub.ts';
+import { endOf, pathOf, writeCli, type Units, type UnitSpec } from '../effects/units.ts';
+import { brief, commandsOf, untold } from './brief.ts';
+import { blocked, claudeArgv, fullModel, noCode, outOfPlan, permissionProblem, RunOutput, sameModel, SESSION_ENV, type Role } from './claude.ts';
+import { Fleet, sentTo } from './fleet.ts';
+import { ASK_MS, handedOver } from './hand-over.ts';
+import { folders, leftBy, passed, placeOf, repoOf, siteOfBrief, type Place, type Refusal } from './place.ts';
+import { mergeProblem, scriptClauses } from './script.ts';
+import { changed } from './verify.ts';
+
+export type Lease = { card: string; attempt: string; role: Role; pos: string; at: string; repo: string; branch: string; worktree: string; tool: string; model: string; unit: string; /** Null: this computer. */ machine: string | null };
+export type WorkDeps = {
+  home: string; clock: Clock; log: Log; effects: Effects; outside: Outside; settings: Settings; units: Units; run: Run;
+  /** Where the `tiller` of a session finds this Tiller. */
+  url: string;
+  fault(where: string, error: unknown): void;
+  /** Milliseconds that only run forward, whatever is done to the clock of the machine. */
+  uptime(): number;
+};
+
+const TELLS = 20;
+/** What an agent says at its end is kept whole: an event holds 20,000 characters. */
+const WORDS = 15_000;
+/** Looks in a row, five seconds apart, that got no answer about a worker. */
+const LOST_LOOKS = 6;
+const BROWSER_MS = 5 * 60_000; // a browser that did not start is tried again this often, by itself
+const PREPARE_AGAIN_MS = 10 * 60_000; // the same for a worktree that could not be made ready
+export const SCRIPT = 'script'; // the tool of a check without an AI
+/** Refusals that the next rounds take back by themselves. */
+const PASSING = new Set(['not_known', 'not_queued', 'log_behind', 'withheld']);
+
+export class Workers implements Attempts {
+  /** Why each card did not start when it was last tried. */
+  readonly refusals = new Map<string, Refusal>();
+  private readonly starting = new Set<string>();
+  private readonly outputs = new Map<string, RunOutput>();
+  private readonly trees = new Map<string, Promise<unknown>>();
+  /** Repositories whose browser did not start, the tree it was tried in and when. */
+  private readonly noBrowser = new Map<string, { why: string; path: string; at: number }>();
+  /** Cards whose worktree could not be made ready, why and when. */
+  private readonly notReady = new Map<string, { why: string; ended: string; at: number }>();
+  /** The last sign of life of an attempt, and when it was seen. */
+  private readonly unknown = new Map<string, number>();
+  private readonly signs = new Map<string, { heard: number; at: number }>();
+  private readonly secret: string;
+  private readonly fleet: Fleet;
+
+  constructor(private readonly d: WorkDeps) {
+    this.fleet = new Fleet(d);
+    mkdirSync(join(d.home, 'attempts'), { recursive: true, mode: 0o700 });
+    const file = join(d.home, 'attempts', 'key');
+    if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
+    this.secret = readFileSync(file, 'utf8');
+  }
+
+  // ---- what there is ----
+
+  /** The leases of the agents Tiller started and that have not ended. */
+  open(): Lease[] {
+    return this.d.log.all(
+      `SELECT l.card, l.attempt, l.role, l.pos, l.at, e.data ->> 'repo' AS repo, e.data ->> 'branch' AS branch, l.worktree, e.data ->> 'tool' AS tool, e.data ->> 'model' AS model, e.data ->> 'unit' AS unit, e.data ->> 'machine' AS machine
+       FROM lease l JOIN event e ON e.pos = l.pos WHERE l.end_pos IS NULL AND l.role <> 'person' AND e.data ->> 'unit' IS NOT NULL ORDER BY l.pos`) as unknown as Lease[];
+  }
+  private leaseOf(attempt: string): Lease | undefined {
+    return this.open().find((l) => l.attempt === attempt);
+  }
+
+  files(attempt: string, n = this.runs(attempt)): Record<'dir' | 'brief' | 'env' | 'out' | 'err' | 'exit' | 'temp', string> {
+    return filesIn(join(this.d.home, 'attempts', attempt), n);
+  }
+  /** The machine of a lease; none here, and none for one that settings.json does not list any more. */
+  private hostOf(l: Lease): Host | undefined {
+    return l.machine ? this.fleet.host(l.machine) : undefined;
+  }
+  private unitsOf(machine: string | null): Units | undefined {
+    if (!machine) return this.d.units;
+    const h = this.fleet.host(machine);
+    return h && this.fleet.remotes.units(h);
+  }
+  /** Processes of an attempt so far: the first, and one more for each time it was given words. */
+  private runs(attempt: string): number {
+    return Number(this.d.log.one(`SELECT count(DISTINCT ref) AS n FROM event WHERE kind = 'effect' AND data ->> 'phase' = 'asked' AND (ref = ?1 || ':start' OR ref LIKE ?1 || ':tell:%')`, attempt)?.n);
+  }
+
+  output(attempt: string): RunOutput {
+    const file = this.files(attempt).out;
+    const o = this.outputs.get(file) ?? new RunOutput(file);
+    this.outputs.set(file, o);
+    return o;
+  }
+
+  token(attempt: string): string {
+    return `${attempt}.${createHmac('sha256', this.secret).update(attempt).digest('hex')}`;
+  }
+  whoIs(token: string): { attempt: string; card: string; role: Role } | undefined {
+    const attempt = token.slice(0, token.lastIndexOf('.'));
+    const [a, b] = [Buffer.from(token), Buffer.from(this.token(attempt))];
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return undefined;
+    const l = this.leaseOf(attempt);
+    return l && { attempt, card: l.card, role: l.role };
+  }
+
+  async alive(attempt: string): Promise<'yes' | 'no' | 'unknown'> {
+    const l = this.leaseOf(attempt);
+    if (l) return this.unitsOf(l.machine)?.alive(`${l.unit}-${this.runs(attempt)}`) ?? 'unknown';
+    return this.d.log.one('SELECT 1 AS yes FROM lease WHERE attempt = ? AND end_pos IS NULL', attempt) ? 'unknown' : 'no';
+  }
+
+  // ---- the start ----
+
+  /** What is missing in the settings, known before anything is tried: it is the fault of no card and costs no try. */
+  lacks(card: string, role: Role): Refusal | undefined {
+    const repo = repoOf(this.d, card);
+    if (!repo) return { code: 'no_repository', step: `settings.json does not list the repository of ${card}` };
+    const browser = this.noBrowser.get(repo.id);
+    if (browser && this.d.uptime() - browser.at < BROWSER_MS) return { code: 'no_browser', step: noBrowserText(repo.id, browser.why) };
+    const unready = this.notReady.get(card);
+    if (unready && this.d.uptime() - unready.at < PREPARE_AGAIN_MS) return { code: 'not_ready', step: unready.why };
+    if (role === 'build' && !repo.gate.trim()) return { code: 'no_gate', step: `${repo.id} has no check command (gate)` };
+    if (!existsSync(join(repo.node_bin, 'node'))) return { code: 'no_node', step: `node_bin of ${repo.id} holds no node: ${repo.node_bin}` };
+    const pass = passed(this.d.settings);
+    if (typeof pass === 'string') return { code: 'bad_settings', step: pass };
+    const tool = this.d.settings.tools[0];
+    if (!tool) return { code: 'no_tool', step: 'settings.json lists no tool' };
+    if (tool.driver !== 'claude-code') return undefined;
+    if (this.d.log.events('setting', { ref: `login:${tool.id}` }).at(-1)?.data.value !== true) return { code: 'no_login', step: `the login of ${tool.id} is switched off (tiller drive login on)` };
+    if (!fullModel(tool.model)) return { code: 'no_model', step: `tools[${tool.id}].model must be a full name like claude-opus-5-6, not "${tool.model ?? ''}"` };
+    const no = permissionProblem(repo, role, commandsOf(repo, role));
+    return no ? { code: 'no_permissions', step: no } : undefined;
+  }
+
+  refusal(card: string, role: Role): string | undefined {
+    const code = (this.lacks(card, role) ?? this.refusals.get(card))?.code;
+    return code && !PASSING.has(code) ? code : undefined;
+  }
+
+  /** The coordinator is told once for each reason, and again when it was well in between. */
+  private browserSaid(repo: RepoSettings, why: string, path: string): Refusal | undefined {
+    const had = this.noBrowser.get(repo.id);
+    if (!why) return void this.noBrowser.delete(repo.id);
+    this.noBrowser.set(repo.id, { why, path, at: this.d.uptime() });
+    const step = noBrowserText(repo.id, why);
+    if (had?.why !== why) this.d.log.append({ kind: 'message', ref: randomUUID(), data: { by: 'tiller', kind: 'message', text: step } });
+    return { code: 'no_browser', step };
+  }
+
+  /** The coordinator is told once for each card, and again only when the command ends another way. */
+  private unreadySaid(card: string, failed: string, log: string): Refusal {
+    const why = scrub(`${card} did not start, its worktree could not be made ready: ${failed}`).text;
+    const step = `${why}\nThe whole output is in ${log}. No failed try of the card; tried again every 10 minutes.`;
+    // the output differs from run to run, how it ended does not
+    const ended = /` ended with (\S+):/.exec(failed)?.[1] ?? '';
+    if (this.notReady.get(card)?.ended !== ended) this.d.log.append({ kind: 'message', card, ref: randomUUID(), data: { by: 'tiller', kind: 'message', text: step } });
+    this.notReady.set(card, { why: step, ended, at: this.d.uptime() });
+    return { code: 'not_ready', step };
+  }
+
+  private queued(card: string, role: Role): boolean {
+    return this.d.log.one('SELECT 1 AS yes FROM queue WHERE card = ? AND role = ?', card, role) !== undefined;
+  }
+
+  /** The pull request of a card may have been repaired by somebody else meanwhile: it is read again before anybody starts. */
+  private async lookAgain(card: string): Promise<Refusal | undefined> {
+    for (const p of this.d.log.all(`SELECT ref, repo FROM card_pull WHERE card = ? AND state IN ('open', 'draft')`, card)) {
+      if (this.d.settings.repos.find((r) => r.id === p.repo)?.local) continue;
+      const r = await this.d.outside.ask(`pull:${p.ref}`, ASK_MS).catch(() => undefined);
+      if (!r?.ok || !r.answered_at) return { code: 'not_known', step: `${p.ref} could not be read again; the next round tries once more` };
+    }
+    // a log that begins with this start knows no branches yet: the card may have commits on one
+    const repo = repoOf(this.d, card);
+    if (!repo || repo.local || this.d.log.one('SELECT 1 AS yes FROM seen WHERE ref = ? AND answered_at IS NOT NULL', `branches:${repo.id}`)) return undefined;
+    const r = await this.d.outside.ask(`branches:${repo.id}`, ASK_MS).catch(() => undefined);
+    return r?.ok ? undefined : { code: 'not_known', step: `the branches of ${repo.id} were not read yet; the next round tries once more` };
+  }
+
+  async start(card: string, role: Role): Promise<boolean> {
+    if (this.starting.has(card)) return false;
+    this.starting.add(card);
+    try {
+      const why = await this.begin(card, role);
+      if (why) this.refusals.set(card, why);
+      else this.refusals.delete(card);
+      return why === undefined;
+    } finally {
+      this.starting.delete(card);
+    }
+  }
+
+  private async begin(card: string, role: Role): Promise<Refusal | undefined> {
+    const { log, effects, settings } = this.d;
+    const gone: Refusal = { code: 'not_queued', step: 'it is not in the queue any more' };
+    if (!this.queued(card, role)) return gone;
+    const lacks = this.lacks(card, role);
+    if (lacks) return lacks;
+    const behind = log.trouble();
+    if (behind) return { code: 'log_behind', step: behind };
+    const n = Number(log.one(`SELECT count(*) AS n FROM event WHERE kind = 'lease' AND card = ? AND data ->> 'unit' IS NOT NULL`, card)?.n) + 1;
+    const attempt = `${card}.${n}`;
+    // beside the old Tiller: what it would start is stored, and no lease, or the card would look as if somebody worked on it
+    if (effects.mode === 'withheld') {
+      await effects.ask('agent.start', `${attempt}:start`, { attempt, role }, card);
+      return { code: 'withheld', step: 'the effects are switched off' };
+    }
+    const unknown = role === 'build' ? await this.lookAgain(card) : undefined;
+    if (unknown) return unknown;
+    const p = await placeOf(this.d, card, role, n);
+    if ('code' in p) return p;
+    const bad = this.noBrowser.get(p.repo.id);
+    const still = bad && existsSync(bad.path) ? this.browserSaid(p.repo, await browserProblem(this.d.run, bad.path, this.env(p.repo)), bad.path) : undefined;
+    if (still) return still;
+    const chosen = role === 'build' ? await this.fleet.choose(card, p.repo, p.branch as string, p.path) : undefined;
+    if (chosen && 'code' in chosen) return chosen;
+    const host = chosen;
+    const there = host && this.fleet.there(host, p.repo);
+    const path = there ? there.tree(p.branch as string) : p.path;
+    const byScript = role === 'verify' && (await this.scriptMay(card, p));
+    const busy = this.open();
+    // "another AI" on the page
+    const wanted = log.events('setting', { ref: `tool:${card}` }).at(-1)?.data.value;
+    const tool = byScript ? { id: SCRIPT, model: undefined } : [...settings.tools].sort((a, b) => Number(b.id === wanted) - Number(a.id === wanted)).find((t) => busy.filter((l) => l.tool === t.id).length < t.at_once);
+    if (!tool) return { code: 'tool_full', step: 'every tool has as many sessions as it may have' };
+    const unit = `tiller-${settings.factory}-${attempt}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    // looked at and taken in one step: whoever comes second finds the card gone from the queue
+    const got = log.alone(() => {
+      if (!this.queued(card, role) || log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card)) return false;
+      return log.append({ kind: 'lease', card, ref: attempt, data: { role, by: 'tiller', repo: p.repo.id, worktree: path, tool: tool.id, unit, ...(p.branch ? { branch: p.branch } : {}), ...(tool.model ? { model: tool.model } : {}), ...(host ? { machine: host.id } : {}) } }) > 0;
+    });
+    const lease = got ? this.leaseOf(attempt) : undefined;
+    if (!lease) return gone;
+    const failed = (error: unknown): Refusal => {
+      this.end(lease, { how: 'nothing', why: `no start: ${String(error)}` });
+      return { code: 'start_failed', step: String(error) };
+    };
+    // a lease that a power cut could take back is none
+    const unsaved = await log.stored().then(() => '', (e: unknown) => `the lease could not be stored: ${String(e)}`);
+    if (unsaved) {
+      this.end(lease, { how: 'interrupted', why: unsaved });
+      return { code: 'log_behind', step: unsaved };
+    }
+    const f = this.files(attempt, 1);
+    mkdirSync(f.temp, { recursive: true, mode: 0o700 });
+    const prepare = p.repo.prepare ? { prepare: p.repo.prepare } : {};
+    const tree: TreeOrder | (RemoteTree & { machine: string }) = host && there
+      ? { machine: host.id, repo: there.repo.path, base: p.repo.base, branch: p.branch as string, path, env: there.env, log: join(f.dir, 'prepare.log'), ...prepare }
+      : {
+        repo: p.repo.path, base: p.repo.base, local: p.repo.local, path, own: folders(this.d).all, log: join(f.dir, 'prepare.log'), env: this.env(p.repo),
+        ...(p.merge ? { merge: p.merge } : {}), ...(p.branch ? { branch: p.branch } : {}), ...prepare,
+        browser: Array.isArray(settings.work.browser) && settings.work.browser.includes(p.repo.id),
+      };
+    const made = await effects.ask('worktree.make', `${attempt}:tree`, tree, card);
+    if (made.phase !== 'done') return host ? this.machineFailed(lease, host, String(made.result.error)) : failed(made.result.error);
+    if (made.result.not_ready) {
+      const unready = this.unreadySaid(card, String(made.result.not_ready), tree.log);
+      this.end(lease, { how: 'interrupted', why: unready.step });
+      return unready;
+    }
+    this.notReady.delete(card);
+    const none = this.browserSaid(p.repo, String(made.result.no_browser ?? ''), p.path);
+    if (none) {
+      // the machine's fault: no failed try of the card
+      this.end(lease, { how: 'interrupted', why: none.step });
+      return none;
+    }
+    const words = role === 'build' ? untold(log, card) : [];
+    writeFileSync(f.brief, brief(log, { card, role, repo: p.repo, worktree: path, temp: there ? join(there.dir(attempt), 'tmp') : f.temp, merges: p.merges, ...(p.branch ? { branch: p.branch } : {}), ...siteOfBrief(this.d, p.env), ...(role === 'verify' ? { files: leftBy(this.d, card) } : {}) }), { mode: 0o600 });
+    const r = await effects.ask('agent.start', `${attempt}:start`, { attempt, role }, card);
+    // over there it may run although no answer came: the lease stays while that is not ruled out, so no second one starts
+    if (r.phase !== 'done' && (!host || (await this.alive(attempt)) === 'no')) return host ? this.machineFailed(lease, host, String(r.result.error)) : failed(r.result.error);
+    this.gave(card, attempt, words);
+    return undefined;
+  }
+
+  /** The machine's fault: no failed try of the card, and new work goes elsewhere for a while. */
+  private machineFailed(lease: Lease, host: Host, why: string): Refusal {
+    this.fleet.shun(host);
+    this.d.fault(`machine:${host.id}`, why);
+    this.end(lease, { how: 'interrupted', why: `${host.id}: ${why}` });
+    return { code: 'start_failed', step: why };
+  }
+
+  /** Its clauses are commands, nobody changed them after the work began, and no script failed on this merge before. */
+  private async scriptMay(card: string, p: Place): Promise<boolean> {
+    const { log, run } = this.d;
+    if (p.merges.length !== 1 || !p.merge || typeof scriptClauses(log, card, p.repo) === 'string') return false;
+    const verify = String(log.one('SELECT verify FROM card WHERE card = ?', card)?.verify ?? '');
+    const before = log.one(`SELECT 1 AS yes FROM event l JOIN pull m ON m.merge_sha = ?2 WHERE l.kind = 'lease' AND l.card = ?1 AND l.data ->> 'tool' = ?3 AND l.pos > m.pos`, card, p.merge, SCRIPT);
+    return !before && changed(log, card, verify) === undefined && (await mergeProblem(run, p.repo, p.merge)) === '';
+  }
+
+  private gave(card: string, attempt: string, words: { ref: string }[]): void {
+    for (const w of words) this.d.log.append({ kind: 'told', card, ref: w.ref, data: { by: 'tiller', given: attempt } });
+  }
+
+  private env(repo: RepoSettings): Record<string, string> {
+    const keep = ['HOME', 'USER', 'LOGNAME', 'LANG', 'SHELL', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].flatMap((k) => (process.env[k] ? [[k, process.env[k] as string]] : []));
+    // the repository's node comes first, also before a PATH in its own settings
+    return { ...Object.fromEntries(keep), ...repo.env, PATH: pathOf(repo.node_bin) };
+  }
+
+  /** Everything systemd needs for one process of an attempt. */
+  private spec(l: Lease, n: number, session?: string): UnitSpec {
+    const { settings, home } = this.d;
+    const repo = settings.repos.find((r) => r.id === l.repo);
+    const script = l.tool === SCRIPT;
+    const tool = script ? ({ id: SCRIPT, driver: 'argv', argv: ['tiller', 'verify', 'script', l.card], at_once: 1 } as const) : settings.tools.find((t) => t.id === l.tool);
+    if (!repo || !tool) throw new Error(`settings.json does not list ${l.repo} or ${l.tool} any more`);
+    const host = this.hostOf(l);
+    if (l.machine && !host) throw new Error(`settings.json does not list the machine ${l.machine} any more`);
+    const there = host && this.fleet.there(host, repo);
+    const f = there ? filesIn(there.dir(l.attempt), n) : this.files(l.attempt, n);
+    // over there is no way back to this Tiller, and a builder needs none
+    const own = { TMPDIR: there ? f.temp : shortOf(f.temp), TILLER_ATTEMPT: l.attempt, TILLER_CARD: l.card, ...(there ? {} : { TILLER_ATTEMPT_TOKEN: this.token(l.attempt), TILLER_URL: this.d.url }) };
+    const bin = host?.claude ?? (typeof settings.work.claude === 'string' ? settings.work.claude : join(homedir(), '.local/bin/claude'));
+    const fill: Record<string, string> = { '{brief}': f.brief, '{role}': l.role, '{worktree}': l.worktree };
+    const argv = tool.driver === 'claude-code' ? claudeArgv({ bin, repo: there?.repo ?? repo, role: l.role, model: l.model, dirs: [f.temp], worktree: l.worktree, ...(session ? { session } : {}) }) : (tool.argv ?? []).map((a) => fill[a] ?? a);
+    if (!argv.length) throw new Error(`tools[${tool.id}] has no argv`);
+    // not in env(): that one is stored with the order for the worktree
+    const all = script ? { env: {}, missing: [] } : passed(settings);
+    if (typeof all === 'string') throw new Error(all);
+    // another machine gets only what its own entry names
+    const pass = host ? sentTo(host, all) : all;
+    if (pass.missing.length) this.d.fault(`worker:${l.card}`, `${l.attempt} runs without ${pass.missing.join(', ')}: not in Tiller's environment`);
+    return { unit: `${l.unit}-${n}`, cwd: l.worktree, argv, env: { ...pass.env, ...(there ? there.env : this.env(repo)), ...SESSION_ENV, ...own, ...(there ? {} : { PATH: pathOf(writeCli(join(home, 'bin')), repo.node_bin) }) }, env_file: f.env, stdin: f.brief, out: f.out, err: f.err, exit: f.exit };
+  }
+
+  // ---- while it runs ----
+
+  tell(card: string, words: string, by: string): void {
+    this.d.log.append({ kind: 'told', card, ref: randomUUID(), data: { by, text: words } });
+  }
+
+  /** Systemd did not say for half a minute whether it lives. Nothing is concluded from that: a person who knows can say that it stopped. */
+  lost(attempt: string): boolean {
+    return (this.unknown.get(attempt) ?? 0) >= LOST_LOOKS;
+  }
+
+  async stop(attempt: string, by: string): Promise<void> {
+    const l = this.leaseOf(attempt);
+    if (!l) return;
+    const n = this.runs(attempt);
+    // a machine that did not answer is asked again, under a new name: an effect that failed stays failed
+    const id = `${attempt}:stop:${n}`;
+    const failed = Number(this.d.log.one(`SELECT count(*) AS n FROM event WHERE kind = 'effect' AND ref LIKE ? || '%' AND data ->> 'phase' = 'failed'`, id)?.n);
+    const r = await this.d.effects.ask('agent.stop', failed ? `${id}:${failed}` : id, { unit: `${l.unit}-${n}`, by, machine: l.machine }, l.card);
+    if (r.phase === 'failed') this.d.fault(`stop:${attempt}`, r.result.error);
+  }
+
+  /** One look at every open attempt: its end is stored, and one that is silent or runs on another model is stopped. */
+  async watch(): Promise<void> {
+    await Promise.all(this.open().filter((l) => !this.starting.has(l.card)).map((l) => this.look(l).catch((e: unknown) => this.d.fault(`worker:${l.card}`, e))));
+  }
+
+  private async look(l: Lease): Promise<void> {
+    const n = this.runs(l.attempt);
+    if (n === 0) return this.end(l, { how: 'interrupted', why: 'Tiller ended before it was started' });
+    const alive = (await this.unitsOf(l.machine)?.alive(`${l.unit}-${n}`)) ?? 'unknown';
+    // what is not known is never taken for an end: the lease stays, and the card is given to nobody else
+    if (alive === 'unknown' || !(await this.copy(l, n, alive === 'no'))) {
+      this.signs.delete(l.attempt); // the time without an answer is no silence of the worker
+      return void this.unknown.set(l.attempt, (this.unknown.get(l.attempt) ?? 0) + 1);
+    }
+    this.unknown.delete(l.attempt);
+    if (alive === 'no') return this.finish(l, n);
+    const out = this.output(l.attempt);
+    const { model } = out.read();
+    if (l.model && model && !sameModel(l.model, model)) {
+      this.d.fault(`model:${l.card}`, `${l.attempt} runs on ${model}, not on ${l.model}`);
+      return this.stop(l.attempt, 'tiller, because of the model');
+    }
+    const limit = Number(this.d.settings.work.silent_min ?? 30) * 60_000;
+    // counted while this process ran: neither a clock that jumps nor a machine that slept makes a worker silent
+    const sign = this.signs.get(l.attempt);
+    if (sign?.heard !== out.heard) return void this.signs.set(l.attempt, { heard: out.heard, at: this.d.uptime() });
+    const silent = this.d.uptime() - sign.at;
+    return limit > 0 && silent > limit ? this.stop(l.attempt, 'tiller, because it was silent') : undefined;
+  }
+
+  /** What an agent on another machine wrote, brought here; true also for one that runs here. */
+  private async copy(l: Lease, n: number, ended: boolean): Promise<boolean> {
+    const host = this.hostOf(l);
+    const repo = this.d.settings.repos.find((r) => r.id === l.repo);
+    if (!host || !repo) return !l.machine;
+    const [from, to] = [filesIn(this.fleet.there(host, repo).dir(l.attempt), n), this.files(l.attempt, n)];
+    for (const file of ended ? (['out', 'err', 'exit'] as const) : (['out'] as const)) if (!(await this.fleet.remotes.pull(host, from[file], to[file]))) return false;
+    return true;
+  }
+
+  private async finish(l: Lease, n: number): Promise<void> {
+    const f = this.files(l.attempt, n);
+    const end = endOf(f.exit);
+    if (!end) return this.end(l, { how: 'interrupted', why: 'the machine stopped, or it never ran' });
+    const said = this.output(l.attempt).read();
+    const ok = end.how === 'exited' && end.code === '0';
+    const by = this.d.log.one(`SELECT data -> 'args' ->> 'by' AS by FROM event WHERE kind = 'effect' AND ref LIKE ? || ':stop:%' AND data ->> 'phase' = 'asked' ORDER BY pos DESC LIMIT 1`, l.attempt)?.by;
+    if (ok && !by && said.session && (await this.giveWords(l, said.session, n))) return undefined;
+    const host = this.hostOf(l);
+    const handed = await handedOver(host ? { ...this.d, run: this.fleet.remotes.on(host) } : this.d, l, end, statSync(f.exit).mtimeMs);
+    if (handed === 'wait') return undefined;
+    const exit = end.how === 'exited' ? { exit: Number(end.code) } : {};
+    // the next builder gets what a verifier found out. A builder's commits with a question are no hand-over: once merged, nobody would see it
+    if (handed === true && (l.role === 'verify' || by || !ok || !blocked(said))) return this.end(l, { how: 'handed_over', ...exit, ...(l.role === 'verify' && said.last ? { why: said.last.trim() } : {}) });
+    if (ok && !by && l.role === 'build' && handed === 'no commit' && noCode(said)) return this.end(l, { how: 'handed_over', no_code: true, exit: 0, why: (said.last ?? '').trim() });
+    if (by) return this.end(l, { how: String(by).startsWith('tiller') ? 'nothing' : 'interrupted', why: `stopped by ${by}` });
+    // no verdict of a script is a verifier's work, and no failed try
+    if (l.tool === SCRIPT) return this.end(l, { how: 'interrupted', why: `script: ${tail(f.out) || tail(f.err)}` });
+    // the coordinator sees which commands it lacked: a run of the same kind would lack them too
+    const lacked = said.refused.length ? `\nRefused to it: ${said.refused.slice(0, 10).join(' | ')}` : '';
+    const last = `${(said.last ?? '').trim().slice(0, WORDS)}${lacked}`.trim();
+    if (outOfPlan(said)) return this.end(l, { how: 'interrupted', why: `limit: ${last}` });
+    this.end(l, { how: 'nothing', ...exit, why: [ok ? '' : `${end.how} ${end.code}`, handed === true ? '' : handed, last || tail(f.err) || tail(f.out)].filter(Boolean).join('. ') });
+    // it ended by itself: another run would find the same, so the coordinator reads first what it says
+    const open = said.open.length ? `it ended while its own command still ran: ${said.open.join(', ')}` : '';
+    if (ok && (blocked(said) || handed === 'no commit' || handed === 'no verdict')) this.asks(l, open || last || `${handed}, and it gave no reason`);
+  }
+
+  private asks(l: Lease, words: string): void {
+    const why = scrub(words).text;
+    this.d.log.append(
+      { kind: 'wait', card: l.card, data: { by: l.attempt, person: 'coordinator', note: why } },
+      { kind: 'message', card: l.card, ref: `${l.attempt}:blocked`, data: { by: l.attempt, kind: 'message', text: why } },
+    );
+  }
+
+  /** Words that came while it worked: the same session goes on with them, under the same lease. */
+  private async giveWords(l: Lease, session: string, n: number): Promise<boolean> {
+    const words = l.role === 'build' ? untold(this.d.log, l.card) : [];
+    if (!words.length || n >= TELLS) return false;
+    writeFileSync(this.files(l.attempt, n + 1).brief, `${words.map((w) => w.text).join('\n\n')}\n\nThen finish as the first message says.`, { mode: 0o600 });
+    const r = await this.d.effects.ask('agent.tell', `${l.attempt}:tell:${n + 1}`, { attempt: l.attempt, n: n + 1, session }, l.card);
+    if (r.phase === 'done') this.gave(l.card, l.attempt, words);
+    return true;
+  }
+
+  end(l: Lease, end: End): void {
+    this.signs.delete(l.attempt);
+    // they hold the token and what was passed on; every process of the attempt has ended
+    for (let n = this.runs(l.attempt); n > 0; n--) rmSync(this.files(l.attempt, n).env, { force: true });
+    if (!l.machine) rmSync(shortOf(this.files(l.attempt, 1).temp), { force: true });
+    this.d.log.append({ kind: 'lease_end', card: l.card, ref: l.attempt, data: { how: end.how, no_code: end.no_code === true, ...(end.why ? { why: scrub(end.why).text.slice(0, WORDS) } : {}), ...(end.exit === undefined ? {} : { exit: end.exit }) } });
+    this.cleanThere(l, end);
+    // a verifier leaves nothing in his tree; git keeps one that is not clean, and the cleaning looks at it later
+    const repo = this.d.settings.repos.find((r) => r.id === l.repo);
+    if (l.role === 'verify') void this.d.effects.ask('worktree.remove', `${l.attempt}:gone`, { repo: repo?.path, path: l.worktree }, l.card);
+    // the state of a branch without a remote depends on how its last worker ended: read now, not at the next look
+    else if (repo?.local && l.branch) void this.d.outside.ask(`pull:${repo.id}:${l.branch}`, ASK_MS).catch(() => undefined);
+  }
+
+  /** Over there the environment files go too, and a tree that was handed over: the branch keeps its commits. */
+  private cleanThere(l: Lease, end: End): void {
+    const host = this.hostOf(l);
+    const repo = this.d.settings.repos.find((r) => r.id === l.repo);
+    const n = this.runs(l.attempt);
+    if (!host || !repo || !host.repos[repo.id] || n === 0) return;
+    const there = this.fleet.there(host, repo);
+    const files = Array.from({ length: n }, (_, i) => filesIn(there.dir(l.attempt), i + 1).env);
+    const tree = end.how === 'handed_over' ? { repo: there.repo.path, path: l.worktree } : {};
+    void this.d.effects.ask('worktree.remove', `${l.attempt}:gone`, { machine: host.id, files, ...tree }, l.card);
+  }
+
+  // ---- the doers ----
+
+  doers(): Record<'worktree.make' | 'worktree.remove' | 'agent.start' | 'agent.stop' | 'agent.tell', Doer> {
+    const { run } = this.d;
+    const there = (id: unknown): Host => {
+      const h = this.fleet.host(String(id));
+      if (!h) throw new Error(`settings.json does not list the machine ${String(id)} any more`);
+      return h;
+    };
+    const launch = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+      const l = this.leaseOf(String(args.attempt));
+      if (!l) throw new Error(`${String(args.attempt)} has no lease`);
+      const n = Number(args.n ?? 1);
+      const s = this.spec(l, n, args.session as string | undefined);
+      if (l.machine) {
+        const host = there(l.machine);
+        const made = await this.fleet.remotes.on(host)('mkdir', ['-p', String(s.env.TMPDIR)]);
+        if (made.exit !== 0) throw new Error(`${host.id}: ${made.err.trim().slice(-300)}`);
+        await this.fleet.remotes.write(host, s.stdin, readFileSync(this.files(l.attempt, n).brief, 'utf8'));
+      }
+      else link(this.files(l.attempt, n).temp);
+      await (this.unitsOf(l.machine) as Units).start(s);
+      return { unit: s.unit };
+    };
+    return {
+      // one at a time in a repository: git locks its own files
+      'worktree.make': (args) => {
+        const o = args as TreeOrder & { machine?: string };
+        const at = `${o.machine ?? ''}:${o.repo}`;
+        const next = (this.trees.get(at) ?? Promise.resolve()).then(() => (o.machine ? this.fleet.remotes.tree(there(o.machine), args as RemoteTree) : makeTree(run, o)));
+        this.trees.set(at, next.catch(() => undefined));
+        return next;
+      },
+      'worktree.remove': (args) => (args.machine ? this.fleet.remotes.clean(there(args.machine), args as { files: string[]; repo?: string; path?: string }) : removeTree(run, args as { repo: string; path: string })),
+      'agent.start': launch,
+      'agent.tell': launch,
+      'agent.stop': async (args) => {
+        const units = args.machine ? this.fleet.remotes.units(there(args.machine)) : this.d.units;
+        await units.stop(String(args.unit));
+        return {};
+      },
+    };
+  }
+}
+
+const filesIn = (dir: string, n: number): Record<'dir' | 'brief' | 'env' | 'out' | 'err' | 'exit' | 'temp', string> => ({ dir, brief: join(dir, `brief.${n}.md`), env: join(dir, `env.${n}`), out: join(dir, `out.${n}.jsonl`), err: join(dir, `err.${n}.log`), exit: join(dir, `exit.${n}`), temp: join(dir, 'tmp') });
+
+const noBrowserText = (repo: string, why: string): string => `no worker or verifier starts in ${repo}, its browser does not start: ${why}. Install what it lacks (npx playwright install --with-deps chromium), or name the folder of its libraries in LD_LIBRARY_PATH of its env. Tried again every 5 minutes.`;
+
+function tail(file: string): string {
+  try {
+    return readFileSync(file, 'utf8').trim().slice(-600);
+  } catch {
+    return '';
+  }
+}
+
+/** A short name for an attempt's temporary folder: a socket path in it (tsx makes one) is cut off after 107 bytes. A link, so what is written there stays with the attempt. In /tmp itself: Tiller's own TMPDIR may be long too. */
+export const shortOf = (temp: string): string => join('/tmp',`tla-${createHash('sha256').update(temp).digest('hex').slice(0, 10)}`);
+function link(temp: string): void {
+  rmSync(shortOf(temp), { force: true });
+  symlinkSync(temp, shortOf(temp));
+}

@@ -1,0 +1,90 @@
+// The processes the outside part starts: its own reader, git, ssh, the login of `gh`, and the script that asks Claude for
+// its quota. All of them read.
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { loop, NoAnswer, Refused } from './net.ts';
+
+export const home = (p: string): string => (p.startsWith('~/') ? `${homedir()}/${p.slice(2)}` : p);
+
+type Ran = { code: number | null; out: string; err: string };
+/** Runs a command. The limit counts only time in which we ran ourselves; over it: `NoAnswer`. */
+export function run(cmd: string, args: string[], o: { cwd?: string; limit_ms?: number } = {}): Promise<Ran> {
+  return new Promise((resolve, reject) => {
+    let late = false;
+    const env = { ...process.env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1' };
+    const c = execFile(cmd, args, { ...(o.cwd ? { cwd: o.cwd } : {}), env, maxBuffer: 1 << 28 }, (e, out, err) => {
+      off();
+      const code = e ? (typeof e.code === 'number' ? e.code : null) : 0;
+      if (late) reject(new NoAnswer(`${cmd}: no answer in time`));
+      else if (code === null) reject(new Refused(`${cmd}: ${(e as NodeJS.ErrnoException).code ?? 'ended'}`));
+      else resolve({ code, out, err });
+    });
+    const off = loop.limit(o.limit_ms ?? 60_000, () => ((late = true), c.kill('SIGKILL')));
+  });
+}
+
+export async function git(cwd: string, ...args: string[]): Promise<string> {
+  const r = await run('git', ['-c', 'core.quotepath=off', ...args], { cwd });
+  if (r.code !== 0) throw new Refused(`git ${args[0]}: ${r.err.trim().split('\n').at(-1)?.slice(0, 200) ?? r.code}`);
+  return r.out;
+}
+
+/** The token of the user's own `gh` login, kept in memory only. A failure is not kept: the next read tries again. */
+export function ghToken(): () => Promise<string> {
+  let token = '';
+  return async () => {
+    if (token) return token;
+    const r = await run('gh', ['auth', 'token', '-h', 'github.com']);
+    if (r.code !== 0 || !r.out.trim()) throw new Refused('no_key'); // what gh printed could hold a secret
+    return (token = r.out.trim());
+  };
+}
+
+export type SshTarget = { host: string; user: string; key: string };
+/** One fixed command on another machine. Fails with a short reason; what ssh printed is never passed on. */
+export async function ssh(t: SshTarget, command: string): Promise<string> {
+  if (!/^[\w.-]{1,253}$/.test(t.host) || !/^[\w.-]{1,64}$/.test(t.user)) throw new Refused('failed');
+  if (!existsSync(home(t.key))) throw new Refused('no_key');
+  const r = await run('ssh', ['-i', home(t.key), '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', `${t.user}@${t.host}`, command], { limit_ms: 20_000 });
+  if (r.code === 0) return r.out;
+  const has = (...words: string[]): boolean => words.some((w) => r.err.toLowerCase().includes(w));
+  if (has('permission denied')) throw new Refused('auth');
+  if (has('host key verification failed', 'identification has changed')) throw new Refused('host_key');
+  if (has('connection refused')) throw new Refused('refused');
+  if (has('timed out', 'timeout')) throw new NoAnswer('timeout');
+  if (has('no route to host', 'network is unreachable', 'could not resolve')) throw new NoAnswer('no_route');
+  throw new Refused('failed');
+}
+
+/** One value: from the environment, else from the `KEY=value` file. Only names are in the settings. */
+export function secret(name: string | undefined, file?: string): string {
+  let v = name && process.env[name];
+  if (!v && name && file) {
+    try {
+      v = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=[ \\t]*(.*?)[ \\t]*$`, 'm').exec(readFileSync(home(file), 'utf8'))?.[1]?.replace(/^(["'])(.*)\1$/, '$2');
+    } catch {
+      // the message must not name the file
+    }
+  }
+  if (!v) throw new Refused('no_key');
+  return v;
+}
+
+/** Lets the tool write its usage file anew. A process group of its own: a script that hangs leaves nothing behind. */
+export function askClaudeQuota(file: string): Promise<void> {
+  const script = fileURLToPath(new URL('../../../../scripts/refresh-claude-usage.sh', import.meta.url));
+  return new Promise((resolve, reject) => {
+    const c = spawn('bash', [script, file], { detached: true, stdio: 'ignore' });
+    const off = loop.limit(170_000, () => c.pid && process.kill(-c.pid, 'SIGKILL'));
+    c.once('error', (e) => (off(), reject(e)));
+    c.once('exit', (code) => (off(), code === 0 ? resolve() : reject(new Refused(`quota script: ${code}`))));
+  });
+}
+
+/** The reading process. It ends by itself when its input closes, so it never outlives us. */
+export function startReader(script = fileURLToPath(new URL('./reader.ts', import.meta.url))): ChildProcess {
+  const typescript = fileURLToPath(new URL('../../../../tools/ts.mjs', import.meta.url));
+  return spawn(process.execPath, ['--import', typescript, script], { stdio: ['pipe', 'pipe', 'inherit'] });
+}

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#313235"/>
+      <stop offset=".68" stop-color="#0b0b0d"/>
+      <stop offset="1" stop-color="#050506"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".22" y1="0" x2=".78" y2="1">
+      <stop stop-color="#b4b5b7"/>
+      <stop offset=".28" stop-color="#6a6b6f"/>
+      <stop offset=".76" stop-color="#505154"/>
+      <stop offset="1" stop-color="#92949a"/>
+    </linearGradient>
+    <linearGradient id="silver" x1=".4" y1="0" x2=".6" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".29" stop-color="#c9cdd3"/>
+      <stop offset=".53" stop-color="#eef0f3"/>
+      <stop offset="1" stop-color="#aaafb6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tile)" stroke="url(#rim)"
+    d="M19 .5H45C57.7 .5 63.5 6.3 63.5 19V45C63.5 57.7 57.7 63.5 45 63.5H19C6.3 63.5 .5 57.7 .5 45V19C.5 6.3 6.3 .5 19 .5Z"/>
+  <path fill="url(#silver)" d="M9 27.5C11.5 18.7 17.5 14 27 14H55.5C53.7 20.8 49.4 25 41.3 25.9L36.6 39.1C33.7 47.3 28.5 50.9 18.7 52L27.8 25.9H22C16.3 25.9 12 26.3 9 27.5Z"/>
+  <path fill="#fff" d="M9 27.5C11.5 18.7 17.5 14 27 14H55.5C53.7 20.8 49.4 25 41.3 25.9C31.4 26.9 28.1 28.6 25.8 34.2L18.7 52L27.8 25.9H22C16.3 25.9 12 26.3 9 27.5Z"/>
+</svg>

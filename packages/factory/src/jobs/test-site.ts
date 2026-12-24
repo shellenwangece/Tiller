@@ -1,0 +1,46 @@
+// The next deploy of the test site: the newest merge with green checks, when nobody verifies there, not sooner than 15 minutes
+// after the last one, and never a commit whose deploy failed.
+import type { Log } from '../contract/ports.ts';
+import type { Shapes } from '../contract/shapes.ts';
+import { buildsOf, checksOn, titleOf, type Target } from './release-gate.ts';
+
+type Site = NonNullable<Shapes['cockpit.release_pipeline']>['test_site'];
+const SPACING_MS = 15 * 60_000;
+const OVERDUE_H = 6;
+/** A run that never ended is no longer waited for. */
+const QUEUED_MS = 6 * 3_600_000;
+
+/** Somebody looks at the test site now. A card says itself that it does not need it, or its merges are elsewhere. */
+export const verifierThere = (log: Log, repo: string): boolean => log.all(`SELECT l.card FROM lease l JOIN card c ON c.card = l.card WHERE l.end_pos IS NULL AND (l.role = 'verify' OR l.role = 'person' AND c.state = 'to_verify')
+    AND NOT EXISTS (SELECT 1 FROM field f WHERE f.card = l.card AND f.name = 'deploy' AND f.value = 'none')
+    AND (EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card AND m.repo = ?1) OR NOT EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card))`, repo).length > 0;
+
+export function testSite(log: Log, t: Target, now: number): Site {
+  const { id: repo, base } = t.repo;
+  const merged = log.all(`SELECT m.card, min(m.at) AS at FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND m.on_test = 0 AND c.state NOT IN ('done', 'dropped') GROUP BY m.card ORDER BY 2, 1`, repo);
+  const waiting = merged.map((r) => ({ key: String(r.card), title: titleOf(log, String(r.card)), merged_at: String(r.at) }));
+  const runs = log.all(`SELECT data ->> 'state' AS state, data ->> 'sha' AS sha, min(at) AS first, max(pos) AS pos FROM event WHERE kind = 'run' AND data ->> 'repo' = ?1 AND data ->> 'what' = 'deploy' AND data ->> 'branch' = ?2 GROUP BY ref`, repo, base);
+  const ours = log.all(`SELECT ref, at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE 'deploy.test:%'`);
+  const failed = new Set(runs.filter((r) => r.state === 'red').map((r) => String(r.sha)));
+  const now_ = buildsOf(log, t.from)[0]?.sha;
+  const since = now_ && log.one(`SELECT min(at) AS at FROM event WHERE kind = 'build' AND ref = ?1 AND data ->> 'sha' = ?2`, t.from, now_)?.at;
+  const last = [...runs.map((r) => String(r.first)), ...ours.filter((e) => e.phase !== 'done').map((e) => String(e.at)), ...(since ? [String(since)] : [])].sort().at(-1);
+  const head = log.one(`SELECT p.merge_sha AS sha, max(p.at) AS at FROM pull p JOIN event e ON e.pos = p.pos WHERE p.repo = ?1 AND p.state = 'merged' AND e.data ->> 'base' = ?2`, repo, base)?.sha as string | null | undefined;
+
+  const decision = ((): Site['decision'] => {
+    const hold = (reason: Extract<Site['decision'], { action: 'hold' }>['reason'], retry_at?: string): Site['decision'] => ({ action: 'hold', reason, ...(retry_at ? { retry_at } : {}) });
+    if (!waiting.length) return hold('nothing_waiting');
+    if (verifierThere(log, repo)) return hold('verifier_present');
+    if (runs.some((r) => r.state === 'running' && now - Date.parse(String(r.first)) < QUEUED_MS)) return hold('run_queued');
+    if (last && now < Date.parse(last) + SPACING_MS) return hold('too_soon', new Date(Date.parse(last) + SPACING_MS).toISOString());
+    if (!head) return hold('no_head');
+    if (failed.has(head) || ours.some((e) => e.phase === 'failed' && String(e.ref).startsWith(`deploy.test:${head}:`))) return hold('failed_before');
+    return checksOn(log, head) === 'green' ? { action: 'deploy', sha: head, items: waiting.map((w) => w.key) } : hold('not_green');
+  })();
+  const age = (w: { merged_at: string }): number => (now - Date.parse(w.merged_at)) / 3_600_000;
+  const late = waiting.filter((w) => age(w) > OVERDUE_H);
+  return {
+    decision, waiting, overdue: { overdue: late.length > 0, oldest_h: Math.floor(Math.max(0, ...waiting.map(age))), items: late.map((w) => w.key).sort() },
+    verifiable: log.all(`SELECT DISTINCT m.card FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND c.state = 'to_verify' AND c.on_test = 1 AND c.verifying_since IS NULL ORDER BY 1`, repo).map((r) => String(r.card)), ...(last ? { last_deploy_at: last } : {}),
+  };
+}

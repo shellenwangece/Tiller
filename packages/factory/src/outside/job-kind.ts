@@ -1,0 +1,31 @@
+// What a running job does, from its command (a `heavy` call) or its names (a CI job), and which card it works on. Only
+// the kind and the card's number leave here, never the command.
+import type { JobKind } from '@tiller/ui/views';
+
+const COMMAND: [JobKind, RegExp][] = [
+  ['typecheck', /(?:^|[\s/])(?:vue-)?tsc(?:\s|$)|run\s+typecheck|\stypecheck(?:\s|$)/],
+  ['e2e', /playwright|test:e2e|(?:^|[\s/])\S*e2e\S*\.[mc]?js(?:\s|$)/],
+  ['deploy', /(?:^|[\s/])deploy(?:\.sh)?(?:\s|$)|run\s+deploy|eas\s+submit/],
+  ['build', /next\s+build|run\s+build|\sbuild(?:\s|$)|(?:^|[\s/])gradlew?\s|assemble\w*|expo\s+export/],
+  ['test', /vitest|jest|(?:^|\s)(?:p?npm)\s+(?:--filter\s+\S+\s+)?(?:run\s+)?(?:test|check)(?:[\s:]|$)|test\.sh|unittest|pytest|test_\S+\.py/],
+  ['lint', /biome|eslint|run\s+lint/],
+];
+
+export const commandKind = (command: string): JobKind => COMMAND.find(([, re]) => re.test(command))?.[0] ?? 'other';
+
+const CI: [JobKind, RegExp][] = [
+  ['e2e', /e2e|playwright|nightly/],
+  ['deploy', /deploy|release|publish|submit/],
+  ['typecheck', /typecheck|type check|\btsc\b/],
+  ['build', /build|assemble/],
+  ['lint', /lint|biome/],
+  ['test', /test|check|\bci\b|verify/],
+];
+
+export const ciKind = (names: string): JobKind => CI.find(([, re]) => re.test(names.toLowerCase()))?.[0] ?? 'other';
+
+/** The card a folder or branch is named after ("req-656-1" is REQ-656); undefined: it names none. */
+export function cardOf(name: string): string | undefined {
+  const m = /(?:^|[-/_])([a-z]{2,5})-(\d+)(?=[-/_]|$)/i.exec(name);
+  return m ? `${(m[1] as string).toUpperCase()}-${m[2]}` : undefined;
+}

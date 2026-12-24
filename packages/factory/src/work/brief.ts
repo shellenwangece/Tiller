@@ -1,0 +1,127 @@
+// What an agent is told. The words of the user go in whole; no rules and no style guide: those are the repository's own.
+import { rulingLine } from '@tiller/protocol';
+import type { Log, RepoSettings } from '../contract/ports.ts';
+import { landOutput } from '../state/landing.ts';
+import { rulingsOf } from '../state/rulings.ts';
+import { mayRun, ruleMatches, type Role } from './claude.ts';
+
+const value = (log: Log, card: string, name: string): string => String(log.one('SELECT value FROM field WHERE card = ? AND name = ?', card, name)?.value ?? '');
+export const clausesOf = (verify: string): string[] => verify.split('\n').map((l) => l.trim()).filter(Boolean);
+const short = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}..` : s).replace(/\s+/g, ' ').trim();
+const list = (head: string, lines: string[]): string[] => (lines.length ? [head, ...lines.map((l) => `- ${l}`)] : []);
+
+/** What a session has to run: checked against its rules before it starts, so that it is not refused half way. */
+export function commandsOf(repo: RepoSettings, role: Role): string[] {
+  if (role === 'verify') return ['tiller verify check X-1', 'tiller verify pass X-1 --sha 0'];
+  const push = [`git fetch origin ${repo.base}`, `git merge --no-edit origin/${repo.base}`, 'git push -u origin HEAD', `gh pr create --base ${repo.base} --title T --body-file F`];
+  return ['git status', 'git add -A', 'git commit -m "X"', repo.gate, ...(repo.local ? [] : push)];
+}
+
+/** Why the card came back: failed clauses, a person's words, and what stands against its open pull request. */
+function sentBack(log: Log, card: string): string[] {
+  const out: string[] = [];
+  const start = log.one('SELECT start FROM card WHERE card = ?', card)?.start;
+  const back = log.events('sent_back', { card }).at(-1);
+  if (back && back.pos === start) out.push(back.data.reason);
+  const verdict = log.events('verdict', { card }).at(-1);
+  if (verdict && verdict.pos === start) {
+    for (const c of verdict.data.clauses) {
+      const why = [c.run && `\`${c.run}\` ended with ${c.exit}`, c.look, c.tail?.slice(-1500)].filter(Boolean).join('. ');
+      out.push(c.pass ? `PASS ${c.clause}` : `FAIL ${c.clause}: ${short(why, 1800)}`);
+    }
+    const words = log.events('lease_end', { ref: verdict.ref }).at(-1)?.data.why;
+    if (words) out.push(`The verifier said:\n${words}`);
+  }
+  for (const p of log.all(`SELECT ref, head, checks, conflict, review_ok FROM card_pull WHERE card = ? AND state = 'open'`, card)) {
+    const at = `${p.ref} at ${String(p.head).slice(0, 7)}`;
+    if (p.review_ok === 0) out.push(`the review of ${at} said NOT OK:\n${log.events('review', { ref: String(p.ref) }).filter((r) => r.data.head === p.head).at(-1)?.data.text ?? ''}`);
+    const red = log.events('run').filter((r) => r.data.sha === p.head && r.data.state === 'red');
+    // a landing of Tiller that failed: what the command said
+    const landed = p.checks === 'red' || p.conflict === 1 ? landOutput(log, String(p.ref), String(p.head)) : '';
+    if (landed) out.push(`the landing of ${at} failed. Mend it on the branch and commit (a conflict: merge the base into the branch). It said:\n${landed}`);
+    if (p.checks === 'red' && !landed) out.push(`the checks of ${at} are red: ${[...new Set(red.map((r) => `${r.data.workflow} (\`gh run view ${r.ref.split(':').at(-1)} --log-failed\`)`))].join(', ') || 'see the pull request'}`);
+    if (p.conflict === 1) out.push(`${at} is in conflict with its base`);
+  }
+  return out;
+}
+
+/** Words for the worker of a card that no worker has yet. */
+export function untold(log: Log, card: string): { ref: string; text: string }[] {
+  const all = log.events('told', { card });
+  const given = new Set(all.filter((t) => t.data.given).map((t) => t.ref));
+  return all.filter((t) => t.data.text && !given.has(t.ref)).map((t) => ({ ref: t.ref, text: String(t.data.text) }));
+}
+
+export type BriefInput = { card: string; role: Role; repo: RepoSettings; branch?: string; worktree: string; temp: string; merges: string[]; /** The test site to check on, its address and the build it runs. */ env?: string; site?: string; build?: string; /** What earlier runs of the card left: pictures, logs, notes. */ files?: string[] };
+
+export function brief(log: Log, o: BriefInput): string {
+  const { card, repo } = o;
+  const clauses = clausesOf(value(log, card, 'verify'));
+  const answers = log.all(
+    `SELECT q.data ->> 'text' AS q, a.data ->> 'text' AS a FROM event q JOIN event a ON a.kind = 'answer' AND a.ref = q.ref WHERE q.kind = 'question' AND q.card = ? AND a.data ->> 'text' <> '' ORDER BY a.pos`, card);
+  const decided = rulingsOf(log).filter((r) => !r.replaced_by && r.cards.includes(card)).map(rulingLine);
+  const what = [`${card} ${value(log, card, 'title')}`, value(log, card, 'text'), ...answers.flatMap((a) => [`Q: ${a.q}`, `A: ${a.a}`]), ...list('The user decided, for this card:', decided)];
+  const may = mayRun(repo, o.role);
+  const place = [repo.prepare ? 'Dependencies and generated code are in place: do not install them again.' : '', `Temporary files only in: ${o.temp}`, 'One bare command per call: no ;, &&, pipe, redirect or VAR=value in front.', may.length ? `You may run only: ${may.join(' | ')}. Everything else is refused: do not try it, nor another way to do the same.` : ''];
+  return (o.role === 'verify' ? forVerifier(o, what, clauses, place) : forBuilder(log, o, what, clauses, place)).filter(Boolean).join('\n');
+}
+
+const forVerifier = (o: BriefInput, what: string[], clauses: string[], place: string[]): string[] => [
+  `Verify ${what.join('\n')}`,
+  o.merges.length ? 'It is merged; another agent built it. Verify clauses:' : 'It needed no code; another agent did it. Verify clauses:',
+  ...clauses.map((c, i) => `${i + 1}. ${c}`),
+  `Merges: ${o.merges.map((m) => m.slice(0, 12)).join(', ') || 'none'}   Checked on: ${o.env ?? 'the merge'}   Worktree (the merge): ${o.worktree}`,
+  o.env ? `${o.env}${o.site ? ` (${o.site})` : ''} runs build ${(o.build ?? '?').slice(0, 12)}, which holds the merge: you need not check that.` : '',
+  ...place,
+  o.files?.length ? `Files that earlier runs left for this card (open them with Read): ${o.files.join(', ')}` : 'Earlier runs left no files for this card.',
+  refusedHere(o.repo),
+  'Fix nothing: no commit or push. Check every clause yourself.',
+  'The worktree is your own copy. To prove that a check can fail, you may change its code (Edit, Write, or `git revert --no-commit SHA`, with `-m 1` for a merge commit) and run the check again.',
+  'Before the verdict you must put the copy back with `git restore --source=HEAD --staged --worktree .`, then `git clean -fd` for files you added and `git revert --quit` after a revert. `git status --porcelain` must print nothing: `tiller verify pass` is refused from a changed copy.',
+  'A clause needs a phone: `emu up`, then `emu install`, `emu adb`, `emu shot FILE`; `emu down` at the end. A clause about the nightly tests: `gh run list`, `gh run view`.',
+  'Then record your verdict in one foreground call, one check per clause, in the order of the clauses. This is the whole usage, there is no other help:',
+  `\`${passLine(o)} CHECK CHECK ...\``,
+  "- --run 'COMMAND', from your list: you saw the thing do it (a test, a script, the program); exit 0 passes, and it must fail if the clause does not hold.",
+  "- --run 'COMMAND' --shows 'TEXT': the same, and its output must show TEXT. For a clause about what is printed: a program that prints the wrong thing ends with 0 too.",
+  "- --look 'PASS: WHAT YOU SAW' FILE: a page, screenshot or log of it, in the temporary folder; 'FAIL: WHAT IS WRONG' when it is wrong.",
+  "- --text 'COMMAND' --shows 'TEXT': only for a clause that is itself about the text of a file. The source is no proof of behaviour.",
+  `Example with two clauses: \`${passLine(o)} --run 'npm run check' --look 'PASS: the total shows 226.00' ${o.temp}/total.png\``,
+  'Exit 0 accepted; 1 recorded as failed: stop; 2 refused: correct the call.',
+  'You may not run what a clause needs? Then no verdict on the card and no substitute: end with BLOCKED: could not check clause N, because <what was refused>.',
+];
+
+const passLine = (o: BriefInput): string => `tiller verify pass ${o.card}${o.merges.length ? ` --sha ${(o.merges.at(-1) as string).slice(0, 12)}` : ''}${o.env ? ` --env ${o.env}` : ''}`;
+/** Two commands every verifier tries. Whether they are refused, and what there is instead, its own list says. */
+function refusedHere(repo: RepoSettings): string {
+  const may = repo.allow.verify;
+  const no = ['node -e', 'node --test'].filter((c) => !may.some((r) => ruleMatches(r, `${c} x`)));
+  const instead = mayRun(repo, 'verify').filter((c) => /^(npm run|npx vitest|pnpm --filter|scripts\/)/.test(c));
+  return no.length ? `${no.map((c) => `\`${c}\``).join(' and ')} are refused${instead.length ? `. Use instead: ${instead.join(' | ')}` : ''}.` : '';
+}
+
+function forBuilder(log: Log, o: BriefInput, what: string[], clauses: string[], place: string[]): string[] {
+  const { card, repo } = o;
+  const runs = Number(log.one(`SELECT count(*) AS n FROM lease WHERE card = ? AND role = 'build' AND end_pos IS NOT NULL AND pos > (SELECT start FROM card WHERE card = ?)`, card, card)?.n);
+  const left = !runs && log.one('SELECT 1 AS yes FROM unmerged WHERE card = ? AND ref = ?', card, `${repo.id}:${o.branch}`);
+  const open = log.one(`SELECT ref FROM card_pull WHERE card = ? AND state = 'open' ORDER BY pos DESC`, card);
+  const merged = log.all(`SELECT ref, merge_sha FROM card_pull WHERE card = ? AND state = 'merged' ORDER BY pos`, card).map((m) => `${m.ref} (${String(m.merge_sha).slice(0, 9)})`);
+  const steps = [`Commit all work: \`git add -A\` then \`git commit -m "${card}: <what changed>"\``];
+  if (!repo.local) steps.push(`Take in the newest base: \`git fetch origin ${repo.base}\` then \`git merge --no-edit origin/${repo.base}\``);
+  steps.push(`Fix and commit until this passes, in the foreground: ${repo.gate.split('&&').map((c) => `\`${c.trim()}\``).join(' then ')}`);
+  if (!repo.local) steps.push('Push: `git push -u origin HEAD`');
+  if (!repo.local) steps.push(open ? `The pull request ${open.ref} is open: the push is enough.` : `Write what changed, the proof and what is not checked into ${o.temp}/pr.md. Then \`gh pr create --base ${repo.base} --title "${card}: <what changed>" --body-file ${o.temp}/pr.md\`, not as a draft. You cannot change its text later.`);
+  return [
+    ...what, ...list('Done when:', clauses),
+    `Branch: ${o.branch}   Worktree: ${o.worktree}   Base: ${repo.base}`,
+    ...list('It was sent back. What was said and what failed:', sentBack(log, card)),
+    ...list('Said to you since:', untold(log, card).map((t) => t.text)),
+    ...list('Merged already for this card:', merged),
+    runs ? `Run ${runs + 1} of this round: the last one left its work on this branch, perhaps not committed. Read git status and git log first and go on from there, do not start over.` : '',
+    left ? 'This branch holds commits for the card that are in no merge yet. Read git status and git log first and go on from there, do not start over.' : '',
+    ...place,
+    'When the work is done:', ...steps.map((s, i) => `${i + 1}. ${s}`),
+    repo.local ? `The commits on ${o.branch} are the result: no push, no pull request, no merge into ${repo.base}.` : `Never merge the pull request, push to ${repo.base} or force-push.`,
+    'The card is done and needed no change in the repository: end with NO CODE: <what you did and where it shows>.',
+    `Stuck, nothing to do, or a question only somebody else can answer: ${repo.local ? 'commit what you have' : 'commit what you have, do not push it and open no pull request (it would be merged)'}; end with BLOCKED: <why, or the whole question>.`,
+  ];
+}

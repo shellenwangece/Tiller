@@ -1,0 +1,164 @@
+// The write-time review Tiller starts itself (REQ-639): a pull request that waits for one and has no record gets a Codex run
+// in a unit of its own. A pass is written on the pull request, which frees it for the merging. Anything else is the
+// coordinator's: front/rows.ts reads what is stored here, a `reading` for each head.
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Doer, Env, RepoSettings, Settings } from '../contract/ports.ts';
+import type { GithubWrites } from '../effects/github.ts';
+import { must, type Run } from '../effects/run.ts';
+import { dropReviewTree, reviewTree } from '../effects/tree.ts';
+import { endOf, pathOf, type Units } from '../effects/units.ts';
+import type { JobSettings } from './settings.ts';
+
+export type ReviewDeps = Pick<Env, 'log' | 'effects' | 'clock' | 'home' | 'fault'> & { settings: Settings; jobs: () => JobSettings; run: Run; units: Units; github: Pick<GithubWrites, 'comment'> };
+type Due = { ref: string; head: string; branch: string; base: string; cards: string[] };
+type State = 'running' | 'passed' | 'not_ok' | 'failed' | 'dropped';
+type Running = { pull: string; head: string; at: string };
+
+const PREPARE_MS = 10 * 60_000;
+/** GitHub takes no longer comment. */
+const COMMENT_CHARS = 60_000;
+
+const brief = (d: Due): string => `Write-time review of pull request ${d.ref}, head ${d.head} against origin/${d.base}: read the change with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
+It decides who may see money or who may delete or change data, it changes money, or it migrates the database. Reproduce every finding (failing test, command output, or an exact code path with its input); drop what you cannot reproduce. NOT OK only when a normal user doing normal daily work would hit it (wrong money, money seen or data changed by someone who may not, lost data, a broken main flow), or for a migration that could damage real data. Anything else is a one-line note.
+Do not commit, push, comment or label anything. Read no secret files beyond what local tests load. Stop everything you start.
+The first line of your answer is exactly \`write-time review: OK ${d.head}\` or \`write-time review: NOT OK ${d.head}\`. Then the findings, what you ran, and what you did not check.
+`;
+
+export class Reviews {
+  constructor(private readonly d: ReviewDeps) {}
+
+  private get auto(): NonNullable<JobSettings['github']['automerge']> | undefined {
+    const a = this.d.jobs().github.automerge;
+    return a?.review && a.merge ? a : undefined;
+  }
+  private repoOf(name: string): RepoSettings {
+    const r = this.d.settings.repos.find((x) => x.id === name || x.aliases.includes(name));
+    if (!r) throw new Error(`no checkout of ${name} in the repos of settings.json`);
+    return r;
+  }
+  /** Everything of one review: its worktree (the path itself), and the files beside it. */
+  private at(ref: string, head: string): { unit: string; path: string; file: (end: string) => string } {
+    const name = `${createHash('sha256').update(ref).digest('hex').slice(0, 8)}-${/#(\d+)$/.exec(ref)?.[1]}-${head.slice(0, 12)}`;
+    const path = join(this.d.home, 'reviews', name);
+    return { unit: `tiller-review-${name}`, path, file: (end) => `${path}.${end}` };
+  }
+  private note(pull: string, head: string, state: State, more: { why?: string; report?: string } = {}): void {
+    this.d.log.appendIfNew({ kind: 'reading', ref: `review:${pull}@${head}`, data: { ok: true, value: { state, pull, head, ...more } } });
+  }
+  private running(): Running[] {
+    return this.d.log.all(`SELECT data ->> '$.value.pull' AS pull, data ->> '$.value.head' AS head, data ->> '$.value.state' AS state, at, max(pos) AS pos FROM event WHERE kind = 'reading' AND ref LIKE 'review:%@%' GROUP BY ref`)
+      .filter((r) => r.state === 'running').map((r) => ({ pull: String(r.pull), head: String(r.head), at: String(r.at) }));
+  }
+
+  async round(): Promise<void> {
+    const a = this.auto;
+    const live = this.d.effects.mode === 'live';
+    // while this is on, the coordinator gets no row for a review that is still to come
+    if (a || this.d.log.events('reading', { ref: 'review:auto' }).length) this.d.log.appendIfNew({ kind: 'reading', ref: 'review:auto', data: { ok: true, value: { on: !!a && live } } });
+    // the reviews that run in the history of a copy are the live Tiller's: they are neither watched nor stopped
+    if (live) for (const r of this.running()) await this.look(r).catch((e: unknown) => this.d.fault('review', e));
+    if (!a?.review) return;
+    for (const p of this.due(a.repo, a.base)) {
+      const going = this.running();
+      if (going.length >= a.review.at_once) return;
+      if (going.some((r) => r.pull === p.ref)) continue;
+      // stored first: a Tiller that ends now finds it and says that it failed
+      if (live) this.note(p.ref, p.head, 'running');
+      const r = await this.d.effects.ask('pr.review', `pr.review:${p.ref}:${p.head}`, { ...p });
+      if (r.phase === 'failed') this.note(p.ref, p.head, 'failed', { why: String(r.result.error) });
+    }
+  }
+
+  /** Waits for a review, has no record of one for this head, was never tried, and no worker is on it. P0 first. */
+  private due(repo: string, base: string): Due[] {
+    const { log } = this.d;
+    return log.all(`SELECT p.ref, p.head, p.cards, e.data ->> 'branch' AS branch FROM pull p JOIN event e ON e.pos = p.pos
+        WHERE p.repo = ? AND p.state = 'open' AND e.data ->> 'base' = ? AND EXISTS (SELECT 1 FROM json_each(p.held) h WHERE h.value = 'review_missing')
+          AND NOT EXISTS (SELECT 1 FROM event r WHERE r.kind = 'review' AND r.ref = p.ref AND r.data ->> 'head' = p.head)
+          AND NOT EXISTS (SELECT 1 FROM event t WHERE t.kind = 'reading' AND t.ref = 'review:' || p.ref || '@' || p.head)
+        ORDER BY coalesce(e.data ->> 'p0', 0) DESC, p.pos`, repo, base)
+      .map((r) => ({ ref: String(r.ref), head: String(r.head), branch: String(r.branch), base, cards: JSON.parse(String(r.cards)) as string[] }))
+      .filter((p) => !p.cards.some((c) => log.one('SELECT 1 AS x FROM lease WHERE card = ? AND end_pos IS NULL', c)));
+  }
+
+  /** One that runs: still at work, or ended and now recorded. */
+  private async look({ pull, head, at }: Running): Promise<void> {
+    const { log, effects, clock, units } = this.d;
+    const files = this.at(pull, head);
+    const id = `pr.review:${pull}:${head}`;
+    const asked = log.events('effect', { ref: id }).at(-1);
+    // no end of the start: a Tiller ended while it was being done
+    if (asked?.data.phase !== 'done') {
+      const r = await effects.ask('pr.review', id, asked?.data.args ?? {});
+      if (r.phase !== 'done') {
+        // it may have got as far as the unit
+        await units.stop(files.unit);
+        return this.end(pull, head, 'failed', { why: String(r.result.error ?? 'it did not start') });
+      }
+    }
+    const open = log.one(`SELECT 1 AS x FROM pull WHERE ref = ? AND state = 'open'`, pull);
+    const max = this.auto?.review?.max_minutes ?? 45;
+    const late = Date.parse(clock.now()) - Date.parse(at) > max * 60_000;
+    const alive = await units.alive(files.unit);
+    if (alive === 'unknown') return;
+    if (alive === 'yes') {
+      if (open && !late) return;
+      await units.stop(files.unit);
+      return this.end(pull, head, open ? 'failed' : 'dropped', open ? { why: `it did not end within ${max} minutes` } : {});
+    }
+    const e = endOf(files.file('exit'));
+    const report = files.file('md');
+    const text = existsSync(report) ? readFileSync(report, 'utf8') : '';
+    const first = text.split(/\r?\n/)[0]?.trim();
+    if (!open) return this.end(pull, head, 'dropped');
+    if (first === `write-time review: NOT OK ${head}`) return this.end(pull, head, 'not_ok', { report });
+    if (e?.how !== 'exited' || e.code !== '0' || first !== `write-time review: OK ${head}`) {
+      return this.end(pull, head, 'failed', { why: !e ? 'it stopped with the machine' : e.code !== '0' ? `codex ${e.how} with ${e.code}, see ${files.file('err')}` : 'its answer has no verdict for this commit', ...(text ? { report } : {}) });
+    }
+    const r = await effects.ask('pr.comment', `pr.comment:${pull}:${head}`, { ref: pull, body: text.slice(0, COMMENT_CHARS) });
+    if (r.phase !== 'done') return this.end(pull, head, 'failed', { why: `it passed, but the record was not written: ${String(r.result.error ?? r.phase)}`, report });
+    return this.end(pull, head, 'passed', { report });
+  }
+
+  /** The worktree goes, the files stay. */
+  private async end(pull: string, head: string, state: State, more: { why?: string; report?: string } = {}): Promise<void> {
+    this.note(pull, head, state, more);
+    await this.clear(pull.slice(0, pull.lastIndexOf('#')), this.at(pull, head).path);
+  }
+  private async clear(repo: string, path: string): Promise<void> {
+    if (!existsSync(path)) return;
+    await dropReviewTree(this.d.run, { repo: this.repoOf(repo).path, path }).catch((e: unknown) => this.d.fault('review', e));
+  }
+
+  readonly doers = {
+    'pr.review': (async (args) => {
+      const p = args as Due;
+      const review = this.auto?.review;
+      if (!review) throw new Error('the automatic review is switched off');
+      const name = p.ref.slice(0, p.ref.lastIndexOf('#'));
+      const repo = this.repoOf(name);
+      const files = this.at(p.ref, p.head);
+      const env = { ...repo.env, PATH: pathOf(repo.node_bin) };
+      mkdirSync(join(this.d.home, 'reviews'), { recursive: true, mode: 0o700 });
+      for (const end of ['md', 'out', 'err', 'exit']) rmSync(files.file(end), { force: true });
+      await reviewTree(this.d.run, { repo: repo.path, path: files.path, base: p.base, branch: p.branch, head: p.head });
+      try {
+        if (repo.prepare) await must(this.d.run, 'bash', ['-c', repo.prepare], { cwd: files.path, env: { ...(process.env as Record<string, string>), ...env }, limit_ms: PREPARE_MS });
+        writeFileSync(files.file('in'), brief(p), { mode: 0o600 });
+        const argv = [review.command, 'exec', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...(review.model ? ['-m', review.model] : []), '-C', files.path, '-o', files.file('md'), '-'];
+        await this.d.units.start({ unit: files.unit, cwd: files.path, argv, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') });
+      } catch (e) {
+        await this.clear(name, files.path);
+        throw e;
+      }
+      return {};
+    }) as Doer,
+    'pr.comment': (async ({ ref, body }) => {
+      const [, repo = '', n = ''] = /^(.+)#(\d+)$/.exec(String(ref)) ?? [];
+      await this.d.github.comment(repo, Number(n), String(body));
+      return {};
+    }) as Doer,
+  };
+}

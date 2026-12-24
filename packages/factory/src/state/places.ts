@@ -1,0 +1,236 @@
+// Where a card stands on its line and who has it, in the words the pages draw with. The state and the labels come from
+// states.sql; here they only get a station, a holder and the times at which the card came to each station.
+import type { CardRow, State } from '../contract/states.ts';
+import type { Log, Settings } from '../contract/ports.ts';
+import type { Shapes } from '../contract/shapes.ts';
+
+export type LineDef = Omit<NonNullable<Shapes['flow']['line']>, 'stations'> & {
+  /** The cards of this line; the line without it takes the rest. `p0`: also every P0 card of a repository that no other line names. */
+  repos?: string[];
+  p0?: boolean;
+  stations: (NonNullable<Shapes['flow']['line']>['stations'][number] & { setup?: string })[];
+};
+type Row = Shapes['cockpit.lists']['all'][number];
+/** Who has it, before the lists sort it: what the pages show is the list it stands in (buckets.ts). */
+export type Holder = 'ai' | 'machine' | 'queued' | 'parked' | 'you' | 'outside' | 'none';
+/**
+ * Every reason a card can wait for. A new one is added here, and then the build asks who watches it: alerts/alarms.ts.
+ * A refusal to start is no reason of its own: it is the `why` of a wait.
+ */
+export type WaitFor = 'worker' | 'verify' | 'cards' | 'wait' | 'event' | 'checks_on_head' | 'landing' | 'staging_batch' | 'release' | 'coordinator' | 'review_failed' | 'no_time' | 'wait_due' | 'failed' | 'no_clauses' | 'no_rule';
+type Waits = Omit<NonNullable<Row['waits']>, 'for'> & { for?: WaitFor };
+type Step = { at: string; station: string };
+export type Place = {
+  key: string; title: string; state: State; line: string; station: string; since: string; holder: Holder; waits?: Waits;
+  priority?: string; type?: string; goal?: string; goal_at: string;
+  created: string; first_work?: string; /** Accepted, or closed by a person. */ done_at?: string; live_at?: string; rounds: number; back_at?: string;
+  steps: Step[]; /** Tiller's own review of an open head said NOT OK or failed, and no record has passed it. */ review_failed?: boolean; /** Work on it has begun, in any round. */ begun: boolean; can_start: boolean; /** It has cards that had to be done first. */ waited: boolean; verify: string; merged_at?: string;
+};
+
+const listOf = (v: unknown): string[] => {
+  try {
+    const x: unknown = JSON.parse(String(v));
+    return Array.isArray(x) ? x.map(String) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** The lines of the settings; without any, one line that has a station for every state. */
+export function linesOf(settings: Settings): LineDef[] {
+  const own = (settings.state?.lines ?? []) as LineDef[];
+  if (own.length) return own;
+  const s = (id: string, kind: string, group: string) => ({ id, kind, group });
+  return [{ id: 'main', stage_groups: ['work', 'check', 'done'], stations: [s('registered', 'intake', 'work'), s('ready', 'ready', 'work'), s('building', 'work', 'work'), s('pr_ci', 'review', 'work'), s('merged', 'merge', 'check'), s('test_room', 'deploy', 'check'), s('gate', 'gate', 'done'), s('done', 'done', 'done')] }];
+}
+const byKind = (l: LineDef, ...kinds: string[]): string | undefined => kinds.map((k) => l.stations.find((s) => s.kind === k)?.id).find(Boolean);
+const mainLine = (lines: LineDef[]): LineDef => lines.find((l) => !l.repos && !l.p0) ?? (lines[0] as LineDef);
+
+/** Everything above for every card, in one pass over the log. */
+export function placesOf(log: Log, settings: Settings): Map<string, Place> {
+  const lines = linesOf(settings);
+  const names = new Map(settings.repos.flatMap((r) => [r.id, ...r.aliases].map((n) => [n, r])));
+  const fields = new Map<string, Record<string, { value: string; at: string }>>();
+  for (const f of log.all(`SELECT card, name, value, pos FROM field WHERE name IN ('title', 'priority', 'labels', 'goal', 'repo', 'depends_on') AND value IS NOT NULL`)) {
+    const mine = fields.get(String(f.card)) ?? {};
+    mine[String(f.name)] = { value: String(f.value), at: String(f.pos).slice(0, 24) };
+    fields.set(String(f.card), mine);
+  }
+  const labels = new Map<string, Map<string, string[]>>();
+  for (const l of log.all('SELECT card, label, about FROM label')) {
+    const mine = labels.get(String(l.card)) ?? new Map<string, string[]>();
+    labels.set(String(l.card), mine.set(String(l.label), [...(mine.get(String(l.label)) ?? []), String(l.about ?? '')]));
+  }
+  const queue = new Map(log.all('SELECT card, role FROM queue').map((q, i) => [String(q.card), { place: i + 1, role: String(q.role) }]));
+  const pulls = new Map<string, { local: boolean; held: boolean }>();
+  for (const p of log.all(`SELECT p.card, p.held, s.local FROM now_pull p LEFT JOIN repo s ON s.repo = p.repo WHERE p.state IN ('open', 'draft')`)) pulls.set(String(p.card), { local: !!p.local, held: p.held !== '[]' });
+
+  const lineFor = (card: string): LineDef => {
+    const f = fields.get(card) ?? {};
+    const repo = names.get(f.repo?.value ?? '');
+    const own = repo && lines.find((l) => l.repos?.some((r) => r === repo.id || repo.aliases.includes(r)));
+    return own ?? (f.priority?.value === 'P0' ? lines.find((l) => l.p0) : undefined) ?? mainLine(lines);
+  };
+  const steps = stepsOf(log);
+  const known = new Map<string, string | undefined>();
+  const stationAt = (line: LineDef, step: string): string | undefined => {
+    const key = `${line.id} ${step}`;
+    if (!known.has(key)) known.set(key, stationOf(line, step));
+    return known.get(key);
+  };
+  const judging = new Set(log.all(`SELECT card FROM now_lease WHERE role = 'verify' AND end_pos IS NULL`).map((r) => r.card));
+  const taken = new Set(log.all('SELECT card FROM taken').map((r) => r.card));
+  const onEvent = new Set(log.all(`SELECT card FROM wait WHERE kind = 'wait' AND until IS NULL AND note LIKE '[%'`).map((r) => r.card));
+  const still = new Set(log.all('SELECT card FROM still_held').map((h) => h.card));
+  const yours = new Set(log.all('SELECT card FROM for_you').map((h) => h.card));
+  // jobs/review.ts stores how its run of each head ended
+  const unpassed = new Set(log.all(`SELECT p.card FROM now_pull p JOIN event e ON e.kind = 'reading' AND e.ref = 'review:' || p.ref || '@' || p.head
+    WHERE p.state = 'open' AND coalesce(p.review_ok, 0) = 0 AND e.data ->> '$.value.state' IN ('not_ok', 'failed')`).map((r) => r.card));
+  const out = new Map<string, Place>();
+  for (const c of log.all('SELECT * FROM card ORDER BY card') as (CardRow & { closed_before: number })[]) {
+    const f = fields.get(c.card) ?? {};
+    const line = lineFor(c.card);
+    const l = labels.get(c.card) ?? new Map<string, string[]>();
+    const t = steps.get(c.card) ?? { steps: [], rounds: 1 };
+    const id = (step: string): string | undefined => stationAt(line, step);
+    const mine: Step[] = [];
+    for (const s of t.steps) {
+      const station = id(s.station);
+      if (station && mine.at(-1)?.station !== station) mine.push({ at: s.at, station });
+    }
+    const pull = pulls.get(c.card);
+    const q = queue.get(c.card);
+    const begun = t.first_work !== undefined || !['to_start', 'dropped'].includes(c.state);
+    const built = t.env && ['to_verify', 'to_release'].includes(c.state) ? id(`env:${t.env}`) : undefined;
+    const now = c.state === 'dropped' ? mine.at(-1)?.station : id(stepNow(c, l, t, pull));
+    // a build that holds the card moves it on, never back: the test site comes after the build it runs
+    const far = (s: string | undefined): number => line.stations.findIndex((x) => x.id === s);
+    const station = (far(built) > far(now) ? built : now) ?? line.stations[0]?.id ?? '';
+    const { holder, waits } = heldBy(c, l, pull, q, begun, still.has(c.card), yours.has(c.card), { judging: judging.has(c.card), taken: taken.has(c.card), onEvent: onEvent.has(c.card) });
+    const type = listOf(f.labels?.value)[0];
+    out.set(c.card, {
+      key: c.card, title: f.title?.value ?? c.card, state: c.state, line: line.id, station, since: mine.findLast((s) => s.station === station)?.at ?? mine.at(-1)?.at ?? c.created, holder, ...(waits ? { waits } : {}),
+      ...(f.priority ? { priority: f.priority.value } : {}), ...(type ? { type } : {}), ...(f.goal?.value ? { goal: f.goal.value } : {}), goal_at: f.goal?.at ?? '',
+      created: c.created, ...(t.first_work ? { first_work: t.first_work } : {}), ...(c.state === 'done' || c.state === 'to_release' ? { done_at: t.accepted ?? t.merged ?? c.created } : {}),
+      ...(t.live && c.state === 'done' ? { live_at: t.live } : {}), ...(t.merged ? { merged_at: t.merged } : {}), rounds: Math.max(c.round, t.rounds), ...(t.back ? { back_at: t.back } : {}),
+      steps: mine, ...(unpassed.has(c.card) ? { review_failed: true } : {}), begun, can_start: q?.role === 'build', waited: listOf(f.depends_on?.value).length > 0, verify: c.verify,
+    });
+  }
+  return out;
+}
+
+type Told = { /** The last build that held it, of those that are no site. */ env?: string; steps: Step[]; rounds: number; first_work?: string; accepted?: string; merged?: string; live?: string; back?: string };
+/** When each card came to each step, over all its rounds. */
+function stepsOf(log: Log): Map<string, Told> {
+  const out = new Map<string, Told>();
+  const owners = new Map<string, string[]>();
+  const add = (card: string, at: string, station: string): Told => {
+    const t = out.get(card) ?? { steps: [], rounds: 1 };
+    out.set(card, t);
+    if (t.steps.at(-1)?.station !== station) t.steps.push({ at, station });
+    return t;
+  };
+  const sites = new Map(log.all('SELECT test_site, production FROM repo').flatMap((r) => [[String(r.test_site), 'test'], [String(r.production), 'live']] as const));
+  const refs = new Map<string, string[]>();
+  for (const p of log.all('SELECT card, ref FROM now_pull')) refs.set(String(p.ref), [...(refs.get(String(p.ref)) ?? []), String(p.card)]);
+  const rows = log.all(`SELECT at, kind, card, ref, data ->> 'role' AS role, data ->> 'state' AS state, data ->> 'merge' AS merge_sha, data ->> 'pass' AS pass, data ->> 'closed' AS closed, data ->> 'rounds' AS rounds, data ->> 'first_work_at' AS first_work
+    FROM event WHERE kind IN ('card', 'carried', 'sent_back', 'lease', 'verdict', 'pull', 'arrived') OR kind = 'field' AND ref = 'verify' ORDER BY pos`);
+  for (const r of rows) {
+    const [at, card] = [String(r.at), String(r.card)];
+    if (r.kind === 'card') add(card, at, 'registered');
+    else if (r.kind === 'field') {
+      if (out.get(card)?.steps.at(-1)?.station === 'registered') add(card, at, 'ready');
+    } else if (r.kind === 'carried') {
+      const t = add(card, at, r.closed ? 'done' : out.get(card)?.merged ? 'merged' : 'ready');
+      if (r.closed) t.accepted = at;
+      if (r.first_work) t.first_work = String(r.first_work);
+      t.rounds = Number(r.rounds ?? t.rounds);
+    } else if (r.kind === 'sent_back' || (r.kind === 'verdict' && !r.pass)) Object.assign(add(card, at, 'again'), { back: at });
+    else if (r.kind === 'verdict') Object.assign(add(card, at, 'accepted'), { accepted: at });
+    else if (r.kind === 'lease') {
+      if (r.role === 'verify') continue;
+      const t = add(card, at, out.get(card)?.steps.at(-1)?.station === 'review' ? 'review' : 'building');
+      t.first_work ??= at;
+    } else if (r.kind === 'pull') {
+      for (const c of refs.get(String(r.ref)) ?? []) {
+        if (r.state === 'closed' || !out.has(c)) continue;
+        const t = add(c, at, r.state === 'merged' ? 'merged' : 'review');
+        t.first_work ??= at;
+        if (r.state === 'merged' && r.merge_sha && !owners.get(String(r.merge_sha))?.includes(c)) {
+          t.merged = at;
+          owners.set(String(r.merge_sha), [...(owners.get(String(r.merge_sha)) ?? []), c]);
+        }
+      }
+    } else {
+      for (const c of owners.get(String(r.merge_sha)) ?? []) {
+        const now = out.get(c)?.steps.at(-1)?.station;
+        if (sites.get(String(r.ref)) === 'test' && now === 'merged') add(c, at, 'test');
+        // a build of the phone app that holds it: the road to the store has a station for each
+        else if (!sites.has(String(r.ref))) Object.assign(add(c, at, `env:${r.ref}`), { env: String(r.ref) });
+        else if (sites.get(String(r.ref)) === 'live') {
+          (out.get(c) as Told).live = at;
+          if (now === 'accepted') add(c, at, 'done');
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The station of a line for a step of the work. A line without that station has the card one step earlier. */
+function stationOf(l: LineDef, step: string): string | undefined {
+  if (step.startsWith('env:')) return l.stations.find((s) => s.env === step.slice(4))?.id;
+  const build = byKind(l, 'work');
+  switch (step) {
+    case 'registered': return byKind(l, 'intake');
+    case 'ready': return byKind(l, 'ready', 'intake');
+    case 'building': return build;
+    case 'again': return build && `before:${build}`;
+    case 'review': return byKind(l, 'review', 'work');
+    case 'merged': return byKind(l, 'merge', 'review');
+    case 'test': return byKind(l, 'deploy', 'merge');
+    // a line without a gate ends at the verdict, the phone's at the store
+    case 'accepted': return byKind(l, 'gate') ?? (l.stations.some((s) => s.kind === 'cloud') ? byKind(l, 'merge') : byKind(l, 'done'));
+    default: return byKind(l, 'done');
+  }
+}
+
+/** The step a card stands at now. */
+function stepNow(c: CardRow, l: ReadonlyMap<string, string[]>, t: Told, pull: { local: boolean } | undefined): string {
+  switch (c.state) {
+    case 'to_start': return pull && !pull.local ? 'review' : t.back && (c.builds === 0 || t.steps.at(-1)?.station === 'again') ? 'again' : t.first_work ? 'building' : c.verify ? 'ready' : 'registered';
+    case 'working': return pull && !pull.local ? 'review' : 'building';
+    case 'to_merge': return pull?.local ? 'building' : 'review';
+    case 'to_verify': return l.has('needs_test_site') ? 'merged' : 'test';
+    case 'to_release': return 'accepted';
+    default: return 'done';
+  }
+}
+
+/** Who has it and what it waits for. A person comes first, then who works on it, then what it waits for. */
+function heldBy(c: CardRow, l: ReadonlyMap<string, string[]>, pull: { local: boolean; held: boolean } | undefined, q: { place: number; role: string } | undefined, begun: boolean, still: boolean, yours: boolean, now: { judging: boolean; taken: boolean; onEvent: boolean }): { holder: Holder; waits?: Waits } {
+  if (c.state === 'done' || c.state === 'dropped') return { holder: 'none' };
+  if (l.has('asked_you')) return { holder: 'you' };
+  if (now.taken && !yours && !l.get('waits_for_person')?.some((who) => who !== 'coordinator')) return { holder: 'ai' };
+  if (l.has('more_to_merge')) return { holder: 'machine', waits: { for: 'coordinator' } };
+  if (c.state === 'working' || l.has('verifying') || now.judging) return { holder: l.has('by_hand') ? 'you' : 'ai' };
+  if (yours) return { holder: 'you' };
+  // the coordinator is no outside person: a worker that stopped with a question waits here, not on somebody's reply
+  if (l.has('waits_for_person')) return l.get('waits_for_person')?.[0] === 'coordinator' ? { holder: 'machine', waits: { for: 'coordinator' } } : { holder: 'outside' };
+  if (l.has('failed_often')) return { holder: 'machine', waits: { for: 'coordinator', why: 'failed_often' } };
+  if (l.has('answered')) return { holder: 'machine', waits: { for: 'coordinator' } };
+  if (l.has('after')) return { holder: 'machine', waits: { for: 'cards', on: [...new Set(l.get('after'))].sort() } };
+  const at = l.get('not_before')?.[0];
+  if (at !== undefined) return { holder: 'machine', waits: { for: now.onEvent ? 'event' : 'wait', ...(at ? { at } : {}) } };
+  if (still) return { holder: 'machine', waits: { for: 'coordinator' } };
+  if (l.has('on_hold')) return { holder: 'parked' };
+  if (c.state === 'to_release') return { holder: 'machine', waits: { for: 'release' } };
+  if (c.state === 'to_merge') return { holder: 'machine', waits: { for: pull?.held ? 'coordinator' : pull?.local ? 'landing' : 'checks_on_head' } };
+  if (l.has('needs_test_site')) return { holder: 'machine', waits: { for: 'staging_batch' } };
+  if (q) {
+    const waits: Waits = { for: q.role === 'verify' ? 'verify' : 'worker', place: q.place };
+    // a card nobody has begun yet stands in the store, not in somebody's way
+    return { holder: begun ? 'queued' : 'none', waits };
+  }
+  return { holder: 'none', waits: { for: l.has('stuck') ? 'failed' : l.has('no_verify') ? 'no_clauses' : 'no_rule' } };
+}

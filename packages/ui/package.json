@@ -1,0 +1,29 @@
+{
+  "name": "@tiller/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./views": "./src/views.ts",
+    "./phone-view": "./src/readonly/view.ts",
+    "./testing": "./src/testing/pages.tsx"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@tiller/protocol": "workspace:*",
+    "@tiller/world": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "^21.0.4",
+    "vite": "^8.4.4"
+  }
+}

@@ -1,0 +1,5 @@
+.demo-btn{height:30px;padding:0 12px;border-radius:9px;font-weight:650;color:var(--ink2);background:var(--fill)}.demo-btn:hover{color:var(--ink)}.demo-btn.on{background:var(--cobalt);color:#fff}
+.demo-btn:disabled{opacity:.4}
+.demo-cap{position:absolute;left:50%;top:150px;transform:translateX(-50%);z-index:200;display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:12px;background:rgba(22,27,41,.92);box-shadow:0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.35);color:var(--ink)}
+.demo-cap b{color:#a9c1ff}.demo-cap span{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}.demo-cap em{font-style:normal;color:var(--ink3)}
+.demo-cap button{color:var(--ink3);padding:0 4px}

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Keeps the main branch for `pnpm land` (REQ-474): refuses every move of refs/heads/main to a commit that the landing
+# command has not just found green. git runs this for every ref change, so other changes leave at the first lines.
+# Not enabled by a clone: docs/landing.md.
+[ "$1" = prepared ] || exit 0
+
+main=refs/heads/main
+common=
+green() {
+  common=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+  cat "$common/tiller-land/green" 2>/dev/null
+}
+refuse() {
+  echo "main only takes landings: $1 refused." >&2
+  echo "Commit on a branch, then run: pnpm land <branch>   (docs/landing.md)" >&2
+  exit 1
+}
+
+while read -r _ new ref; do
+  case $ref in
+    ORIG_HEAD)
+      # A merge writes ORIG_HEAD before it touches a file, and main only after it changed them all: stop it here.
+      case $GIT_REFLOG_ACTION in
+        merge*|pull*)
+          [ "$(git symbolic-ref -q HEAD)" = "$main" ] || continue
+          [ "$GIT_REFLOG_ACTION" = "merge $(green)" ] || refuse "this merge was" ;;
+      esac ;;
+    "$main")
+      # all zeros: git packs its refs that way
+      case $new in *[!0]*) ;; *) continue ;; esac
+      now=$(git rev-parse -q --verify "$main") || continue # main is being made
+      [ "$new" = "$now" ] || [ "$new" = "$(green)" ] || refuse "the move to $new was" ;;
+  esac
+done
+exit 0

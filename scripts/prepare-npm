@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# prepare-npm CACHE   node_modules for the npm worktree it is run in: a command for repos[].prepare (docs/worktrees.md)
+#
+# One install per lock file lies in CACHE-<hash>; worktrees share its files by hard links, which takes seconds and no
+# space. On another disk than CACHE it is a plain `npm ci`. Copies nobody asked for in a week are removed; worktrees keep
+# their files. Never edit a file inside node_modules: it is the same file in every worktree.
+set -euo pipefail
+cache=${1:?usage: prepare-npm CACHE}
+dir=$(dirname "$cache")
+if [ ! -d "$dir" ] || [ "$(stat -c %d "$dir")" != "$(stat -c %d .)" ]; then
+  echo "prepare-npm: $dir is not on this disk, installing"
+  exec npm ci --prefer-offline --no-audit --no-fund
+fi
+copy=$cache-$(sha256sum package-lock.json | cut -c1-12)
+exec 9>"$dir.lock"
+flock 9
+if [ ! -f "$copy/.done" ]; then
+  echo "prepare-npm: first worktree with this lock file, installing into $copy"
+  rm -rf "$copy"
+  mkdir "$copy"
+  cp package.json package-lock.json "$copy/"
+  if [ -f .npmrc ]; then cp .npmrc "$copy/"; fi
+  # the scripts run after everything is there; `prepare` is the repository's own (a patch of a package, for example)
+  (cd "$copy" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm rebuild && npm run prepare --if-present) 9>&-
+fi
+touch "$copy/.done"
+for old in "$cache"-*/.done; do
+  if [ -n "$(find "$old" -mtime +7)" ]; then rm -rf "$(dirname "$old")"; fi
+done
+rm -rf node_modules
+cp -al "$copy/node_modules" node_modules
+echo "prepare-npm: node_modules shared with $copy"

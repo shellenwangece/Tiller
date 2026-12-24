@@ -1,0 +1,2 @@
+{ "name": "@tiller/drill", "version": "0.0.0", "private": true, "type": "module",
+  "scripts": { "serve": "node --import ../ts.mjs --import ./src/world.mjs src/serve.ts", "test": "vitest run --passWithNoTests" } }

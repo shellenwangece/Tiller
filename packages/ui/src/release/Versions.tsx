@@ -1,0 +1,115 @@
+// The version line of both home pages (REQ-651): where production, the release branch, the test site and the test branch
+// stand, and what is on the way between them. Every number is the length of the list it opens.
+import { ticketTitle } from '../format.ts';
+import { Time, type T } from '../readonly/parts.tsx';
+import type { VersionCard, Versions as View } from '../views.ts';
+
+/** Rows seen without a tap. */
+const SHOW = 3;
+const KIND = { fix: '修复', new: '新增' } as const;
+/** A title that already says what it is gets no second word. */
+const SAYS = /^(修复|修|新增|新加)/;
+
+type Open = (key: string) => void;
+
+/** A card's title is its whole description; a row says its first sentence. */
+function sentence(title: string): string {
+  const first = ticketTitle(title).split(/[。；（]|\. |\s\(/)[0] as string;
+  const colon = first.indexOf('：');
+  return colon >= 10 ? first.slice(0, colon) : first;
+}
+/** A card the nightly tests made: its title is a test's own name, which says nothing to a reader. */
+const NIGHTLY = /^(Nightly (E2E|test:db)\b|夜间\s*(E2E|test:db))/i;
+
+function Card({ c, t, open }: { c: VersionCard; t: T; open: Open | undefined }) {
+  const title = sentence(c.title);
+  return (
+    <li>
+      <button type="button" data-open={`card:${c.key}`} title={c.key} onClick={open ? () => open(c.key) : undefined}>
+        {c.kind && !SAYS.test(title) ? `${t(KIND[c.kind])}${t('：')}` : ''}
+        {title}
+      </button>
+    </li>
+  );
+}
+
+/** All the nightly failures of a part are one sentence, with a key to open each. */
+function Nightly({ cards, t, open }: { cards: VersionCard[]; t: T; open: Open | undefined }) {
+  return (
+    <li className="ver-night">
+      {t('夜间自动测试出问题的有 {n} 项').replace('{n}', String(cards.length))}
+      <span>
+        {cards.map((c) => (
+          <button key={c.key} type="button" data-open={`card:${c.key}`} onClick={open ? () => open(c.key) : undefined}>
+            {c.key}
+          </button>
+        ))}
+      </span>
+    </li>
+  );
+}
+
+function Part({ id, name, cards, t, open }: { id: string; name: string; cards: VersionCard[]; t: T; open: Open | undefined }) {
+  const night = cards.filter((c) => NIGHTLY.test(c.title));
+  const rest = cards.filter((c) => !NIGHTLY.test(c.title));
+  // one row alone is not worth a line that hides it
+  const n = rest.length <= SHOW + 1 ? rest.length : SHOW;
+  const row = (c: VersionCard) => <Card key={c.key} c={c} t={t} open={open} />;
+  return (
+    <section className={`ver-part ${id}`} data-part={id}>
+      <h3>
+        {t(name)}
+        <b data-count={id}>{cards.length}</b>
+        <small>{t('项')}</small>
+      </h3>
+      {cards.length ? (
+        <ul>
+          {night.length ? <Nightly cards={night} t={t} open={open} /> : null}
+          {rest.slice(0, n).map(row)}
+        </ul>
+      ) : (
+        <p>{t('现在没有')}</p>
+      )}
+      {rest.length > n ? (
+        <details data-fold={`ver-${id}`}>
+          <summary>{t('还有 {n} 项，点开看').replace('{n}', String(rest.length - n))}</summary>
+          <ul>{rest.slice(n).map(row)}</ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+function Stop({ id, name, at, note, t }: { id: string; name: string; at: { sha: string; at?: string } | undefined; note?: string | undefined; t: T }) {
+  return (
+    <div className={`ver-stop ${id}`} data-stop={id} title={at?.sha.slice(0, 7)}>
+      <b>{name}</b>
+      {at?.at ? <Time iso={at.at} /> : <small>{t('未知')}</small>}
+      {note ? <small>{t(note)}</small> : null}
+      <i />
+    </div>
+  );
+}
+
+export function Versions({ v, t, open }: { v: View; t: T; open?: Open }) {
+  const same = v.main && v.production ? v.main.sha === v.production.sha : undefined;
+  return (
+    <div className="ver" data-testid="versions">
+      <div className="ver-line">
+        <Stop id="production" name={t('生产')} at={v.production} note={v.production_at ? t('每天 {time} 上线').replace('{time}', v.production_at) : undefined} t={t} />
+        <Stop id="main" name={v.names.main} at={v.main} note={same === undefined ? undefined : same ? '和生产一样' : '比生产新'} t={t} />
+        <Stop id="test" name={t('测试站')} at={v.test} t={t} />
+        <Stop id="dev" name={v.names.dev} at={v.dev} t={t} />
+        <span className="tonight" data-none={v.tonight.length ? undefined : true}>{t('今晚要上线')}</span>
+        <span className="verifying">{t('验收中')}</span>
+        <span className="queued">{t('排队中')}</span>
+      </div>
+      <div className="ver-parts">
+        <Part id="tonight" name="今晚要上线" cards={v.tonight} t={t} open={open} />
+        {v.ready.length ? <Part id="ready" name={v.auto ? '验过了，自动进 main' : '验过了，还没进 main'} cards={v.ready} t={t} open={open} /> : null}
+        <Part id="verifying" name="验收中" cards={v.verifying} t={t} open={open} />
+        <Part id="queued" name="排队中" cards={v.queued} t={t} open={open} />
+      </div>
+    </div>
+  );
+}

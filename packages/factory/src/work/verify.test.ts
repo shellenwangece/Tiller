@@ -1,0 +1,227 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, test } from 'vitest';
+import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
+import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
+import { sleep } from '../../../../tools/test-setup/wait.ts';
+import { EventLog } from '../state/log.ts';
+import { onlyPrints, runClause, showsText } from '../effects/clause.ts';
+import { listProblem, scriptClauses } from './script.ts';
+import { BUILD, PUSH, standIn, type Stand } from './testing/factory.ts';
+
+const slow = { timeout: SPAWN_TIMEOUT };
+let s: Stand;
+afterEach(() => s?.close());
+const open = async (more?: Parameters<typeof standIn>[1]): Promise<Stand> => (s = await standIn(makeTemp('factory-verify-'), more));
+
+describe('who may judge', () => {
+  test('a builder, a verifier of another card, a forged token: refused', slow, async () => {
+    await open();
+    s.plan('build', 'sleep 100 & wait\n');
+    s.plan('verify', 'sleep 100 & wait\n');
+    s.card('A-1', 'tool');
+    s.card('A-2', 'tool');
+    await s.until('they run', () => s.leases('A-1').length + s.leases('A-2').length === 2);
+    const ask = async (item: string, token?: string): Promise<unknown> => (await s.work().part.commands?.['verify/check']?.({ item }, { by: 'cli', from: 'cli', ...(token ? { token } : {}) }))?.body;
+    const token = s.work().attempts.token('A-1.1');
+    expect(await ask('A-1', token)).toEqual({ refused: 'A-1.1 builds, it does not judge' });
+    expect(await ask('A-1', `${token.slice(0, -1)}${token.endsWith('0') ? 1 : 0}`)).toEqual({ refused: 'only an agent that Tiller started to verify this card can give its verdict' });
+    expect(await ask('A-1')).toMatchObject({ refused: 'only an agent that Tiller started to verify this card can give its verdict' });
+    for (const a of ['A-1.1', 'A-2.1']) await s.work().attempts.stop(a, 'person');
+  });
+
+  test('the same effect twice is done once, also after a restart; one that nobody saw the end of has failed', slow, async () => {
+    await open();
+    let n = 0;
+    const doer = { clean: async () => ({ n: ++n }) };
+    s.work().effects.register(doer);
+    expect(await Promise.all([1, 2].map(() => s.work().effects.ask('clean', 'c1', {})))).toEqual([1, 2].map(() => ({ id: 'c1', phase: 'done', result: { n: 1 } })));
+    s.restart();
+    s.work().effects.register(doer);
+    expect((await s.work().effects.ask('clean', 'c1', {})).result).toEqual({ n: 1 });
+    s.log.append({ kind: 'effect', ref: 'c2', data: { kind: 'clean', phase: 'asked' } });
+    expect((await s.work().effects.ask('clean', 'c2', {})).phase).toBe('failed');
+    expect(n).toBe(1);
+  });
+
+  test('sent again because the answer was lost: the verdict stands, once; a disk that is behind makes it "in doubt"', slow, async () => {
+    await open();
+    s.plan('build', BUILD);
+    s.plan('verify', `sleep 100 & wait\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    const sha = s.merge('tool', 'a-1-1');
+    await s.until('a verifier', () => s.leases('A-1').length === 2);
+    await sleep(20);
+    const body = { item: 'A-1', sha, started: new Date().toISOString(), clauses: [{ pass: true, seen: 'text', run: 'grep -q . work.txt', exit: 0 }] };
+    const pass = async (): Promise<unknown> => (await s.work().part.commands?.['verify/pass']?.(body, { by: 'attempt', from: 'cli', token: s.work().attempts.token('A-1.2') }))?.body;
+    const stored = s.log.stored;
+    s.log.stored = () => Promise.reject(new Error('no space left'));
+    expect(await pass()).toMatchObject({ accepted: true, code: 'in_doubt' });
+    s.log.stored = stored;
+    expect(await pass()).toEqual({ accepted: true, failed: 0 });
+    expect(s.log.events('verdict')).toHaveLength(1);
+    await s.work().attempts.stop('A-1.2', 'person');
+  });
+
+  test.each([[false, 'accepted', 0], [true, 'refused', 2]] as const)('verify_strict %s: a command outside the list is %s', slow, async (verify_strict, _word, exit) => {
+    await open({ settings: { work: { verify_strict } } });
+    for (const r of s.settings.repos) r.allow.verify = ['Read', 'Bash(git log *)'];
+    s.plan('build', BUILD);
+    s.plan('verify', `tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD) --run 'bash -c "exit 0"' > "$PLAN/said"; echo "exit $?" >> "$PLAN/said"\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.merge('tool', 'a-1-1');
+    await s.until('it ended', () => s.leases('A-1')[1]?.endsWith(exit ? 'nothing' : 'handed_over') === true);
+    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(new RegExp(`${exit ? 'refused, nothing is recorded: `bash -c .*` is not on the list[^]*' : 'accepted'}\nexit ${exit}\n$`));
+  });
+
+  test('a clause about what is printed: exit 0 with the wrong text fails, and the next worker reads what the verifier found', slow, async () => {
+    await open();
+    s.plan('build', BUILD);
+    s.plan('verify', `tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD) --run 'bash -c "echo total $(grep -c . work.txt).00"' --shows 2.00; say "the total counts one line only\\\\n${'and more. '.repeat(400)}\\\\nthe last line"\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.merge('tool', 'a-1-1');
+    await s.until('built again', () => s.state('A-1') === 'to_merge' && s.leases('A-1').length === 3);
+    expect(s.log.events('verdict')[0]?.data.clauses).toMatchObject([{ pass: false, exit: 0, look: 'does not show "2.00"', tail: 'total 1.00' }]);
+    expect(s.briefOf('A-1.3')).toMatch(/ended with 0. does not show "2.00". total 1.00\n- The verifier said:\nthe total counts one line only\n(and more. ){400}\nthe last line\n/);
+    s.merge('tool', 'a-1-3');
+    await s.until('judged', () => s.state('A-1') === 'done');
+    expect(s.log.events('verdict')[1]?.data.clauses).toMatchObject([{ pass: true, look: 'shows "2.00"' }]);
+  });
+
+  test.each([
+    ['the fix is taken out', 'echo gone > work.txt', 'git restore --source=HEAD --staged --worktree .', 'not clean: .*work.txt'],
+    ['a tracked file is deleted and staged', 'git rm -q read.me', 'git restore --source=HEAD --staged --worktree .', 'not clean: .*read.me'],
+    ['a file is left behind', 'echo x > extra.txt', 'git clean -qfd', 'not clean: .*extra.txt'],
+    ['it stands before the merge', 'git checkout -q --detach HEAD~1', 'git checkout -q --detach $sha', 'not on the merge'],
+  ])('%s: no pass until the copy is put back', slow, async (_name, change, back, said) => {
+    await open();
+    s.plan('build', BUILD);
+    const pass = `tiller verify pass $TILLER_CARD --sha $sha --text 'git show ${'$'}sha:work.txt' --shows A-1.1 >> "$PLAN/said"; echo "exit $?" >> "$PLAN/said"`;
+    s.plan('verify', `sha=$(git rev-parse HEAD)\n${change}\n${pass}\n${back}\n${pass}\nsay done\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.merge('tool', 'a-1-1');
+    // the verifier has ended: what it wrote down is whole
+    await s.until('it ended', () => s.leases('A-1')[1]?.endsWith('handed_over') === true);
+    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(new RegExp(`^refused, nothing is recorded: your copy [^\n]*${said}[^\n]*\nexit 2\n[^]*accepted\nexit 0\n$`));
+    expect(s.log.events('verdict')).toHaveLength(1);
+  });
+
+  test('a command of the verdict that changes the copy: nothing is recorded', slow, async () => {
+    await open();
+    s.plan('build', BUILD);
+    s.plan('verify', `tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD) --run 'bash -c "echo x >> work.txt"' > "$PLAN/said"; say done\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.merge('tool', 'a-1-1');
+    await s.until('it ended', () => s.leases('A-1')[1]?.endsWith('nothing') === true);
+    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(/refused, nothing is recorded: your copy is not clean/);
+    expect(s.log.events('verdict')).toEqual([]);
+  });
+
+  test.each([['226.00', true], ['26.00', false], ['226', false], ['13 200', false]])('the output shows %s: %s', (text, yes) => {
+    expect(showsText('\n> till\n> node total.js --tax 13 200\n\n226.00\n', text)).toBe(yes);
+  });
+
+  // REQ-661: the matching line was lost once more than 64 KB followed it
+  const lines = (n: number) => `seq -f 'line %g of a long output' ${n}`;
+  test.each([
+    ['at the start', `echo total 226.00; ${lines(20000)}`, '226.00', true],
+    ['in the middle', `${lines(10000)}; echo total 226.00; ${lines(10000)}`, '226.00', true],
+    ['at the end', `${lines(20000)}; echo total 226.00`, '226.00', true],
+    ['on two lines, far from the end', `${lines(3000)}; echo 共计; echo 226.00; ${lines(20000)}`, '共计\n226.00', true],
+    ['in one very long line', `head -c 6000000 /dev/zero | tr '\\0' x; echo -n ' 226.00 '; head -c 6000000 /dev/zero | tr '\\0' x`, '226.00', true],
+    ['in one very long line after a short one', `echo start; head -c 2000000 /dev/zero | tr '\\0' x; echo -n ' 226.00 '; head -c 6000000 /dev/zero | tr '\\0' x`, '226.00', true],
+    ['in one very long line after an early space', `echo -n 'start '; head -c 2000000 /dev/zero | tr '\\0' x; echo -n ,; echo -n ' 226.00,'; head -c 6000000 /dev/zero | tr '\\0' x`, '226.00', true],
+    ['in a very long line with spaces after a short one', `echo start; head -c 2000000 /dev/zero | tr '\\0' ' '; echo -n ' 226.00 '; head -c 6000000 /dev/zero | tr '\\0' ' '`, '226.00', true],
+    ['nowhere: a longer number is not it',`for i in $(seq 3000); do echo "total 1226.00 and 226.005, line $i"; done`, '226.00', false],
+  ])('a long output, the text %s', slow, async (_name, cmd, text, yes) => {
+    const done = await runClause(cmd, makeTemp('factory-clause-'), 30_000, undefined, text);
+    expect(done).toMatchObject({ exit: 0, shown: yes, pass: yes });
+    expect(done.tail.length).toBeLessThanOrEqual(600);
+  });
+
+  test.each([['git show abc1234:read.me', true], ['cat read.me', true], ['git show abc1234:read.me | grep -q hours', false], ['grep -q hours read.me', false], ['git diff --quiet HEAD', false]])('%s only prints: %s', (cmd, yes) => {
+    expect(onlyPrints(cmd)).toBe(yes);
+  });
+
+  test('a clause about a file: printing it is no check, what it must show is', slow, async () => {
+    await open();
+    s.plan('build', BUILD);
+    s.plan('verify', `for x in "" "--shows A-1.1"; do tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD) --text 'git show HEAD:work.txt' $x; done > "$PLAN/said"\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.merge('tool', 'a-1-1');
+    await s.until('judged', () => s.state('A-1') === 'done');
+    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(/^refused, nothing is recorded: `git show HEAD:work.txt` ends with 0 whatever the file says[^]*accepted\n$/);
+  });
+
+  test.each([['tool', BUILD], ['tool', ''], ['web', BUILD]] as const)('a builder in %s ends with a question, commits "%s": not merged, the question goes over word for word, the next one goes on there', slow, async (repo, commits) => {
+    await open();
+    const question = `BLOCKED: two decimals or none?\\n\\n- two: ${'like the receipt '.repeat(120)}\\n- none: like the sign`;
+    s.plan('build', `${commits}say '${question}'\n`);
+    s.card('A-1', repo);
+    await s.until('it asks', () => s.log.events('message').length === 1);
+    expect(s.log.events('message')[0]?.data.text).toBe(question.replaceAll('\\n', '\n'));
+    expect([s.leases('A-1'), s.state('A-1'), s.log.all('SELECT * FROM merged')]).toEqual([['A-1.1 build nothing'], 'to_start', []]);
+    await s.work().dispatcher.round();
+    expect(s.leases('A-1')).toHaveLength(1);
+    s.plan('build', `cat work.txt > "$PLAN/found"; ${BUILD}${repo === 'web' ? PUSH : ''}`);
+    s.work().attempts.tell('A-1', 'two', 'coordinator');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    expect(readFileSync(s.at('plan', 'found'), 'utf8')).toBe(commits ? 'A-1.1\n' : '');
+    expect(s.briefOf('A-1.2')).toMatch(/Said to you since:\n- two\n[^]*Run 2 of this round/);
+  });
+
+  test('while the disk is behind nobody starts; a lease that is not on it is given back, and is no try', slow, async () => {
+    await open();
+    s.plan('build', BUILD);
+    s.card('A-1', 'tool');
+    const { stored, trouble } = s.log;
+    s.log.trouble = () => 'the disk is full';
+    await s.work().dispatcher.round();
+    expect([s.leases('A-1'), s.work().attempts.refusals.get('A-1')?.code]).toEqual([[], 'log_behind']);
+    s.log.trouble = trouble;
+    s.log.stored = () => Promise.reject(new Error('no space left'));
+    await s.work().dispatcher.round();
+    expect([s.leases('A-1'), s.log.events('effect').length]).toEqual([['A-1.1 build interrupted'], 0]);
+    s.log.stored = stored;
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+  });
+});
+
+describe('a card whose clauses are all commands', () => {
+  const ALLOW = ['npm run check *', 'npx vitest run *'];
+  test.each([
+    ['it adds: $ npx vitest run a.test.ts', ''], ['it adds: $ npx vitest run a.test.ts | cat', 'for a shell'], ['it adds: $ npx vitest run ../b.test.ts', 'outside'], ['it adds: $ npx vitest run -t x', 'without a check'],
+    ['it adds: $ npm run other', 'not on the list'], ['it adds', 'not written'], ['the price is right: $ npx vitest run a.test.ts', 'about "price"'],
+  ])('%s', async (verify, why) => {
+    const log = new EventLog(':memory:', { now: () => '2026-01-01T00:00:00.000Z' });
+    log.append({ kind: 'card', card: 'A-1', data: { by: 'person' } }, { kind: 'field', card: 'A-1', ref: 'verify', data: { value: verify, by: 'person' } });
+    const r = scriptClauses(log, 'A-1', { id: 'x', allow: { build: [], verify: [], script: ALLOW } } as unknown as Parameters<typeof scriptClauses>[2]);
+    if (why) expect(r).toContain(why);
+    else expect(r).toEqual([{ cmd: 'npx vitest run a.test.ts', argv: ['npx', 'vitest', 'run', 'a.test.ts'] }]);
+  });
+  test.each(['npx *', 'npm run *', 'bash x', 'heavy npx', 'pnpm exec *', 'npm run node'])('"%s" is no entry of a list', (e) => expect(listProblem([e])).not.toBe(''));
+  test('the list of this factory is one', () => expect(listProblem(['npx vitest run *', 'heavy npx vitest run *', 'npm run typecheck', 'pnpm --fail-if-no-match --filter * exec vitest run *', 'heavy pnpm --fail-if-no-match --filter * exec vitest run *'])).toBe(''));
+
+  test('it is accepted with no agent, alone and without its token; one that fails goes to a verifier and is no failed try', slow, async () => {
+    await open();
+    writeFileSync(s.at('node', 'proof'), '#!/bin/sh\necho "token:$TILLER_ATTEMPT_TOKEN home:$(ls -A "$HOME")"; ls /sys/class/net > /dev/null; [ "$(tail -n +3 /proc/net/dev | wc -l)" = 1 ] && [ "$2" = good ]\n', { mode: 0o755 });
+    for (const r of s.settings.repos) r.allow.script = ['proof run *'];
+    s.plan('build', BUILD);
+    s.plan('verify', 'sleep 100 & wait\n');
+    for (const [card, word] of [['A-1', 'good'], ['A-2', 'bad']] as const) {
+      s.card(card, 'tool', { verify: `it holds: $ proof run ${word}` });
+      await s.until('handed over', () => s.state(card) === 'to_merge');
+      s.merge('tool', `${card.toLowerCase()}-1`);
+    }
+    await s.until('judged, and the other has a verifier', () => s.state('A-1') === 'done' && s.leases('A-2').length === 3);
+    expect(s.log.events('verdict')).toHaveLength(1);
+    expect(s.log.events('verdict')[0]?.data).toMatchObject({ runner: 'script', clauses: [{ run: 'proof run good', seen: 'ran', tail: 'token: home:' }] });
+    expect(s.leases('A-2')).toEqual(['A-2.1 build handed_over', 'A-2.2 verify interrupted', 'A-2.3 verify open']);
+    await s.work().attempts.stop('A-2.3', 'person');
+  });
+});

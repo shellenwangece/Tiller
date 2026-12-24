@@ -1,0 +1,35 @@
+.ls-h{display:flex;align-items:center;gap:10px;margin:2px 36px 10px 0}.ls-h h2{margin:0;font-size:17px}.ls-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.ls-tabs button{height:28px;padding:0 10px;border-radius:8px;color:var(--ink2);font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.ls-tabs button.on{background:var(--fill);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}.ls-tabs i{width:8px;height:8px;border-radius:50%}.ls-tabs b{color:var(--ink3);font-weight:600}
+.ls-why{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:10px;color:var(--ink2);font-size:11.5px}.ls-why b{color:var(--ink)}
+.ls-f{display:flex;gap:6px;align-items:center;margin-bottom:8px;color:var(--ink3);font-size:11.5px}.ls-f button{height:24px;padding:0 9px;border-radius:7px;color:var(--ink2)}
+.ls-f button.on{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}.ls-f em{font-style:normal;margin-left:8px}.ls-rows{display:grid;gap:2px}
+.ls-rows button{display:grid;grid-template-columns:34px 82px minmax(0,1fr) 74px 152px;gap:10px;align-items:center;text-align:left;height:32px;padding:0 8px;border-radius:8px}
+.ls-rows button:hover{background:var(--fill)}.ls-rows b{font-weight:700}.ls-rows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+.ls-rows small{color:var(--ink3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-rows u{color:var(--ink3);font-style:normal;text-decoration:none;font-weight:700;font-size:11px}.ls-rows u.P0{color:var(--red)}.ls-rows u.P1{color:var(--orange)}
+.ls-pg{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px;color:var(--ink3)}
+
+/* REQ-304 #21: folded repeats, plain badges */
+.ls-rows .tg{font-style:normal;font-weight:600;font-size:10.5px;padding:1px 7px;border-radius:6px;background:rgba(255,255,255,.07);color:var(--ink2);text-transform:capitalize}
+.ls-fold{display:grid;gap:2px}.ls-fold>button{grid-template-columns:34px 82px minmax(0,1fr) 150px 16px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line)}
+.ls-fold>button b{color:var(--ink);font-variant-numeric:tabular-nums}.ls-fold>button i{font-style:normal;color:var(--ink3);text-align:center}.ls-fold>button.on{background:var(--fill)}
+.ls-fold>button~button{margin-left:18px;grid-template-columns:34px 82px minmax(0,1fr) 74px 152px}
+.ln{position:absolute;left:0;top:50%;transform:translateY(-50%);z-index:400;display:grid;gap:2px;padding:7px 5px;width:var(--ln-w);border-radius:0 14px 14px 0;background:linear-gradient(180deg,rgba(27,33,50,.94),rgba(18,22,35,.96));border:1px solid rgba(255,255,255,.1);border-left:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 30px rgba(8,12,26,.4)}
+.ln button{justify-items:center;position:relative;display:grid;grid-template-columns:3px minmax(0,1fr) auto;align-items:center;gap:5px;height:30px;padding:0 5px 0 3px;border-radius:9px;color:var(--ink2);text-align:left}
+.ln button:hover{background:rgba(255,255,255,.08)}.ln button.on{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line)}.ln button.z b{color:var(--ink2);font-weight:600}
+.ln i{width:3px;height:16px;border-radius:2px;background:var(--c);box-shadow:0 0 8px color-mix(in srgb,var(--c) 70%,transparent)}
+.ln b{grid-column:3;grid-row:1;font-size:13px;font-weight:740;color:var(--ink);line-height:1;font-feature-settings:"tnum"}
+.ln span{grid-column:2;grid-row:1;font-size:11px;font-weight:600;letter-spacing:-.01em;line-height:1.1;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheet #sheet-body{padding-left:calc(var(--ln-w) - 2px)}
+#ov:not(.sr){left:108px}
+
+/* the list nav owns the 106 px at the left edge: cards, sheets and overlays start to its right and never sit under it */
+body #focus,body #ov:not(.sr){left:calc(var(--ln-w) + 6px)}
+body #sheet-body{padding-left:calc(var(--ln-w) + 6px)}
+/* English words are longer: a wider strip, and a word that still does not fit takes a second line */
+:root:lang(en){--ln-w:136px}
+:root:lang(en) .ln button{justify-items:stretch;height:auto;min-height:30px}
+:root:lang(en) .ln span{white-space:normal}
+body .gl-cols .gl-list{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+.ls-rows .wt .tg{margin-left:6px;text-transform:none}

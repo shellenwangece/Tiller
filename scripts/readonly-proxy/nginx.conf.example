@@ -1,0 +1,61 @@
+# Reverse proxy for the Tiller read-only copy (REQ-275, card 33, D-U61). Example only: nothing installs it.
+# Putting it on a server is a step the owner approves first (it changes that server).
+#
+# Path of a request:  phone -> https://board.example.com -> nginx (this file) -> 127.0.0.1:18766 on the server
+#                     -> reverse SSH tunnel -> 127.0.0.1:8766 on the Tiller machine (`tiller up --readonly-port 8766`).
+# Tunnel, started on the Tiller machine (a key that may only open this one port):
+#   ssh -N -R 127.0.0.1:18766:127.0.0.1:8766 tunnel@board.example.com
+#
+# Rules this file keeps:
+#   - only GET and HEAD reach Tiller (limit_except); every other method gets 403 here, and Tiller also answers 405;
+#   - only the five read-only paths are forwarded, everything else is 404 at the proxy;
+#   - the proxy adds no credential: the token is the one in the link (?t=...), kept in a cookie;
+#   - the token is never logged: the log format writes $uri, not $request_uri;
+#   - Server-Sent Events are not buffered, so the page stays live.
+
+limit_req_zone $binary_remote_addr zone=tiller_ro:1m rate=10r/s;
+log_format tiller_ro '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent';
+
+upstream tiller_ro {
+    server 127.0.0.1:18766;
+    keepalive 4;
+}
+
+server {
+    listen 80;
+    server_name board.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name board.example.com;
+    ssl_certificate     /etc/letsencrypt/live/board.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/board.example.com/privkey.pem;
+
+    access_log /var/log/nginx/tiller-ro.log tiller_ro;
+    limit_req zone=tiller_ro burst=40 nodelay;
+    client_max_body_size 1k;
+
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # the page, its files and the two read-only data paths
+    location ~ ^/(assets/.+|spr/.+|ro/(view|stream|ping))?$ {
+        limit_except GET HEAD { deny all; }
+        proxy_pass http://tiller_ro;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+
+    # everything else does not exist here
+    location / { return 404; }
+}

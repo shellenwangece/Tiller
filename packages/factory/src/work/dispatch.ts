@@ -1,0 +1,138 @@
+// Who starts next. The order and who may start at all stand in the view `queue`; here is only how many, and when again.
+import { ROOM_REF, type Effects, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
+import { roomFor, type Machine, type Room } from './limits.ts';
+import type { Workers } from './attempts.ts';
+import type { Role } from './claude.ts';
+import type { Refusal } from './place.ts';
+import { needsLine } from '../state/done-when.ts';
+import { PASSES } from '../front/questions.ts';
+
+/** After an end or a refused start the card rests, so that what it left arrives first and the place goes to the next one. */
+export const REST_MS = 60_000;
+/** The same run is asked to go again this often; then somebody has to look at the machines. */
+const REPEATS = 3;
+
+export type Next = { card: string; role: Role; why?: Refusal };
+
+export class Dispatcher {
+  private readonly tried = new Map<string, number>();
+
+  constructor(private readonly d: { log: Log; effects: Effects; settings: Settings; workers: Workers; machine: () => Machine; now: () => string; uptime: () => number; rest_ms: number; fault(where: string, error: unknown): void }) {}
+
+  room(): Room {
+    return roomFor(this.d.log, this.d.settings, this.d.machine(), this.d.now());
+  }
+
+  /** The queue in its order, each with what keeps it from starting. */
+  next(): Next[] {
+    const { log, settings, workers } = this.d;
+    const now = Date.parse(this.d.now());
+    const ended = new Map(log.all('SELECT card, max(end_at) AS at FROM lease WHERE end_pos IS NOT NULL GROUP BY card').map((r) => [r.card, Date.parse(String(r.at))]));
+    return log.all('SELECT card, role FROM queue').map((q) => {
+      const [card, role] = [String(q.card), q.role as Role];
+      const only = settings.drive.only;
+      // an end that lies ahead was stored before the clock was set back: it holds nobody
+      const end = ended.get(card) ?? 0;
+      const rests = (end <= now && now - end < this.d.rest_ms) || this.d.uptime() - (this.tried.get(card) ?? -Infinity) < this.d.rest_ms;
+      const why = only && !only.includes(card) ? { code: 'not_in_only', step: 'drive.only names other cards' } : (workers.lacks(card, role) ?? (rests ? (workers.refusals.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
+      return { card, role, ...(why ? { why } : {}) };
+    });
+  }
+
+  /** Switched off: what would have started, in its order. */
+  withheld(): string[] {
+    return this.d.effects.mode === 'withheld' ? this.next().filter((n) => this.d.workers.refusals.get(n.card)?.code === 'withheld').map((n) => n.card).slice(0, this.room().free) : [];
+  }
+
+  async round(): Promise<void> {
+    await this.d.workers.watch();
+    await this.repeat();
+    this.settle();
+    this.passed();
+    this.redispatch();
+    const room = this.room();
+    const starts = this.next().filter((n) => !n.why).slice(0, room.free);
+    await Promise.all(starts.map(async ({ card, role }) => {
+      try {
+        if (!(await this.d.workers.start(card, role))) this.tried.set(card, this.d.uptime());
+      } catch (e) {
+        this.tried.set(card, this.d.uptime());
+        this.d.fault(`start:${card}`, e);
+      }
+    }));
+    this.record(room.blocks);
+  }
+
+  /**
+   * Why nobody starts, and whether places are empty beside cards that could: stored when that changes. The numbers are the
+   * ones of the moment it changed, since free memory moves all the time.
+   */
+  private record(blocks: Room['blocks']): void {
+    const { log } = this.d;
+    const last = log.events('reading', { ref: ROOM_REF }).at(-1)?.data.value as (RoomValue & { idle?: boolean }) | undefined;
+    // a card that rests for a minute is on its way; one that lacks only its line holds a free place too, and must be seen
+    const waits = this.next().some((n) => n.why?.code !== 'rests') || needsLine(log).length > 0;
+    const idle = this.room().free > 0 && waits;
+    const kinds = (b: Room['blocks']): string => b.map((x) => x.kind).join();
+    if (last && kinds(last.blocks) === kinds(blocks) && last.idle === idle) return;
+    log.append({ kind: 'reading', ref: ROOM_REF, data: { ok: true, value: { blocks, idle } } });
+  }
+
+  /**
+   * The person picked 通过 on a card question that was not put as an acceptance: that is their verdict all the same. Not when
+   * the card was merged, sent back or changed after it was asked: they judged something else.
+   */
+  private passed(): void {
+    const { log } = this.d;
+    for (const q of log.all(
+      `SELECT q.card, q.ref, q.data ->> '$.options[0]' AS yes, coalesce((SELECT value FROM field f WHERE f.card = q.card AND f.name = 'verify'), '') AS verify
+       FROM event q JOIN card c ON c.card = q.card AND c.state NOT IN ('done', 'to_release', 'dropped') AND NOT c.part_open
+       JOIN event a ON a.kind = 'answer' AND a.ref = q.ref AND a.pos > q.pos AND a.data ->> 'outcome' = 'answer' AND a.data ->> 'text' = q.data ->> '$.options[0]'
+       WHERE q.kind = 'question' AND q.data ->> 'kind' = 'answer' AND q.ref LIKE 'ask:%' AND NOT EXISTS (SELECT 1 FROM event x WHERE x.card = q.card AND x.pos > q.pos
+         AND (x.kind IN ('sent_back', 'verdict') OR x.kind = 'field' AND x.ref IN ('text', 'verify') OR x.kind = 'question'))
+         AND NOT EXISTS (SELECT 1 FROM now_merge m WHERE m.card = q.card AND m.pos > q.pos)`)) {
+      if (!PASSES.test(String(q.yes))) continue;
+      const card = String(q.card);
+      const merges = log.all('SELECT merge_sha FROM merged WHERE card = ?', card).map((m) => String(m.merge_sha));
+      log.append({ kind: 'verdict', card, ref: String(q.ref), data: { merges, verify: String(q.verify), pass: true, runner: 'person', clauses: [] } });
+    }
+  }
+
+  /** A worker that stopped with a question waits for the coordinator; what he or somebody else did to the card since is the answer. */
+  private settle(): void {
+    const { log } = this.d;
+    for (const w of log.all(`SELECT card, pos FROM wait WHERE kind = 'wait' AND person = 'coordinator'`)) {
+      const done = log.one(
+        `SELECT 1 AS yes FROM event WHERE pos > ?1 AND card = ?2 AND (kind IN ('sent_back', 'verdict') OR kind = 'told' AND data ->> 'text' IS NOT NULL OR kind = 'field' AND ref IN ('text', 'verify'))
+         UNION ALL SELECT 1 FROM card_pull WHERE pos > ?1 AND card = ?2 AND state = 'merged'`, String(w.pos), String(w.card));
+      if (done) log.append({ kind: 'wait_end', card: String(w.card), data: { by: 'tiller' } });
+    }
+  }
+
+  /**
+   * A merged card whose wait for a time is over goes to a verifier again, also one that had used up its tries before. A wait on
+   * a pull request, a run or a deploy (a note in brackets) or on cards holds until that is there.
+   */
+  private redispatch(): void {
+    const { log } = this.d;
+    for (const w of log.all(`SELECT c.card, c.idle_verifies FROM wait w JOIN card c ON c.card = w.card AND c.state = 'to_verify' WHERE w.kind = 'wait'
+        AND (w.until IS NOT NULL OR w.person IS NOT NULL AND w.person <> 'coordinator') AND coalesce(w.until, w.check_at) <= now()
+        AND coalesce(json_array_length(w.cards), 0) = 0 AND coalesce(w.note, '') NOT LIKE '[%' AND NOT EXISTS (SELECT 1 FROM lease l WHERE l.card = c.card AND l.end_pos IS NULL)`)) {
+      const card = String(w.card);
+      log.append({ kind: 'wait_end', card, data: { by: 'tiller' } }, ...(Number(w.idle_verifies) >= 3 ? [{ kind: 'field', card, ref: 'retry', data: { value: Date.parse(this.d.now()), by: 'tiller' } } as const] : []));
+    }
+  }
+
+  /** Red only because no machine was free to begin: the run goes again, and nobody is started on the card. */
+  private async repeat(): Promise<void> {
+    for (const p of this.d.log.all(`SELECT DISTINCT p.ref, p.head FROM card_pull p WHERE p.state = 'open' AND p.checks = 'no_machine'`)) {
+      const runs = this.d.log.all(`SELECT ref, max(pos) AS pos, data ->> 'state' AS state, data ->> 'no_machine' AS none FROM event WHERE kind = 'run' AND data ->> 'sha' = ? GROUP BY ref`, String(p.head));
+      for (const r of runs.filter((x) => x.none === 1 && x.state !== 'running')) {
+        const asked = Number(this.d.log.one(`SELECT count(DISTINCT ref) AS n FROM event WHERE kind = 'effect' AND ref LIKE ? || '%'`, `repeat:${r.ref}:`)?.n);
+        const id = `repeat:${r.ref}:${r.pos}`;
+        if (asked >= REPEATS && !this.d.log.events('effect', { ref: id }).length) this.d.fault(`repeat:${p.ref}`, `${r.ref} got no machine ${REPEATS + 1} times`);
+        else await this.d.effects.ask('run.repeat', id, { run: String(r.ref) });
+      }
+    }
+  }
+}

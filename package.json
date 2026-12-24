@@ -1,0 +1,39 @@
+{
+  "name": "tiller-workspace",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "check": "node tools/gate/cli.ts",
+    "check:all": "pnpm lint && pnpm typecheck && pnpm check:zero && pnpm build && pnpm test",
+    "lint": "pnpm lint:boundaries && pnpm knip:check && pnpm design && oxlint .",
+    "lint:boundaries": "node --import ./tools/ts.mjs tools/lint-boundaries/src/cli.ts",
+    "knip:check": "node --import ./tools/ts.mjs tools/knip-check/src/cli.ts",
+    "knip:update": "node --import ./tools/ts.mjs tools/knip-check/src/cli.ts --update",
+    "design": "node --import ./tools/ts.mjs tools/design-check/src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm -r --workspace-concurrency=2 test",
+    "build": "pnpm -r build",
+    "check:zero": "python3 tools/check_zero_orchestration.py --src .",
+    "land": "node tools/land/src/cli.ts",
+    "tiller": "node --import ./tools/ts.mjs packages/factory/src/cli.ts",
+    "drill": "node --import ./tools/ts.mjs tools/drill/src/cli.ts",
+    "size": "node --import ./tools/ts.mjs tools/size/src/cli.ts"
+  },
+  "devDependencies": {
+    "@google/design.md": "0.5.0",
+    "@types/node": "^22.10.0",
+    "fast-check": "^5.0.1",
+    "knip": "^6.57.0",
+    "oxlint": "^1.98.0",
+    "playwright": "1.63.0",
+    "tsx": "^4.19.0",
+    "typescript": "7.0.2",
+    "vitest": "^4.1.12",
+    "zod": "^4.0.0"
+  }
+}
