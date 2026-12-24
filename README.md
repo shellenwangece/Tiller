@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="packages/ui/src/tiller.svg" alt="Tiller logo" width="96">
+</p>
+
 <h1 align="center">Tiller</h1>
 
 <p align="center">
@@ -20,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/req-655/test-room.png" alt="The factory view: agents at their desks, pull request checks, the machine room and the done area" width="900">
+  <img src="docs/images/factory.png" alt="The factory view: agents at their desks, pull request checks, the machine room and the done area" width="900">
 </p>
 
 Tiller runs your coding agents like a factory. You write cards. Agents build them, other agents check them, and you watch the work move across the floor. You step in when a card needs a decision from you.
