@@ -20,17 +20,62 @@ const busy = (o: { gate: boolean; prod?: boolean }) => {
   });
 };
 
+/** A repeatable stream of plants of every size, small ones included. */
+function plants(count: number) {
+  let seed = 691;
+  const int = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const some = <T>(a: T[]) => a.filter(() => int(3) > 0);
+  const work = ['intake', 'ready', 'work', 'review', 'merge', 'deploy', 'accept'];
+  const release = ['gate', 'main', 'cloud', 'launch', 'prod', 'done'];
+  const step = (kind: string) => ({ id: kind, kind, ...(kind === 'gate' ? { release: 'gate' } : kind !== 'done' && release.includes(kind) ? { release: 'none' } : {}) });
+  return Array.from({ length: count }, () => {
+    const stations = [...(int(4) ? work : some(work)), ...(int(2) ? [] : int(2) ? release : some(release))].map(step);
+    return {
+      lines: Array.from({ length: 1 + int(5) }, (_, i) => ({ id: `l${i}`, ...(i && !int(3) ? { stations: some(work).map(step) } : {}) })),
+      stations,
+      machines: Array.from({ length: int(5) }, (_, i) => ({ id: `m${i}`, runners: int(7), heavy: int(10) })),
+      benches: int(31),
+      meetings: int(9),
+      services: int(12),
+      ...(int(2) ? { prod: true } : {}),
+    };
+  });
+}
+
+/** The pairs of footprints that are closer than they may be: a building apart, but for the desks of the bench floor
+ * (side by side) and the tanks and chimneys of the intake corner (one cluster). */
+function crowded(L: Parameters<typeof footprints>[0]) {
+  const all = footprints(L);
+  const cluster = (id: string) => id.startsWith('tank') || id.startsWith('stack');
+  const gap = (a: string, b: string) => ((a.startsWith('bench') && b.startsWith('bench')) || (cluster(a) && cluster(b)) ? 0 : CLEAR);
+  return all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlaps(a.box, b.box, gap(a.id, b.id) - 0.01)).map((b) => `${a.id} / ${b.id}`));
+}
+
 describe('nothing stands in anything else (REQ-691)', () => {
+  test('a small plant: two lines, one machine, three services, no release road', () => {
+    const stations = ['intake', 'ready', 'work', 'review', 'merge', 'deploy', 'accept'].map((kind) => ({ id: kind, kind }));
+    expect(crowded(multiLineLayout({ lines: [{ id: 'a' }, { id: 'b' }], stations, machines: [{ id: 'pc', runners: 2, heavy: 2 }], services: 3 }))).toEqual([]);
+  });
+  test('any two footprints keep their clearance on plants of every size', () => {
+    const bad = plants(1500).flatMap((o) => {
+      const L = multiLineLayout(o);
+      // a box that is not a number would overlap nothing
+      const lost = footprints(L).filter((f) => !f.box.every(Number.isFinite)).map((f) => f.id);
+      const hits = [...lost, ...crowded(L)];
+      return hits.length ? [{ hits, o: JSON.stringify(o) }] : [];
+    });
+    const kinds = new Map<string, number>();
+    for (const b of bad) for (const h of b.hits) kinds.set(h.replace(/ [^ ]*\d+(?= |$)/g, ''), (kinds.get(h.replace(/ [^ ]*\d+(?= |$)/g, '')) ?? 0) + 1);
+    expect({ count: bad.length, kinds: [...kinds], first: bad[0] }).toEqual({ count: 0, kinds: [], first: undefined });
+  });
+
   for (const [name, o] of [['with a release road', { gate: true }], ['with a production hall alone', { gate: false, prod: true }], ['with neither', { gate: false }]] as const) {
     test(name, () => {
       const L = busy(o);
       const all = footprints(L);
       const kinds = new Set(all.map((f) => f.id.split(' ')[0]));
       for (const k of ['station', 'lot', 'meeting', 'bench', 'bay', 'tank', 'stack', 'glass']) expect([...kinds]).toContain(k);
-      // benches are desks side by side on one floor: they need not be a building apart
-      const gap = (a: string, b: string) => (a.startsWith('bench') && b.startsWith('bench') ? 0 : a.startsWith('station') && b.startsWith('station') ? CLEAR : a.startsWith('tank') || a.startsWith('stack') ? 0 : CLEAR);
-      const hits = all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlaps(a.box, b.box, gap(a.id, b.id) - 0.01)).map((b) => `${a.id} / ${b.id}`));
-      expect(hits).toEqual([]);
+      expect(crowded(L)).toEqual([]);
       // no belt or road runs through a free-standing thing
       const runs = [...L.lines.flatMap((l) => runBoxes(resolveLine(l).pts, l.road ? 1.8 : 0.9).map((box) => ({ id: l.id, box }))), ...(L.roads ?? []).flatMap((r) => runBoxes(r, 1.8).map((box) => ({ id: 'road', box })))];
       const free = all.filter((f) => !/^(station|bay|lot site:prod)/.test(f.id));

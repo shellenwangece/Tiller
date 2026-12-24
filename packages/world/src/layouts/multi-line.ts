@@ -270,7 +270,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // middle of the plant is busy when the factory is; meeting rooms (one per open meeting) in a west block
   const benches = seats(o.benches ?? 0, BENCH_MIN, BENCH_CAP);
   const meets = seats(o.meetings ?? 0, MEET_MIN, MEET_CAP);
-  const hx1 = gx === null ? end : gx - GATES;
+  // with no check island the dev floor ends where the campus begins
+  const hx1 = gx !== null ? gx - GATES : campus ? gateX + 1 : end;
   const hx0 = -20;
   const benchCols = Math.max(3, Math.floor((hx1 - 3 - (hx0 + 4)) / BENCH_DX) + 1);
   const benchZ0 = zMax + Math.ceil(south) + CLEAR + 8;
@@ -329,7 +330,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       runs.push({ id: z[0], label: z[1], color: z[2], lift: z[3], x0: p.x - left, x1: p.x + right });
     } else runs.push({ id: z[0], label: z[1], color: z[2], lift: z[3], x0: p.x - left, x1: p.x + right });
   }
-  // benches, then the rooms and scenery, then the yard: each pushed clear of what is already there
+  // benches, then the rooms and scenery, then the rooms of the islands: each pushed clear of what is already there
   for (const b of benchSlots) take(benchBox(b[0], b[2]), 0.5);
   const meetSlots: Vec3[] = [];
   for (let i = 0; i < meets; i++) {
@@ -371,35 +372,56 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       made++;
     }
   }
+  // the platforms of the campus: GitHub's side (main, the build, the pad), production, the yard. Their east-west
+  // reach is settled here, their depth once everything stands
+  const lastRun = runs[runs.length - 1];
+  if (campus && lastRun) lastRun.x1 = gateX + 1;
+  else if (lastRun) lastRun.x1 = hallBox ? Math.max(lastRun.x1, cx0) : Math.max(lastRun.x1, end + 1.5, gateX + 2);
+  const side: ZonePlace[] = [];
+  if (campus) {
+    for (const { s, x, w } of places) {
+      const z = ZONE_OF[s.kind];
+      if (!z) continue;
+      const prev = side[side.length - 1];
+      const east = x + GROW * (w / 2 + (s.kind === 'done' ? 2.5 : 1)) + ROAD_GAP / 2;
+      if (prev && prev.id === z[0]) prev.box[2] = east;
+      else side.push({ id: z[0], label: z[1], color: z[2], lift: z[3], box: [prev ? prev.box[2] : gateX + 1, 0, east, 0] });
+    }
+    if (side.length) (side[side.length - 1] as ZonePlace).box[2] = cx1;
+  }
   // the yard: the test room under the test station and the acceptance room under acceptance (row A, right under
   // the belts, or under the release road east of the gate); connected services on rows along the south edge,
-  // one building per group, from its west end so none stands in front of the stations and test rooms; nothing when no fact stands there
-  const zA = (x: number) => (x >= gateX - 1 ? southZ : zMax) + 7;
-  const lotA: { id: string; box: Box }[] = [];
+  // one building per group, so none stands in front of the stations and test rooms; nothing when no fact stands there
+  const wanted: { id: string; x: number }[] = [];
   for (const p of after) {
     const id = p.kind === 'deploy' || p.kind === 'build' ? 'site:staging' : p.kind === 'accept' ? 'accept' : '';
-    if (!id || lotA.some((l) => l.id === id)) continue;
-    lotA.push({ id, box: settle([p.x - 4.8, zA(p.x - STEP / 2), p.x + 4.8, zA(p.x - STEP / 2) + 10], houseFoot, 0, 1) });
+    if (id && !wanted.some((l) => l.id === id)) wanted.push({ id, x: p.x });
   }
+  // side by side over their island; where the island is too narrow for that, one is pushed behind the other
+  for (const [x0, x1] of [...runs.map((r) => [r.x0, r.x1] as const), ...side.map((z) => [z.box[0], z.box[2]] as const)]) {
+    const on = wanted.filter((l) => l.x > x0 && l.x < x1);
+    if (on.length) spread([x0, 0, x1, 0], [on.map(() => sizeOf(houseFoot([0, 0, 9.6, 10])))])[0]!.forEach(([x], i) => (on[i]!.x = x));
+  }
+  const lotA = wanted.map(({ id, x }) => {
+    const from = (x >= gateX - 1 ? southZ : zMax) + south + CLEAR;
+    const foot = houseFoot([0, 0, 9.6, 10]);
+    return { id, box: settle([x - 4.8, from - foot[1], x + 4.8, from - foot[1] + 10], houseFoot, 0, 1) };
+  });
   // a test site with no test room on the floor takes a service lot
   const svcN = Math.max(0, o.services ?? 0) + (lotA.some((l) => l.id === 'site:staging') ? 0 : 1);
   const rowB = (o.services ?? 0) > 0;
   const lowest = () => Math.max(...taken.map((t) => t.box[3]));
-  const zB0 = lowest() + CLEAR;
-  const yX1 = cx0 - 1;
-  const [bw, bd] = [9.6, 10];
-  const [fw, fd] = [houseFoot([0, 0, bw, bd])[2] - houseFoot([0, 0, bw, bd])[0], houseFoot([0, 0, bw, bd])[3] - houseFoot([0, 0, bw, bd])[1]];
-  const perRow = Math.max(1, Math.floor((yX1 - hx0) / (fw + CLEAR + 4)));
-  const lotB = rowB ? Array.from({ length: svcN }, (_, j) => {
-    const mid = hx0 + (j % perRow) * (fw + CLEAR + 4) + fw / 2 + 2;
-    const zm = zB0 + Math.floor(j / perRow) * (fd + CLEAR + 3) + fd / 2;
-    const box: Box = [mid - bw / 2, zm - bd / 2, mid + bw / 2, zm + bd / 2];
-    take(houseFoot(box));
-    return { id: 'svc', box };
-  }) : [];
-  const deep = Math.max(lowest() + 3, roomBottom + 2);
+  // every floor is deep and wide enough for what is spread over it: the islands grow, nothing is squeezed
+  const benchFloor: Box = [hx0, benchZ0 - 5, hx1, Math.max(lowest() + 3, benchZ0 + BENCH_DZ)];
+  const benchRows = grid(benchFloor, benches, sizeOf(benchBox(0, 0)));
+  const yZ = Math.max(lowest() + 3, roomBottom + 2, benchFloor[1] + need(benchRows, 1)[1]);
+  const yardX1 = campus ? cx1 : lastRun ? lastRun.x1 : cx0;
+  const lotSize = sizeOf(houseFoot([0, 0, 9.6, 10]));
+  const perRow = Math.max(1, Math.floor((yardX1 - hx0 - CLEAR) / (lotSize[0] + CLEAR)));
+  const lotB = rowB ? Array.from({ length: svcN }, () => ({ id: 'svc', box: [0, 0, 9.6, 10] as Box })) : [];
+  const yardRows = Array.from({ length: Math.ceil(lotB.length / perRow) }, (_, r) => lotB.slice(r * perRow, (r + 1) * perRow).map(() => lotSize));
   // with services the lots stand on their own strip along the south edge
-  const yZ = rowB ? zB0 - 2 : deep;
+  const deep = rowB ? yZ + need(yardRows, CLEAR)[1] : yZ;
   const top = Math.min(z0 - 8, ...taken.map((t) => t.box[1] - 2));
   const zBox = (x0: number, x1: number, full = false): [number, number, number, number] => [x0, top, x1, full ? deep : yZ];
   const zones: ZonePlace[] = [];
@@ -411,26 +433,14 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     zones.push({ id: 'gates', label: 'PR 检查', box: zBox(gx - GATES, gx + GATES), sign: [gx, 0, z0 - 7.4], color: '#a79ae8', lift: 0.8 });
     zones.push({ id: 'room', label: '机房', box: [room.x0, roomTop, room.x1, Math.min(yZ, roomBottom + 3)], sign: [(room.x0 + room.x1) / 2, 0, Math.min(yZ, roomBottom + 3) - 0.6], color: '#98a6c4', lift: 0.4 });
   }
-  const lastRun = runs[runs.length - 1];
-  // the platforms of the campus: GitHub's side (main, the build, the pad), production, the yard
-  if (campus && lastRun) lastRun.x1 = gateX + 1;
-  const side: ZonePlace[] = [];
   const cut = campus && yZ - campusEnd > 4;
   if (campus) {
-    for (const { s, x, w } of places) {
-      const z = ZONE_OF[s.kind];
-      if (!z) continue;
-      const prev = side[side.length - 1];
-      const east = x + GROW * (w / 2 + (s.kind === 'done' ? 2.5 : 1)) + ROAD_GAP / 2;
-      if (prev && prev.id === z[0]) prev.box[2] = east;
-      else side.push({ id: z[0], label: z[1], color: z[2], lift: z[3], box: [prev ? prev.box[2] : gateX + 1, top, east, Math.min(yZ, campusEnd)] });
-    }
-    if (side.length) (side[side.length - 1] as ZonePlace).box[2] = cx1;
+    for (const z of side) [z.box[1], z.box[3]] = [top, Math.min(yZ, campusEnd)];
     const cloud = side[0];
     if (cloud) cloud.sign = [cloud.box[2] - 14, 0, campusEnd - 0.8];
     // what is south of the campus: the rows of longer belts
     if (cut) zones.push({ id: 'south', label: '', box: [lastRun?.x0 ?? gateX + 1, campusEnd, cx1, yZ], color: '#b9c3d8', lift: 0.4 });
-  } else if (lastRun) lastRun.x1 = hallBox ? Math.max(lastRun.x1, cx0) : Math.max(lastRun.x1, end + 1.5, gateX + 2);
+  }
   // the platforms after the room are named by their stations' chips (no sign of their own: less to read)
   // the gate's own platform ends with the campus, so a close-up of the release frames the release
   for (const r of runs) {
@@ -448,8 +458,12 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   }
   const prodZ = ZONE_OF.prod as [string, string, string, number];
   zones.push(...side);
-  if (rowB) zones.push({ id: 'yard', label: '外部服务', box: [hx0, yZ, campus ? cx1 : lastRun ? lastRun.x1 : cx0, deep], color: '#aab6cc', lift: 0.35 });
-  if (hallBox && !campus) zones.push({ id: prodZ[0], label: prodZ[1], box: zBox(lastRun ? lastRun.x1 : cx0, Math.max(cx1, (lastRun ? lastRun.x1 : cx0) + sizeOf(houseFoot(hallBox))[0] + 14), true), color: prodZ[2], lift: prodZ[3] });
+  if (rowB) zones.push({ id: 'yard', label: '外部服务', box: [hx0, yZ, yardX1, deep], color: '#aab6cc', lift: 0.35 });
+  if (hallBox && !campus) {
+    // east of the last island, and of the machine room when no step follows it
+    const x0 = lastRun ? lastRun.x1 : Math.max(cx0, room?.x1 ?? cx0);
+    zones.push({ id: prodZ[0], label: prodZ[1], box: zBox(x0, Math.max(cx1, x0 + sizeOf(houseFoot(hallBox))[0] + 14), true), color: prodZ[2], lift: prodZ[3] });
+  }
 
   // building lots: rooms of row A, services of the strip, the production hall in the corner
   const lots: NonNullable<Layout['lots']> = [...lotA, ...lotB];
@@ -466,23 +480,14 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       box.splice(0, 4, x - w / 2, z - d / 2, x + w / 2, z + d / 2);
     });
   };
-  const floor = zone('bench')!.box;
-  const benchSize = sizeOf(benchBox(0, 0));
-  spread(floor, grid(floor, benches, benchSize)).flat().forEach(([x, z], i) => {
+  spread(zone('bench')!.box, benchRows).flat().forEach(([x, z], i) => {
     const b = benchBox(0, 0);
     benchSlots[i] = [x - (b[0] + b[2]) / 2, 0, z - (b[1] + b[3]) / 2];
   });
   const meet = zone('meet');
   if (meet) spread(meet.box, meetSlots.map(() => [sizeOf(roomBox(0, 0, 0.7))])).forEach(([at], i) => (meetSlots[i] = [at![0], 0, at![1]]));
-  // the test room and acceptance: side by side on the floor in front of the belts of their island
-  for (const z of zones) {
-    const on = lotA.filter((l) => (l.box[0] + l.box[2]) / 2 > z.box[0] && (l.box[0] + l.box[2]) / 2 < z.box[2] && z.id !== 'yard');
-    if (!on.length) continue;
-    const from = ((z.box[0] + z.box[2]) / 2 >= gateX - 1 ? southZ : zMax) + south;
-    even([z.box[0], from, z.box[2], z.box[3]], on, [on.map((l) => sizeOf(houseFoot(l.box)))]);
-  }
   const yard = zone('yard');
-  if (yard) even(yard.box, lotB, Array.from({ length: Math.ceil(lotB.length / perRow) }, (_, r) => lotB.slice(r * perRow, (r + 1) * perRow).map((l) => sizeOf(houseFoot(l.box)))));
+  if (yard) even(yard.box, lotB, yardRows);
   const prodFloor = zone('prod');
   if (prodFloor && hallBox && !campus) {
     even(prodFloor.box, [{ box: hallBox }]);
