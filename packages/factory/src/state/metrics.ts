@@ -29,7 +29,7 @@ const SPECS: Spec[] = [
   { id: 'rework', unit: 'pct', agg: 'pct', op: '<=', v: 25, levers: [I('sent_back'), S('acceptance_scenarios')] },
   { id: 'verify_first_pass', unit: 'pct', agg: 'pct', op: '>=', v: 80, levers: [I('sent_back'), S('acceptance_scenarios')] },
   { id: 'throughput', unit: 'per_day', agg: 'sum', levers: [S('ceiling'), I('backlog_ready')] },
-  { id: 'lead_time', unit: 'min', agg: 'median', op: '<=', v: 120, levers: [I('longest_open'), S('ceiling')] },
+  { id: 'lead_time', unit: 'min', agg: 'median', op: '<=', v: 20, levers: [I('longest_open'), S('ceiling')] },
 ];
 const add = (xs: number[]): number => xs.reduce((a, x) => a + x, 0);
 const value = (a: Agg, xs: number[]): number | null => (xs.length === 0 ? null : a === 'median' ? r1(median(xs) as number) : a === 'pct' ? r1((100 * add(xs)) / xs.length) : add(xs));
