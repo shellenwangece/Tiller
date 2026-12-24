@@ -195,6 +195,8 @@ const handles = (w: WorkerInput): boolean => w.kind !== 'lead' && !w.meeting;
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
+const TAG_SCALE = 0.55;
+const TAG_MAX = 1.2;
 /** This much floor in front of a platform's cabinets holds its sign. */
 const BARE = 10;
 /** The edge colour of a machine's platform and of its sign, by its place. */
@@ -230,8 +232,8 @@ export class World {
   private readonly crates = new Map<string, Crate>();
   private readonly beaconPins = new Map<string, { pin: Pin; x: number; y: number; z: number; p: number }>();
   K = 1;
-  /** Label zoom: the page scales the stage as a whole, so labels are enlarged until their text is 10 px or more on screen. */
-  private ls = 1;
+  /** Label scale: tags are tiny at the framed view and grow with the user's zoom (user, 2026-12-24). */
+  private ls = TAG_SCALE;
   readonly reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   private cx = 0;
   private cy = 0;
@@ -407,7 +409,16 @@ export class World {
     const r = this.root.getBoundingClientRect();
     this.zoomAt(this.user.k * f, r.left + r.width / 2, r.top + r.height / 2);
   }
+  private stageFit(): number {
+    return Math.max(1, 10.2 / (12 * this.scale()));
+  }
+  private scaleTags(): void {
+    this.ls = this.stageFit() * Math.min(TAG_MAX, TAG_SCALE * Math.max(1, this.user.k));
+    this.root.style.setProperty('--ls', this.ls.toFixed(3));
+    this.measure = true;
+  }
   private moved(): void {
+    this.scaleTags();
     if (this.o.touch) {
       // the plant never leaves the picture; at its own size it stands where it was framed
       const f = this.framed();
@@ -654,10 +665,9 @@ export class World {
     this.root.style.height = `${this.H}px`;
     this.cv.style.width = `${this.W}px`;
     this.cv.style.height = `${this.H}px`;
-    this.ls = Math.max(1, 10.2 / (12 * this.scale()));
-    this.root.style.setProperty('--ls', this.ls.toFixed(3));
-    this.root.classList.toggle('tw-lo', this.ls > 1.25);
-    this.measure = true;
+    // a stage shrunk by its page keeps the same size on screen
+    this.root.classList.toggle('tw-lo', this.stageFit() > 1.25);
+    this.scaleTags();
     this.BS = Math.min(2, Math.max(1, this.scale() * (globalThis.devicePixelRatio || 1)));
     const w = Math.round(this.W * this.BS);
     const h = Math.round(this.H * this.BS);
@@ -677,6 +687,7 @@ export class World {
   setView(id: string): void {
     this.viewId = id;
     this.user = { k: 1, dx: 0, dy: 0 };
+    this.scaleTags();
     this.moved();
   }
 
