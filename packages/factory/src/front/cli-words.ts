@@ -83,7 +83,7 @@ const HELP: Record<string, [string, string][]> = {
   factory: [['create --name NAME [--id ID] | factory list', 'a new factory: a folder with settings.json to fill in; or the ones there are'], ['rename FACTORY --to NAME', 'the name people see; the old one goes on working']],
   project: [['list | add NAME --repo REPO[,REPO] [--dry-run] | remove NAME [--dry-run]', 'show some repositories as a project of their own; --dry-run lists the cards it is about']],
   card: [
-    ["new --text T --verify V [--priority P1] [--goal G] [--labels a,b] [--depends-on K,K] [--deploy none] [--repo web] | card change ITEM ... | card drop|reopen ITEM --reason R | card retry ITEM", 'a card from a terminal, by the page\'s own rules; --text-file, --verify-file, --reason-file F read a file, - reads stdin'],
+    ["new --text T --verify V [--priority P1] [--goal G] [--labels a,b] [--depends-on K,K --depends-why TEXT] [--deploy none] [--repo web] | card change ITEM ... | card drop|reopen ITEM --reason R | card retry ITEM", 'a card from a terminal, by the page\'s own rules; --text-file, --verify-file, --reason-file F read a file, - reads stdin'],
     ["change ITEM --hold 'WHY' | card change ITEM --hold none", 'put a card on hold: no builder starts on it, whatever is answered or merged; or release it'],
     ["ask ITEM --question Q [--options 'A|B' [--then 'go|drop']] | card answer ITEM --text T [--go-on] | card withdraw ITEM", 'put one question to the user (again: reword it), write down what they answered in chat, or take it back; --then says what each choice does (go, drop, - for none), every other answer on the page comes to the inbox'],
     ['tell ITEM --text T', 'words for the worker of a card, given to it when its turn ends'],

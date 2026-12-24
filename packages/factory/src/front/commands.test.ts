@@ -1,3 +1,4 @@
+// why-long: the card commands share one home and one log, set up once; each test is a few lines on it.
 // What the page and the command line can do to cards, goals, questions and the chat: the rules of the old Tiller, on the
 // new log. Every command sent twice does its thing once.
 import { existsSync, readFileSync } from 'node:fs';
@@ -86,6 +87,13 @@ describe('cards', () => {
     expect((await cli('drive/edit_item', { item: card, priority: 'P1' })).status).toBe(200);
     await cli('drive/record_answer', { item: card, text: 'the red one', go_on: true });
     expect((await cli('drive/retry_item', { item: card })).status).toBe(200);
+  });
+  test('a card is chained to another only with what it takes over from it', async () => {
+    const first = await newCard();
+    const next = await newCard();
+    expect(await cli('drive/edit_item', { item: next, depends_on: [first] })).toMatchObject({ status: 409, body: { code: 'say_why' } });
+    expect((await cli('drive/edit_item', { item: next, depends_on: [first], depends_why: 'reads the table it adds' })).status).toBe(200);
+    expect((await cli('drive/edit_item', { item: next, depends_on: [] })).status).toBe(200);
   });
   test('sent back only when it was accepted; dropped only while nothing of it is merged', async () => {
     const card = await newCard();

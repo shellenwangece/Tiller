@@ -51,7 +51,7 @@ function waits(verify: string): Answer | undefined {
 const words = (x: unknown): x is string[] => Array.isArray(x) && x.every(isText);
 
 /** The fields a body sets, checked in one place for a new card and for a change; or what is wrong and what to write instead. */
-function fields(log: Log, s: Settings, b: Body, on?: string): Write[] | Answer {
+function fields(log: Log, s: Settings, b: Body, who: Caller, on?: string): Write[] | Answer {
   const out: Write[] = [];
   if (b.priority !== undefined) {
     if (typeof b.priority !== 'string' || !/^P[0-3]$/.test(b.priority)) return bad('priority is P0, P1, P2 or P3');
@@ -71,6 +71,9 @@ function fields(log: Log, s: Settings, b: Body, on?: string): Write[] | Answer {
     const unknown = b.depends_on.find((k) => !cardOf(log, k));
     if (unknown !== undefined) return noCard(log, unknown);
     if (on && b.depends_on.includes(on)) return bad(`depends_on is a list of other card keys: ${on} cannot wait for itself`);
+    // A card that waits stands still while slots are free, and cards were chained only to keep two workers off the same
+    // files (REQ-710 to 714, 12-24): the coordinator says what this one takes over from the other.
+    if (b.depends_on.length && who.from === 'cli' && !who.token && !isText(b.depends_why)) return no(409, 'say_why', 'a card waits for another only when it needs what that one makes: say what with --depends-why TEXT. Touching the same files is no reason, leave --depends-on out then');
     out.push({ name: 'depends_on', value: b.depends_on });
   }
   if (b.deploy !== undefined) {
@@ -108,7 +111,7 @@ export function cardCommands(d: CardDeps) {
     if (who.from === 'cli' && !verify) return bad('a card needs a Verify line: what must hold when it is done, one clause per line or ;');
     const late = waits(verify);
     if (late) return late;
-    const set = fields(log, settings, b);
+    const set = fields(log, settings, b, who);
     if (!Array.isArray(set)) return set;
     const src = `new_item:${b.request}`;
     const text = scrub(b.text.trim()).text;
@@ -129,10 +132,10 @@ export function cardCommands(d: CardDeps) {
 
   async function edit(b: Body, who: Caller): Promise<Answer> {
     if (!cardOf(log, b.item)) return noCard(log, b.item);
-    const other = Object.keys(b).find((k) => !['item', 'request', 'acceptance', ...FIELDS].includes(k));
+    const other = Object.keys(b).find((k) => !['item', 'request', 'acceptance', 'depends_why', ...FIELDS].includes(k));
     if (other !== undefined) return bad(`${other} cannot be changed: only ${FIELDS.join(', ')} and acceptance can. A state is never set, it follows from what happened`);
     const card = b.item as string;
-    const set = fields(log, settings, b, card);
+    const set = fields(log, settings, b, who, card);
     if (!Array.isArray(set)) return set;
     if (b.acceptance !== undefined) {
       const verify = splitVerify(scrub(String(b.acceptance)).text).join('\n');

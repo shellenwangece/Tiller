@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { command, only, Usage, type Call, type Opt } from './cli-words.ts';
 
-const FIELDS = ['verify', 'verify-file', 'priority', 'goal', 'labels', 'depends-on', 'deploy', 'repo', 'hold'];
+const FIELDS = ['verify', 'verify-file', 'priority', 'goal', 'labels', 'depends-on', 'depends-why', 'deploy', 'repo', 'hold'];
 const ACTIONS: Record<string, { name: string; opts: string[] }> = {
   retry: { name: 'retry_item', opts: [] }, new: { name: 'new_item', opts: ['text', 'text-file', ...FIELDS] }, change: { name: 'edit_item', opts: FIELDS }, drop: { name: 'drop_item', opts: ['reason', 'reason-file'] }, reopen: { name: 'reopen_item', opts: ['reason', 'reason-file'] },
   ask: { name: 'ask_user', opts: ['question', 'question-file', 'options', 'then', 'kind', 'not-decided'] }, answer: { name: 'record_answer', opts: ['text', 'text-file', 'go-on'] }, withdraw: { name: 'withdraw_question', opts: [] }, tell: { name: 'follow_up', opts: ['text', 'text-file'] },
@@ -63,7 +63,7 @@ function bodyOf(action: string, item: string | undefined, opt: Opt, stdin: Stdin
     }
   }
   const verify = textOf(opt, 'verify', stdin);
-  const fields = Object.fromEntries(Object.entries({ priority: word('priority'), goal: word('goal'), labels: list('labels'), depends_on: list('depends-on'), deploy: word('deploy'), repo: word('repo'), hold: word('hold') }).filter(([, v]) => v !== undefined));
+  const fields = Object.fromEntries(Object.entries({ priority: word('priority'), goal: word('goal'), labels: list('labels'), depends_on: list('depends-on'), deploy: word('deploy'), repo: word('repo'), hold: word('hold'), depends_why: word('depends-why') }).filter(([, v]) => v !== undefined));
   if (action === 'change') {
     const body = { ...fields, ...(verify === undefined ? {} : { acceptance: verify }) };
     if (!Object.keys(body).length) throw new Usage(`nothing to change: give ${FIELDS.map((x) => `--${x}`).join(', ')}`);
