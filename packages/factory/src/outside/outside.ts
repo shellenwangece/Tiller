@@ -281,9 +281,14 @@ export class Reader implements Outside {
   async arrivals(): Promise<void> {
     const builds = this.o.log.all(`SELECT ref AS env, data ->> 'repo' AS repo, data ->> 'sha' AS build, max(pos) AS pos FROM event WHERE kind = 'build' GROUP BY ref`);
     for (const { env, repo, build } of builds) {
-      const there = new Set(this.o.log.all(`SELECT data ->> 'merge' AS m FROM event WHERE kind = 'arrived' AND ref = ?`, env as string).map((r) => r.m));
+      const there = this.o.log.all(`SELECT data ->> 'merge' AS m, data ->> 'build' AS build FROM event WHERE kind = 'arrived' AND ref = ?`, env as string);
+      const seen = new Set(there.map((r) => String(r.m)));
+      const held = new Set(there.filter((r) => r.build === build).map((r) => String(r.m)));
+      // a test site counts by what runs on it now: each version is asked again for the merges of cards that are not done
+      const site = this.o.log.one(`SELECT 1 AS x FROM repo WHERE test_site = ?`, env as string);
+      const again = new Set(site ? this.o.log.all(`SELECT p.merge_sha AS m FROM card_pull p JOIN card c ON c.card = p.card WHERE p.merge_sha IS NOT NULL AND c.state NOT IN ('done', 'dropped')`).map((r) => String(r.m)) : []);
       const merged = this.o.log.all(`SELECT DISTINCT data ->> 'merge' AS m FROM event WHERE kind = 'pull' AND data ->> 'state' = 'merged' AND data ->> 'repo' = ? ORDER BY pos DESC`, repo as string);
-      const open = merged.map((r) => String(r.m)).filter((m) => m !== 'null' && !there.has(m)).slice(0, 500);
+      const open = merged.map((r) => String(r.m)).filter((m) => m !== 'null' && !held.has(m) && (!seen.has(m) || again.has(m))).slice(0, 500);
       if (open.length) await this.ask(`arrived:${env}`, 120_000, { repo: String(repo), build: String(build), merges: open });
     }
   }

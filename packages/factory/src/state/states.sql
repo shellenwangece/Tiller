@@ -38,6 +38,11 @@ CREATE TEMP VIEW card_pull AS
 
 CREATE TEMP VIEW arrived AS
   SELECT ref AS env, data ->> 'merge' AS merge_sha, min(at) AS at FROM event WHERE kind = 'arrived' GROUP BY 1, 2;
+-- What the version that runs there now holds. `arrived` is what ran there once: a rollback or another deploy can take a merge
+-- away again. An environment of which no version was ever read has only that.
+CREATE TEMP VIEW runs_now AS
+  SELECT a.ref AS env, a.data ->> 'repo' AS repo, a.data ->> 'merge' AS merge_sha FROM event a WHERE a.kind = 'arrived'
+    AND a.data ->> 'build' = coalesce((SELECT b.data ->> 'sha' FROM event b WHERE b.kind = 'build' AND b.ref = a.ref AND b.data ->> 'repo' = a.data ->> 'repo' ORDER BY b.pos DESC LIMIT 1), a.data ->> 'build');
 
 -- Branches that hold commits in no merge yet, and since when. ref: `repo:branch`. After a squash merge the commits are not in
 -- the base, and the last look at the branch can be older than the merge: a head that a pull request merged holds nothing.
@@ -62,7 +67,7 @@ CREATE TEMP VIEW any_merge AS
   SELECT r.card, p.ref, p.repo, p.merge_sha, p.merged_at AS at, p.merged_pos AS pos, p.merged_pos > max(r.start, r.created) AS now,
     CASE WHEN s.production IS NULL THEN 1 ELSE EXISTS (SELECT 1 FROM arrived a WHERE a.env = s.production AND a.merge_sha = p.merge_sha) END AS in_production,
     CASE WHEN s.test_site IS NULL OR EXISTS (SELECT 1 FROM field f WHERE f.card = r.card AND f.name = 'deploy' AND f.value = 'none') THEN 1
-      ELSE EXISTS (SELECT 1 FROM arrived a WHERE a.env = s.test_site AND a.merge_sha = p.merge_sha) END AS on_test
+      ELSE EXISTS (SELECT 1 FROM runs_now a WHERE a.env = s.test_site AND a.merge_sha = p.merge_sha) END AS on_test
   FROM round r JOIN now_pull p ON p.card = r.card AND p.state = 'merged' LEFT JOIN repo s ON s.repo = p.repo;
 CREATE TEMP VIEW last_verdict AS
   SELECT card, data, max(pos) AS pos FROM event WHERE kind = 'verdict' GROUP BY card;

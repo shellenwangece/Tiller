@@ -202,11 +202,11 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     commands,
     views: { meta: () => ({ ...meta(), ...switcher() }), decisions: q.decisions, 'cockpit.needs_you': q.needsYou, talk: () => talkView(log, waker.view()), rulings: () => rulingsView(log), ro: () => phoneView() },
     of: (project) => ({ meta: () => metaOf(project), decisions: () => decisionsOf(project), 'cockpit.needs_you': () => needsOf(project), rulings: () => rulingsOfProject(project), ro: () => phoneView(project) }),
-    reads: { meta: ['setting', 'lease', 'lease_end', 'card', 'field', 'question', 'answer', 'wait', 'wait_end', 'verdict', 'dropped', 'arrived', 'pull'], talk: TALK, rulings: ['ruling'] },
+    reads: { meta: ['setting', 'lease', 'lease_end', 'card', 'field', 'question', 'answer', 'wait', 'wait_end', 'verdict', 'dropped', 'arrived', 'build', 'pull'], talk: TALK, rulings: ['ruling'] },
     doers: { 'coordinator.wake': waker.wake, 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
     rounds: [
       { name: 'files', every_ms: 15_000, on: WRITES_FILES, run: () => files.write() },
-      { name: 'cards.json', every_ms: 60_000, on: ['verdict', 'pull', 'arrived', 'lease', 'lease_end'], run: () => files.writeCards() },
+      { name: 'cards.json', every_ms: 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },
       { name: 'waits', every_ms: 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
       { name: 'coordinator', every_ms: 15_000, on: ['message', 'answer', 'alert'], run: () => waker.round() },
       { name: 'heartbeat', every_ms: 60_000, run: () => beat.ping() },
@@ -217,4 +217,4 @@ export function makeFront(env: Env, d: FrontDeps): Part {
 
 const LABEL: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 const PHONE_READS = ['stations', 'items','lists', 'goals', 'alerts', 'waits', 'metrics', 'line_station_counts', 'lines', 'step_sources', 'release_journey', 'release', 'quota', 'ci', 'needs_you', 'done_today', 'done_yesterday', 'p0_open', 'lead_time_median_min', 'first_time_right_pct', 'runners', 'tokens'] as const;
-const WRITES_FILES = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'arrived', 'question', 'answer', 'wait', 'wait_end', 'message', 'alert', 'setting'] as const;
+const WRITES_FILES = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'arrived', 'build', 'question', 'answer', 'wait', 'wait_end', 'message', 'alert', 'setting'] as const;

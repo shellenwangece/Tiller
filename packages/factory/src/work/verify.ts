@@ -66,8 +66,10 @@ function judge(d: VerifyDeps, b: Asked, who: Caller): Ready | string {
   const env = sites[0];
   if (b.env !== undefined && b.env !== env) return env ? `it is checked on ${env}, not on ${b.env}` : 'it needs no test site: leave out --env';
   if (env && card.on_test !== 1) return `${env} does not run a build with the merge yet`;
-  const build = env ? log.latest('build', { ref: env })?.data.sha : undefined;
-  const at = env ? log.all(`SELECT a.at FROM arrived a WHERE a.env = ? AND a.merge_sha IN (SELECT merge_sha FROM merged WHERE card = ?)`, env, b.item).map((r) => String(r.at)) : [];
+  const runs = env ? log.latest('build', { ref: env }) : undefined;
+  const build = runs?.data.sha;
+  // when the merges got there, and when the version that runs now did: a rollback or a new deploy makes older checks stale
+  const at = env ? [...log.all(`SELECT a.at FROM arrived a WHERE a.env = ? AND a.merge_sha IN (SELECT merge_sha FROM merged WHERE card = ?)`, env, b.item).map((r) => String(r.at)), ...(runs ? [runs.at] : [])] : [];
   return { attempt: caller.attempt, merges, verify, clauses, ...(env ? { env } : {}), ...(build ? { build } : {}), since: [...merged.map((m) => String(m.at)), ...at].sort().at(-1) ?? '' };
 }
 

@@ -36,7 +36,7 @@ export function makeWork(o: WorkOptions): { effects: EffectPort; attempts: Worke
     },
     doers: attempts.doers(),
     commands: { ...driveCommands({ ...seen, live: o.mode === 'live' }), ...verifyCommands({ log: o.log, settings: o.settings, workers: attempts, home: o.home, run }) },
-    rounds: [{ name: 'dispatch', every_ms: 5_000, on: ['card', 'field', 'pull', 'arrived', 'lease_end', 'verdict', 'sent_back', 'wait_end', 'answer', 'setting', 'review', 'run'], run: () => dispatcher.round() }],
+    rounds: [{ name: 'dispatch', every_ms: 5_000, on: ['card', 'field', 'pull', 'arrived', 'build', 'lease_end', 'verdict', 'sent_back', 'wait_end', 'answer', 'setting', 'review', 'run'], run: () => dispatcher.round() }],
   };
   effects.register(part.doers ?? {});
   return { effects, attempts, dispatcher, part };

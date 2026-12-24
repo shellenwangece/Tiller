@@ -116,7 +116,7 @@ export class Builds {
     const repo = this.repos.find((r) => r.id === repoId);
     if (!repo) throw new Refused(`no such repository: ${repoId}`);
     const held = await this.history(repo, build);
-    return merges.filter((m) => held.has(m)).map((merge) => ({ kind: 'arrived', ref: env, src: `arrived:${env}:${merge}`, data: { repo: repoId, merge, build } }));
+    return merges.filter((m) => held.has(m)).map((merge) => ({ kind: 'arrived', ref: env, src: `arrived:${env}:${merge}:${build}`, data: { repo: repoId, merge, build } }));
   }
 }
 

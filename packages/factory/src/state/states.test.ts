@@ -43,6 +43,20 @@ describe('the six states', () => {
     expect(after(...DONE.slice(0, 4))).toMatchObject({ queue: [], labels: ['needs_test_site'] });
     expect(after(...DONE.slice(0, 5)).queue).toEqual(['verify']);
   });
+  test('the test site counts by the version it runs now, not by one it ran before', () => {
+    const version = (c: string): EventIn => ({ kind: 'build', ref: 'staging', data: { repo: REPO, sha: sha(c) } });
+    const holds = (c: string): EventIn => ({ kind: 'arrived', ref: 'staging', data: { repo: REPO, merge: sha('b'), build: sha(c) } });
+    const merged = [...DONE.slice(0, 4), version('d'), holds('d')];
+    const gone = { state: 'to_verify', labels: ['needs_test_site'], queue: [] };
+    expect(after(...merged).queue).toEqual(['verify']);
+    // another version, and nothing says that it holds the merge
+    expect(after(...merged, version('e'))).toEqual(gone);
+    // deployed again with the merge
+    expect(after(...merged, version('e'), version('f'), holds('f')).queue).toEqual(['verify']);
+    // rolled back to a version that held it, then to one that never did
+    expect(after(...merged, version('e'), version('d')).queue).toEqual(['verify']);
+    expect(after(...merged, version('e'), version('d'), version('e'))).toEqual(gone);
+  });
   test('a failed clause sends the card back, and the old pull request does not count again', () => {
     expect(after(...DONE.slice(0, 6), verdict(false), end('v', 'handed_over'))).toMatchObject({ state: 'to_start', queue: ['build'] });
   });

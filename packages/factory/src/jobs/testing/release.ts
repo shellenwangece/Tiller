@@ -46,7 +46,7 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
   const runOf = (sha: string, what: 'check' | 'deploy', state: 'green' | 'red' | 'running', branch = 'dev'): void => put({ kind: 'run', ref: `me/web:${++n}`, data: { repo: 'me/web', workflow: what, branch, sha, state, what } });
   const build = (env: string, sha: string): void => {
     put({ kind: 'build', ref: env, data: { repo: 'me/web', sha } });
-    for (const p of log.all(`SELECT merge_sha FROM pull WHERE merge_sha IS NOT NULL`)) if (!/^f+$/.test(sha) && git('rev-list', sha).includes(String(p.merge_sha))) put({ kind: 'arrived', ref: env, src: `${env}:${p.merge_sha}`, data: { repo: 'me/web', merge: String(p.merge_sha), build: sha } });
+    for (const p of log.all(`SELECT merge_sha FROM pull WHERE merge_sha IS NOT NULL`)) if (!/^f+$/.test(sha) && git('rev-list', sha).includes(String(p.merge_sha))) put({ kind: 'arrived', ref: env, src: `${env}:${p.merge_sha}:${sha}`, data: { repo: 'me/web', merge: String(p.merge_sha), build: sha } });
   };
   const github = {
     holds: async (_: string, __: string, sha: string) => (hub.calls.push('holds'), hub.merge !== '' && sha !== hub.merge),

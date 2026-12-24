@@ -133,10 +133,15 @@ export function whereIs(log: Log, words: string, lang: 'zh' | 'en', holders: Rea
   const pulls = card ? log.all('SELECT * FROM card_pull WHERE card = ? ORDER BY at', card) : n ? log.all(`SELECT * FROM pull WHERE ref LIKE '%#' || ?`, n) : /^[0-9a-f]{7,40}$/i.test(s) ? log.all(`SELECT * FROM pull WHERE merge_sha LIKE ?1 || '%' OR head LIKE ?1 || '%'`, s.toLowerCase()) : [];
   const state = card ? (log.one('SELECT state FROM card WHERE card = ?', card)?.state as State | undefined) : undefined;
   if (!pulls.length && !state) return { known: false, text: zh ? `${s}：没有找到它的卡、PR 或提交` : `${s}: no card, pull request or commit of that name` };
-  const said = (x: boolean | undefined): string => (x === undefined ? (zh ? '不用' : 'not needed') : x ? (zh ? '在' : 'yes') : zh ? '不在' : 'no');
-  const at = (p: Record<string, unknown>, site: 'test_site' | 'production'): boolean | undefined => {
+  // `before`: it ran there once, and nothing says that the version there now holds it
+  type There = boolean | 'before' | undefined;
+  const said = (x: There): string => (x === undefined ? (zh ? '不用' : 'not needed') : x === 'before' ? (zh ? '到过，现在的版本未确认' : 'was there, not known of the version now') : x ? (zh ? '在' : 'yes') : zh ? '不在' : 'no');
+  const at = (p: Record<string, unknown>, site: 'test_site' | 'production'): There => {
     const env = log.one(`SELECT ${site} AS env FROM repo WHERE repo = ?`, String(p.repo))?.env;
-    return env ? !!(p.merge_sha && log.one('SELECT 1 AS x FROM arrived WHERE env = ? AND merge_sha = ?', env, String(p.merge_sha))) : undefined;
+    if (!env) return undefined;
+    const has = (view: 'arrived' | 'runs_now'): boolean => !!(p.merge_sha && log.one(`SELECT 1 AS x FROM ${view} WHERE env = ? AND merge_sha = ?`, env, String(p.merge_sha)));
+    // production keeps what was released: only the test site is judged by its version
+    return site === 'test_site' && has('arrived') && !has('runs_now') ? 'before' : has('arrived');
   };
   const lines = pulls.map((p) => `  ${p.ref} ${p.merge_sha ? String(p.merge_sha).slice(0, 12) : ''} · ${zh ? `合并：${p.state === 'merged' ? '是' : '没有'}，测试站：${said(at(p, 'test_site'))}，生产：${said(at(p, 'production'))}` : `merged: ${p.state === 'merged' ? 'yes' : 'no'}, test site: ${said(at(p, 'test_site'))}, production: ${said(at(p, 'production'))}`}`);
   const read = log.one(`SELECT max(answered_at) AS at FROM seen`)?.at;

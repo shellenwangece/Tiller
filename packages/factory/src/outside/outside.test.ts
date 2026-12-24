@@ -243,7 +243,25 @@ describe('the process', () => {
     await waitFor(() => child.got.length === 3);
     expect(child.got[2]?.merges).toEqual([sha('c')]);
   });
-  test('the real one starts, reads this machine and ends with us', { timeout: SPAWN_TIMEOUT }, async () => {
+  test('each version of a test site is asked for the merges of cards that wait; a rollback is known already', async () => {
+    const { reader, children, log, take } = setup();
+    reader.open();
+    const child = children[0] as FakeChild;
+    const build = (c: string): EventIn => ({ kind: 'build', ref: 'staging', data: { repo: 'acme/web', sha: sha(c) } });
+    const held = (merge: string, c: string): EventIn => ({ kind: 'arrived', ref: 'staging', src: `${merge}:${c}`, data: { repo: 'acme/web', merge: sha(merge), build: sha(c) } });
+    take([{ kind: 'setting', ref: 'repo:acme/web', data: { by: 'tiller', value: { local: false, production: null, test_site: 'staging' } } },
+      { kind: 'card', card: 'A-1', data: { by: 'person' } }, { kind: 'card', card: 'A-2', data: { by: 'person' } }, { kind: 'dropped', card: 'A-2', data: { by: 'person', reason: 'no' } },
+      pull({ state: 'merged', merge: sha('b'), cards: ['A-1'], branch: 'a-1-1' }), pull({ state: 'merged', merge: sha('c'), cards: ['A-2'], branch: 'a-2-1' }, undefined, 'acme/web#2'),
+      build('d'), held('b', 'd'), held('c', 'd'), build('e')]);
+    void reader.arrivals().catch(() => undefined);
+    await waitFor(() => child.got.length === 2);
+    expect(child.got[1]).toMatchObject({ build: sha('e'), merges: [sha('b')] });
+    // rolled back: what that version holds was asked before
+    log.append(build('d'));
+    await reader.arrivals();
+    expect(child.got).toHaveLength(2);
+  });
+  test('the real one starts, reads this machine and ends with us',{ timeout: SPAWN_TIMEOUT }, async () => {
     const { log, options, faults } = setup();
     const settings = { ...SETTINGS, repos: [], outside: { agents: { claude_code: false, codex: false } } } as unknown as Settings;
     const { outside: reader, close } = makeOutside({ ...options, settings, home: makeTemp('reader') } as unknown as Env);

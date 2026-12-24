@@ -8,7 +8,7 @@ import { EventLog } from './log.ts';
 const sha = (n: number): string => n.toString(16).padStart(40, '0');
 const REPOS = ['acme/web', 'local/tool'];
 const CARDS = ['A-1', 'A-2', 'A-3'];
-const KINDS = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'branch', 'arrived', 'setting', 'question', 'answer', 'wait', 'reading'] as const satisfies readonly Kind[];
+const KINDS = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'branch', 'arrived', 'build', 'setting', 'question', 'answer', 'wait', 'reading'] as const satisfies readonly Kind[];
 /** Small numbers that each kind reads as it likes. */
 type Ev = { k: (typeof KINDS)[number]; c: number; x: number; y: number; z: number; at: number };
 
@@ -32,6 +32,7 @@ function event({ k, c, x, y, z, at }: Ev): EventIn {
       case 'review': return { kind: k, ref, data: { head: sha(z % 2), ok: x > 1, text: '', by: 'coordinator' } };
       case 'branch': return { kind: k, ref: `${repo}:b${y % 2}`, data: { repo, head: sha(z), unmerged: x > 1, cards: some } };
       case 'arrived': return { kind: k, ref: x ? 'staging' : 'production', data: { repo, merge: sha(y % 2), build: sha(9) } };
+      case 'build': return { kind: k, ref: x % 2 ? 'staging' : 'production', data: { repo, sha: sha(y % 2 ? 9 : 8) } };
       case 'setting': return { kind: k, ref: `repo:${repo}`, data: { by: 'tiller', value: { local: x > 1, production: y ? 'production' : null, test_site: z % 2 ? 'staging' : null } } };
       case 'question': return { kind: k, card, ref: 'q', data: { kind: 'answer', by: 'coordinator', text: 'x' } };
       case 'answer': return { kind: k, ref: 'q', data: { by: 'person', outcome: 'answer' } };
@@ -74,6 +75,7 @@ const MOVES: Record<string, [before: EventIn[], event: EventIn]> = {
   pull: [[], pull('open')], 'pull that is linked': [[own({ kind: 'link', card: 'A-1', ref: `${web}#1`, data: { on: true, by: 'person' } })], pull('open', [])], 'pull that changes hands': [[pull('open')], pull('open', ['A-2'])],
   link: [[pull('open', [])], own({ kind: 'link', card: 'A-1', ref: `${web}#1`, data: { on: true, by: 'person' } })], review: [[pull('open')], own({ kind: 'review', ref: `${web}#1`, data: { head: sha(1), ok: false, text: '', by: 'coordinator' } })],
   branch: [[], own({ kind: 'branch', ref: `${web}:b`, data: { repo: web, head: sha(3), unmerged: true, cards: ['A-1'] } })], arrived: [[repo('production'), pull('merged')], own({ kind: 'arrived', ref: 'production', data: { repo: web, merge: sha(2), build: sha(4) } })],
+  build: [[repo('production'), pull('merged'), own({ kind: 'arrived', ref: 'staging', data: { repo: web, merge: sha(2), build: sha(4) } })], own({ kind: 'build', ref: 'staging', data: { repo: web, sha: sha(5) } })],
   setting: [[repo('production'), pull('merged')], repo(null)],
 };
 test.each(Object.entries(MOVES))('%s moves its card, and the table knows', (_name, [before, event_]) => {

@@ -23,7 +23,7 @@ const COPIES = [['now_pull', 'card_pull'], ['now_merge', 'any_merge'], ['now_ver
  * these events and those in `moved` is enough. copies.test.ts holds it against judging all of them.
  */
 const OF_CARD: ReadonlySet<Kind> = new Set<Kind>(['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict']);
-const OF_COPY: ReadonlySet<Kind> = new Set<Kind>(['pull', 'link', 'review', 'branch', 'arrived', 'setting']);
+const OF_COPY: ReadonlySet<Kind> = new Set<Kind>(['pull', 'link', 'review', 'branch', 'arrived', 'build', 'setting']);
 const COPIED = /\b(FROM|JOIN)\s+(card|label|still_held|queue|merged|now_\w+)\b/i;
 
 /**
