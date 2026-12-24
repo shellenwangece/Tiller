@@ -143,7 +143,8 @@ export function cardCommands(d: CardDeps) {
     }
     if (who.token && b.hold !== undefined) return no(409, 'no_right', 'an agent does not put a card on hold or take it off');
     // the same hold said again is a new word on it: it counts from now
-    const changed = set.filter((w) => (w.name === 'hold' && w.value) || field(log, card, w.name) !== (Array.isArray(w.value) ? JSON.stringify(w.value) : (w.value ?? '')));
+    // (a release is also a new word on a hold that is in dispute, whichever of the two words arrived last)
+    const changed = set.filter((w) => (w.name === 'hold' && (w.value || log.one('SELECT 1 AS x FROM now_hold WHERE card = ?', card))) || field(log, card, w.name) !== (Array.isArray(w.value) ? JSON.stringify(w.value) : (w.value ?? '')));
     // its worker sits in a worktree of the repository it was started for
     if (changed.some((w) => w.name === 'repo') && log.one('SELECT 1 AS x FROM lease WHERE card = ? AND end_pos IS NULL', card)) return no(409, 'running', `${card} has a running worker in another repository: stop it first`);
     if (changed.length) log.append(...changed.map((w) => put(card, w.name, w.value, who)));

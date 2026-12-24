@@ -22,7 +22,7 @@ function p0Open(log: Log, settings: Settings, repo: string): Set<string> {
   const names = new Set([repo, ...(settings.repos.find((r) => r.id === repo)?.aliases ?? [])]);
   return new Set(log.all(`SELECT c.card, (SELECT value FROM field r WHERE r.card = c.card AND r.name = 'repo') AS repo FROM card c JOIN field f ON f.card = c.card AND f.name = 'priority' AND f.value = 'P0'
       -- nor a hotfix that waits for the person at its gate, or for its way back: that way is a merge of its own
-      WHERE c.state NOT IN ('done', 'to_release', 'dropped') AND NOT EXISTS (SELECT 1 FROM label l WHERE l.card = c.card AND l.label IN ('on_hold', 'waits_for_person', 'asked_you', 'no_verify', 'at_gate', 'needs_backmerge'))`)
+      WHERE c.state NOT IN ('done', 'to_release', 'dropped') AND NOT EXISTS (SELECT 1 FROM label l WHERE l.card = c.card AND l.label IN ('on_hold', 'waits_for_person', 'asked_you', 'no_verify', 'at_gate', 'needs_backmerge', 'facts_conflict'))`)
     .filter((r) => !r.repo || names.has(String(r.repo))).map((r) => String(r.card)));
 }
 const goesFirst = (log: Log, p: Ready, p0: Set<string>): boolean => !p0.size || p.p0 || log.all('SELECT card FROM card_pull WHERE ref = ?', p.ref).some((r) => p0.has(String(r.card)));

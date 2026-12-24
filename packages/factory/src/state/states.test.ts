@@ -298,6 +298,49 @@ describe('the six states', () => {
   });
 });
 
+describe('facts of the same moment', () => {
+  const AT = '2026-01-01T01:00:00.000Z';
+  /** What is shown when `two`, stamped alike by their source, arrive as given and the other way round. */
+  function both(before: EventIn[], two: [EventIn, EventIn]): unknown[] {
+    return [two, [two[1], two[0]]].map((order) => {
+      const log = open();
+      log.append(...timed([...start, ...before]), ...order.map((e) => ({ ...e, at: AT })));
+      const shown = { state: log.one('SELECT state FROM card')?.state, labels: log.all('SELECT label FROM label ORDER BY label').map((r) => r.label), queue: log.all('SELECT role FROM queue').map((r) => r.role) };
+      log.close();
+      return shown;
+    });
+  }
+  const hold = (value: string | null): EventIn => ({ kind: 'field', card: 'A-1', ref: 'hold', data: { value, by: 'person' } });
+  test('a hold and its release: nothing says which came last, so it is a conflict and nobody starts', () => {
+    const [a, b] = both([], [hold('later'), hold(null)]);
+    expect(a).toEqual({ state: 'to_start', labels: ['facts_conflict', 'on_hold'], queue: [] });
+    expect(b).toEqual(a);
+  });
+  test('a pull request seen merged and open: a merge is never taken back, so it is merged', () => {
+    const [a, b] = both([arrived('staging')], [pull('merged'), pull('open')]);
+    expect(a).toEqual({ state: 'to_verify', labels: [], queue: ['verify'] });
+    expect(b).toEqual(a);
+    // and it was open before it was merged: a hold set earlier ends with that work
+    const [c, d] = both([hold('later'), arrived('staging')], [pull('merged'), pull('open')]);
+    expect(d).toEqual(c);
+  });
+  test('two looks at a pull request that nothing puts in order are a conflict', () => {
+    const [a, b] = both([], [pull('open'), pull('closed')]);
+    expect(a).toMatchObject({ labels: ['facts_conflict'], queue: [] });
+    expect(b).toEqual(a);
+  });
+  test('what Tiller itself stores one after the other stays in that order, also within one millisecond', () => {
+    for (const [first, last, labels] of [['later', null, []], [null, 'later', ['on_hold']]] as const) {
+      const log = open();
+      log.append(...start);
+      log.append(hold(first));
+      log.append(hold(last));
+      expect(log.all('SELECT label FROM label').map((r) => r.label)).toEqual(labels);
+      log.close();
+    }
+  });
+});
+
 describe('the log', () => {
   test('the same events in any order of arrival give the same states', async () => {
     const events = timed([...start, lease('build', 'b1'), pull('open'), end('b1', 'handed_over'), pull('merged'), arrived('staging'), verdict(false), pull('open', { head: sha('f') }, `${REPO}#2`), pull('merged', { head: sha('f'), merge: sha('9') }, `${REPO}#2`), arrived('staging', sha('9')), verdict(true, [sha('9')])]);

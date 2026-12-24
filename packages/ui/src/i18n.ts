@@ -943,7 +943,7 @@ const EN: Record<string, string> = {
   '等卡': 'after',
   '等到': 'until',
   '等时间': 'Scheduled',
-  '旧板手写': 'old board',  '在等的事没给时间': 'waits for something with no time', '到点了，等协调者查': 'time is up, the coordinator checks', '复审没过': 'review not passed', '验收连续两次没过': 'failed its verdict twice in a row',
+  '旧板手写': 'old board',  '在等的事没给时间': 'waits for something with no time', '到点了，等协调者查': 'time is up, the coordinator checks', '复审没过': 'review not passed', '验收连续两次没过': 'failed its verdict twice in a row', '事实互相矛盾': 'facts contradict each other',
   '仓库没登记': 'repository not listed',
   '没有检查命令': 'no check command',
   '找不到 node': 'no node found',

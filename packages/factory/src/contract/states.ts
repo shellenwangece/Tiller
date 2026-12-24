@@ -13,7 +13,7 @@ export const STEP_NAMES: Record<State, string> = { to_start: '开工', working: 
 
 /** What the page writes beside a state. `about` in the view says what it is about: a time, a card, a question, a number. */
 /** `answered`: the person's word is there and the coordinator has not settled it yet (a `message` of kind `done` that answers `answer:<question>`). It may be a no, so nobody starts. */
-export const LABELS = ['no_verify', 'stuck', 'verifying', 'needs_test_site', 'asked_you', 'answered', 'not_before', 'waits_for_person', 'after', 'on_hold', 'refused', 'by_hand', 'more_to_merge', 'failed_often', 'needs_production', 'needs_backmerge', 'at_gate'] as const;
+export const LABELS = ['no_verify', 'stuck', 'verifying', 'needs_test_site', 'asked_you', 'answered', 'not_before', 'waits_for_person', 'after', 'on_hold', 'refused', 'by_hand', 'more_to_merge', 'failed_often', 'needs_production', 'needs_backmerge', 'at_gate', 'facts_conflict'] as const;
 export type Label = { card: string; label: (typeof LABELS)[number]; about: string };
 
 /** A row of the view `card`. SQLite has no booleans: 0 or 1. */

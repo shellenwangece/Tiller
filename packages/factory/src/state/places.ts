@@ -268,6 +268,7 @@ function heldBy(c: CardRow, l: ReadonlyMap<string, string[]>, pull: { local: boo
   if (l.has('waits_for_person')) return l.get('waits_for_person')?.[0] === 'coordinator' ? { holder: 'machine', waits: { for: 'coordinator' } } : { holder: 'outside' };
   if (l.has('failed_often')) return { holder: 'machine', waits: { for: 'coordinator', why: 'failed_often' } };
   if (l.has('answered')) return { holder: 'machine', waits: { for: 'coordinator' } };
+  if (l.has('facts_conflict')) return { holder: 'machine', waits: { for: 'coordinator', why: 'facts_conflict' } };
   if (l.has('after')) return { holder: 'machine', waits: { for: 'cards', on: [...new Set(l.get('after'))].sort() } };
   const at = l.get('not_before')?.[0];
   if (at !== undefined) return { holder: 'machine', waits: { for: now.onEvent ? 'event' : 'wait', ...(at ? { at } : {}) } };

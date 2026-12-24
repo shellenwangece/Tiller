@@ -17,15 +17,23 @@ CREATE TEMP VIEW lease AS
   FROM event g LEFT JOIN event e ON e.pos = (SELECT min(x.pos) FROM event x WHERE x.kind = 'lease_end' AND x.card = g.card AND x.ref = g.ref AND x.pos > g.pos) WHERE g.kind = 'lease';
 
 -- Each pull request as it was last seen. `head_pos`: when its newest commit was first seen.
+-- Looks of one moment (`at`) have no order of arrival. A merge is never taken back, so it came after whatever else was seen then.
+-- Nothing else orders them: `disputed`, when they differ, and then one of them is shown, the same whichever came first.
 CREATE TEMP VIEW pull AS
-  SELECT l.ref, l.data ->> 'repo' AS repo, l.data ->> 'state' AS state, l.data ->> 'head' AS head, l.data ->> 'merge' AS merge_sha,
+  SELECT l.ref, l.disputed, l.data ->> 'repo' AS repo, l.data ->> 'state' AS state, l.data ->> 'head' AS head, l.data ->> 'merge' AS merge_sha,
     l.data ->> 'checks' AS checks, l.data ->> 'off_site' AS off_site, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at, l.data ->> 'base' AS base, l.data ->> 'branch' AS branch,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'head' = l.data ->> 'head') AS head_pos,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'merge' = l.data ->> 'merge') AS merged_pos,
     (SELECT min(h.at) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'merge' = l.data ->> 'merge') AS merged_at,
     (SELECT r.data ->> 'ok' FROM event r WHERE r.kind = 'review' AND r.ref = l.ref AND r.data ->> 'head' = l.data ->> 'head'
      ORDER BY r.pos DESC LIMIT 1) AS review_ok
-  FROM (SELECT ref, data, at, max(pos) AS pos FROM event WHERE kind = 'pull' GROUP BY ref) l;
+  FROM (SELECT w.ref, w.data, w.at, w.pos,
+      (SELECT count(DISTINCT iif(x.data ->> 'state' = 'merged', coalesce(x.data ->> 'merge', ''), x.data)) > 1 FROM event x
+        WHERE x.kind = 'pull' AND x.ref = w.ref AND x.pos >= w.at AND (x.data ->> 'state' = 'merged' OR w.data ->> 'state' <> 'merged')) AS disputed
+    -- a `pos` begins with its `at`: from the newest `at` on are the looks of that moment
+    FROM (SELECT ref, at, max(pos) FROM event WHERE kind = 'pull' GROUP BY ref) m
+    JOIN event w ON w.pos = (SELECT x.pos FROM event x WHERE x.kind = 'pull' AND x.ref = m.ref AND x.pos >= m.at
+      ORDER BY x.data ->> 'state' = 'merged' DESC, x.data DESC, x.pos LIMIT 1)) l;
 
 -- Whose pull request it is: the names in its branch and title, unless a link says otherwise.
 CREATE TEMP VIEW link AS
@@ -100,10 +108,19 @@ CREATE INDEX temp.now_lease_card ON now_lease (card);
 -- builder began after it all the same, or work that began after it was merged. An answer does not end it, nor a merge of older work,
 -- nor a person who had the card for a while. When work began: with the last lease before its pull request, else with what was first
 -- seen of it; one first seen when it was merged may be older.
+-- Words of one moment that differ, such as a hold and its release, have no order: `disputed`, and the card stays held.
+CREATE TEMP VIEW hold_word AS
+  SELECT e.card, max(iif(e.data ->> 'value' IN ('', '0', 'false'), NULL, e.data ->> 'value')) AS value, max(e.pos) AS pos,
+    count(DISTINCT coalesce(iif(e.data ->> 'value' IN ('', '0', 'false'), NULL, e.data ->> 'value'), '')) > 1 AS disputed
+  FROM (SELECT card, max(at) AS at FROM event WHERE kind = 'field' AND ref = 'hold' GROUP BY card) l
+  JOIN event e ON e.card = l.card AND e.kind = 'field' AND e.ref = 'hold' AND e.at = l.at
+  GROUP BY e.card;
 CREATE TEMP VIEW hold AS
-  SELECT f.card, f.value, f.pos FROM field f WHERE f.name = 'hold' AND f.value IS NOT NULL AND f.value NOT IN ('', '0', 'false')
+  SELECT f.card, f.value, f.pos, f.disputed FROM hold_word f WHERE f.value IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM now_lease l WHERE l.card = f.card AND l.role = 'build' AND l.pos > f.pos)
-    AND NOT EXISTS (SELECT 1 FROM now_merge m JOIN event e ON e.pos = (SELECT min(x.pos) FROM event x WHERE x.kind = 'pull' AND x.ref = m.ref)
+    -- the first look at it; of one moment, one before the merge came first
+    AND NOT EXISTS (SELECT 1 FROM now_merge m JOIN event e ON e.pos = (SELECT x.pos FROM event x WHERE x.kind = 'pull' AND x.ref = m.ref
+        ORDER BY x.at, x.data ->> 'state' = 'merged', x.pos LIMIT 1)
       WHERE m.card = f.card AND e.pos > f.pos AND e.data ->> 'state' <> 'merged'
         AND NOT EXISTS (SELECT 1 FROM event b WHERE b.kind = 'branch' AND b.ref = m.repo || ':' || (e.data ->> 'branch') AND b.pos < f.pos)
         AND coalesce((SELECT max(l.pos) FROM now_lease l WHERE l.card = f.card AND l.role <> 'verify' AND l.pos < e.pos), e.pos) > f.pos);
@@ -208,6 +225,9 @@ CREATE TEMP VIEW label AS
   UNION ALL SELECT w.card, 'after', o.card FROM wait w, json_each(w.cards) d JOIN card o ON o.card = d.value WHERE w.kind = 'wait' AND o.state NOT IN ('done', 'to_release', 'dropped')
   UNION ALL SELECT f.card, 'after', o.card FROM field f, json_each(iif(json_valid(f.value), f.value, '[]')) d JOIN card o ON o.card = d.value WHERE f.name = 'depends_on' AND o.state NOT IN ('done', 'to_release', 'dropped')
   UNION ALL SELECT card, 'on_hold', value FROM now_hold
+  -- facts of one moment that contradict each other: nobody starts until a newer one says which it is
+  UNION ALL SELECT card, 'facts_conflict', 'hold' FROM now_hold WHERE disputed
+  UNION ALL SELECT DISTINCT card, 'facts_conflict', ref FROM now_pull WHERE disputed
   UNION ALL SELECT DISTINCT p.card, 'refused', CASE WHEN p.review_ok = 0 THEN 'review' WHEN p.conflict = 1 THEN 'conflict' ELSE 'checks' END FROM now_pull p JOIN card c ON c.card = p.card
     WHERE c.state IN ('to_start', 'working') AND p.state = 'open' AND (p.checks = 'red' OR p.conflict = 1 OR p.review_ok = 0)
   UNION ALL SELECT c.card, 'more_to_merge', min(u.ref) FROM card c JOIN now_unmerged u ON u.card = c.card AND u.pos > c.start WHERE c.state = 'working' AND c.builders = 0 GROUP BY c.card

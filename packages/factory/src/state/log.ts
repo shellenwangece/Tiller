@@ -108,7 +108,12 @@ export class EventLog implements Log {
       let n = 0;
       for (const { e, card, ref, data } of good) {
         // what we do ourselves happens after everything we know, whatever the clocks say
-        const at = e.at ?? ([this.clock.now(), this.last].sort()[1] as string);
+        let at = e.at ?? ([this.clock.now(), this.last].sort()[1] as string);
+        // Looks at a pull request and words on a hold are ordered by `at` alone (states.sql). Ours are in order: none shares one.
+        if (e.at === undefined && (e.kind === 'pull' || (e.kind === 'field' && ref === 'hold'))) {
+          const had = this.db.prepare('SELECT at FROM event WHERE kind = ? AND card = ? AND ref = ? ORDER BY pos DESC LIMIT 1').get(e.kind, card, ref) as { at: string } | undefined;
+          if (had && had.at >= at) at = new Date(Date.parse(had.at) + 1).toISOString();
+        }
         if (at > this.last) this.last = at;
         const seq = Number(this.one('SELECT coalesce(max(seq), 0) + 1 AS n FROM event')?.n);
         const row: EventRow = [seq, `${at}#${String(seq).padStart(10, '0')}`, at, e.kind, card, ref, JSON.stringify(data), e.src ?? null];
