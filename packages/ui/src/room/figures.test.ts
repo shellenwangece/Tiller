@@ -20,7 +20,7 @@ const walk = (frames = 200) => {
   for (let i = 0; i < frames; i++) frame?.((now += 100));
 };
 
-type Inside = { figures: Map<string, { carry?: string; bye?: unknown; e: { x: number; z: number } }>; crates: Map<string, unknown> };
+type Inside = { figures: Map<string, { carry?: string; bye?: unknown; path: unknown[]; to: number[]; e: { x: number; z: number } }>; crates: Map<string, unknown> };
 
 test('a verifier whose card is done while it still runs keeps the parcel at the desk, then takes it away (REQ-655)', () => {
   const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'accept', kind: 'lens' }, { id: 'done', kind: 'done' }] });
@@ -54,7 +54,7 @@ test('a verifier whose card is done while it still runs keeps the parcel at the 
   world.destroy();
 });
 
-test('a worker whose tests hold a heavy slot stands at that bay, not in the test room', () => {
+test('a worker whose tests hold a heavy slot goes with its parcel to the machine, not to the test room', () => {
   const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'check', kind: 'check' }, { id: 'accept', kind: 'lens' }, { id: 'staging', kind: 'deploy' }], machines: [{ id: 'pc', runners: 0, heavy: 4 }] });
   const world = new World(document.body.appendChild(document.createElement('div')), { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
   const inside = world as unknown as Inside;
@@ -62,8 +62,9 @@ test('a worker whose tests hold a heavy slot stands at that bay, not in the test
   world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai' }], beacons: [], workers: [worker], heavy: { used: 1, total: 4, label: '', queue: '', jobs: [{ slot: 2, kind: 'test', card: 'REQ-1' }] } });
   walk();
   const { e, carry } = inside.figures.get('w')!;
-  const bay = layout.heavySlots![1]!;
-  expect(Math.hypot(e.x - bay[0], e.z - bay[2])).toBeLessThan(6);
+  // the parcel rides to that machine, and the worker stands beside it there
+  const parcel = (inside.crates.get('REQ-1') as { e: { x: number; z: number } }).e;
+  expect(Math.hypot(e.x - parcel.x, e.z - parcel.z)).toBeLessThan(5);
   expect(carry).toBeUndefined();
   world.destroy();
 });
@@ -101,5 +102,22 @@ test('a parcel under the pointer says which card it is', () => {
   host.querySelector('.tw-root')!.dispatchEvent(new MouseEvent('pointermove', at));
   const tip = host.querySelector<HTMLElement>('.tw-tip')!;
   expect([tip.hidden, tip.textContent]).toEqual([false, 'REQ-1 a title\nslot 1']);
+  world.destroy();
+});
+
+test('whoever works on a card carries its parcel or stands beside it, also a verifier and a meeting', () => {
+  const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'accept', kind: 'lens' }, { id: 'done', kind: 'done' }] });
+  const world = new World(document.body.appendChild(document.createElement('div')), { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
+  const inside = world as unknown as Inside;
+  const one = { role: 'verifier', tool: 'claude' as const, state: 'work' as const, card: 'REQ-1', nocard: '', title: '' };
+  // the parcel waits at another station than the desk the verifier belongs to
+  const workers = [{ ...one, id: 'v', kind: 'review' as const, station: 'a/accept' }, { ...one, id: 'm', kind: 'build' as const, meeting: true }];
+  world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai' }], beacons: [], workers });
+  walk();
+  const parcel = (inside.crates.get('REQ-1') as { e: { x: number; z: number } }).e;
+  for (const id of ['v', 'm']) {
+    const { e } = inside.figures.get(id)!;
+    expect(Math.hypot(e.x - parcel.x, e.z - parcel.z)).toBeLessThan(5);
+  }
   world.destroy();
 });

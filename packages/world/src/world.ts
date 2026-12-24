@@ -1213,8 +1213,8 @@ export class World {
       }
       const key = `${at[0]}:${at[1]}`;
       const k = per.get(key) ?? 0;
-      // the parcel an AI waits beside is drawn also where the station has more than it shows
-      if (onDock === undefined && k >= max && !input.workers?.some((w) => w.waiting && cardOf(w) === it.id)) continue;
+      // the parcel an AI works on is drawn also where the station has more than it shows
+      if (onDock === undefined && k >= max && !input.workers?.some((w) => cardOf(w) === it.id)) continue;
       // one at a machine leaves no gap in its station's row
       if (onDock === undefined) per.set(key, k + 1);
       keep.add(it.id);
@@ -2640,6 +2640,7 @@ export class World {
       this.figures.set(w.id, old[1]);
     }
     for (const f of this.figures.values()) if (f.bye && f.carry) watched.add(f.carry);
+    const going = new Map<Figure, Vec3>();
     (input.workers ?? []).forEach((w) => {
       keep.add(w.id);
       // an AI in a meeting sits in a meeting room, not at a desk
@@ -2683,7 +2684,7 @@ export class World {
       // its card is done and it still runs: it stays where it worked, its parcel beside it until it ends
       const over = !!crate?.gone && handles(w);
       const was = this.figures.get(w.id);
-      if (over && !test && !room && !bay) to = was?.post ?? was?.to ?? to;
+      if (over && !test && !room && !bay) to = was?.to ?? to;
       // it waits for CI: it stands in the plot beside the machines, its parcel next to it
       const waits = !!w.waiting && !!plot && !room && !bay;
       if (waits) to = waitSpots[waiting++] as Vec3;
@@ -2695,10 +2696,12 @@ export class World {
       f.w = w;
       delete f.bye;
       if (post && !waits && !desking) f.post = to;
-      if ((test || over || desking || (waits && crate && !atMachine)) && !watched.has(card as string)) f.carry = card;
+      // and to a bay, where the belt does not take the parcel
+      const toBay = !!bay && !!crate && handles(w) && !this.onDock.has(card as string);
+      if ((test || toBay || over || desking || (waits && crate && !atMachine)) && !watched.has(card as string)) f.carry = card;
       else if (f.carry && (w.testing || w.waiting || atMachine || f.carry !== card)) this.putBack(f);
       if (f.carry) watched.add(f.carry);
-      if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
+      going.set(f, to);
       if (slot && i < slots.length) {
         f.desk ??= this.ent('k-desk', slot[0], 0.5, slot[2] - 1.2, 0.42, { small: true });
         Object.assign(f.desk, { x: slot[0], z: slot[2] - 1.2 });
@@ -2711,6 +2714,22 @@ export class World {
       f.pin.d.dataset.worker = w.id;
       this.setPin(f.pin, this.tagOf(w));
     });
+    // Whoever works on a card is where its parcel is: it carries it, or it stands beside it (also in a meeting). Where
+    // its parcel is, is worked out once, for the parcel.
+    const beside = new Map<string, number>();
+    for (const [f, place] of going) {
+      let to = place;
+      const card = cardOf(f.w);
+      const c = card && f.w.kind !== 'lead' && f.carry !== card ? this.crates.get(card) : undefined;
+      if (c) {
+        const carrier = [...going].find(([x]) => x.carry === c.id);
+        const p = carrier ? carrier[1] : along(this.lines[c.li] as ResolvedLine, c.to ?? c.d);
+        const k = beside.get(c.id) ?? 0;
+        beside.set(c.id, k + 1);
+        to = [p[0] + 0.6 + k * 1.4, 0, p[2] + 1.8];
+      }
+      if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
+    }
     for (const [id, f] of this.figures) if (!keep.has(id) && !f.bye) this.dismiss(id, f, input.leaving);
   }
 
