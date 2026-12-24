@@ -231,6 +231,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     stations, items, beacons, zones, meetings,
     leaving: t('交活'),
     waitBay: t('等机器'),
+    acceptRoom: t('验收室'),
     // one entry per physical machine: the plant with platforms also shows a host that is known only by its runners
     machines: bayIds((machines?.machines ?? []).map((m) => m.name), layout.bays ? (ck?.runners?.rows ?? []).map((r) => r.host) : [], machines?.local).map((id) => {
       const m = machines?.machines.find((x) => x.name === id);

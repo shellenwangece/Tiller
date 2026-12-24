@@ -118,6 +118,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     fxWords: fxWords(t),
     leaving: t('交活'),
     waitBay: t('等机器'),
+    acceptRoom: t('验收室'),
     workers: workerIds(v.workers).map(([id, w]) => {
       const role = t(roleOf(w));
       const card = w.lead ? t('在线') : w.cards.join(' ');

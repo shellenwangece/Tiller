@@ -63,7 +63,27 @@ test('a worker whose tests hold a heavy slot stands at that bay, not in the test
   walk();
   const { e, carry } = inside.figures.get('w')!;
   const bay = layout.heavySlots![1]!;
-  expect(Math.hypot(e.x - bay[0], e.z - bay[2])).toBeLessThan(4);
+  expect(Math.hypot(e.x - bay[0], e.z - bay[2])).toBeLessThan(6);
   expect(carry).toBeUndefined();
+  world.destroy();
+});
+
+test('a builder takes the parcel of its card to its desk and keeps it there while it works', () => {
+  const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'done', kind: 'done' }] });
+  const world = new World(document.body.appendChild(document.createElement('div')), { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
+  const inside = world as unknown as Inside;
+  const builder = { id: 'w', role: 'builder', kind: 'build' as const, tool: 'claude' as const, state: 'work' as const, card: 'REQ-1', station: 'a/work', nocard: '', title: '' };
+  const input = { stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai' as const }], beacons: [], workers: [builder] };
+
+  world.update(input);
+  walk();
+  world.update(input);
+  walk();
+  const { e, carry } = inside.figures.get('w')!;
+  const parcel = (inside.crates.get('REQ-1') as { e: { x: number; z: number } }).e;
+  const desk = layout.benchSlots![0]!;
+  expect(Math.hypot(e.x - desk[0], e.z - desk[2])).toBeLessThan(3);
+  expect(carry).toBe('REQ-1');
+  expect(Math.hypot(parcel.x - e.x, parcel.z - e.z)).toBeLessThan(3);
   world.destroy();
 });

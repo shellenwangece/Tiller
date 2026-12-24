@@ -75,6 +75,8 @@ export type WorldInput = {
   releasing?: boolean;
   /** The name of the waiting plot beside the machines. */
   waitBay?: string;
+  /** The name of the building where a card waits for you to accept it. */
+  acceptRoom?: string;
   /** The words the machine room writes under its pictures. */
   fxWords?: Partial<Record<FxKind, string>>;
   /** The batch tray at the release gate (already formatted). */
@@ -183,7 +185,7 @@ export type WorldOptions = {
   onZoom?: (k: number) => void;
 };
 
-type Ent = { n: string; x: number; y: number; z: number; sc: number; p: number; dyn?: boolean; bob?: boolean; yb?: number; dot?: string; /** The dot blinks: the thing runs now. */ blink?: boolean; bias?: number; hide?: boolean; fn?: () => void; dotY?: number; /** An alert ring round the thing. */ alert?: string; /** An animated sprite that holds its first frame (a station nobody works at). */ still?: boolean };
+type Ent = { n: string; x: number; y: number; z: number; sc: number; p: number; dyn?: boolean; bob?: boolean; yb?: number; dot?: string; /** The dot blinks: the thing runs now. */ blink?: boolean; bias?: number; hide?: boolean; fn?: () => void; dotY?: number; /** An alert ring round the thing. */ alert?: string; /** An animated sprite that holds its first frame (a station nobody works at). */ still?: boolean; /** A person, a desk or a parcel: not grown. */ small?: boolean; /** The foot it grows about, where that is not where it stands for the depth order. */ foot?: [number, number] };
 type Pin = { d: HTMLDivElement; x: number; y: number; z: number; k: string; pr: number; w: number; h: number; sx?: number; sy?: number; cx?: number; ty?: number; gone?: boolean; /** Hidden, not moved, when it would cover another label. */ drop?: boolean; /** Hangs under its point instead of standing on it. */ below?: boolean; /** Its middle, not its foot, is at its point. */ centred?: boolean; /** Stands left of its point. */ left?: boolean };
 type Truck = { e: Ent; li: number; si: number; bad: boolean; hx?: number; hz?: number };
 /** A building on a lot of the yard: a connected site, a group of services, or the acceptance room. */
@@ -191,11 +193,14 @@ type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'
 const STATE_COL: Record<string, string> = { ok: '#35d0a2', warn: '#f2c94c', bad: '#ff5d62', idle: '#9aa3b5' };
 type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number; /** Its card left the plant: it stays until the figure that takes it away has gone. */ gone?: boolean };
 /** An AI's person: where it goes (`path` is what is left of the way) and its tag. */
-type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** Where its card's station last had it stand. */ post?: Vec3; /** The card whose parcel it watches or brings back. */ carry?: string | undefined; /** Its AI has ended: first it delivers its parcel, then it walks out. */ bye?: { out: boolean; speed: number; until: number } };
+type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** Where its card's station last had it stand. */ post?: Vec3; /** The card whose parcel it watches or brings back. */ carry?: string | undefined; /** Its parcel is on its desk. */ desking?: boolean; /** Its AI has ended: first it delivers its parcel, then it walks out. */ bye?: { out: boolean; speed: number; until: number } };
 const cardOf = (w: WorkerInput): string | undefined => w.card?.split(' ')[0];
 /** Its hands are on its card's parcel: the coordinator and an AI in a meeting carry none. */
 const handles = (w: WorkerInput): boolean => w.kind !== 'lead' && !w.meeting;
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
+/** Buildings and machines are drawn this much larger than their ground measures, about their own foot; people, their
+ * desks and the parcels are not. */
+const GROW = 1.7;
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
 const TAG_SCALE = 0.4;
@@ -514,7 +519,7 @@ export class World {
         } else this.stationEnts.set(`${li}:${si}`, this.ent((s.ghost ? 'g-' : 'k-') + s.kind, p[0], p[1], p[2], L.sc, { still: true }));
         const top = big ? BIG_TOP[big.k] : s.model ? MODEL_TOP[s.model] + 0.6 : (TOPH[s.kind.split('-')[0] as string] ?? 8) * L.sc + 0.6;
         // the release road's chips are placed before the belts' (they stand south, under the belts' labels)
-        const chip = this.pin('st' + (s.ghost ? ' off' : ''), '', p[0], p[1] + top, p[2], L.road ? 2.5 : 3);
+        const chip = this.pin('st' + (s.ghost ? ' off' : ''), '', p[0], p[1] + top * GROW, p[2], L.road ? 2.5 : 3);
         chip.d.style.display = 'none';
         chip.d.dataset.station = s.id;
         chip.d.dataset.line = L.id;
@@ -535,7 +540,7 @@ export class World {
     if (gh) this.ent('', (gh[0] + gh[2]) / 2, 0, (gh[1] + gh[3]) / 2, 1).fn = () => this.gatehouse(gh);
     if (gh && !cage) {
       // the pallets of the batch waiting at the gate: in front of the gatehouse, two layers of eight
-      for (let i = 0; i < 16; i++) this.pallet.push(this.ent('crate0', gh[0] + 0.9 + (i % 4) * 1.15, 0.7 + Math.floor(i / 8) * 0.95, gh[3] + 1.2 + (Math.floor(i / 4) % 2) * 1.3, 0.9, { hide: true }));
+      for (let i = 0; i < 16; i++) this.pallet.push(this.ent('crate0', gh[0] + 0.9 + (i % 4) * 1.15, 0.7 + Math.floor(i / 8) * 0.95, gh[3] + 1.2 + (Math.floor(i / 4) % 2) * 1.3, 0.9, { hide: true, small: true }));
     }
     this.lineAct = this.lines.map(() => 0);
     this.lineT = this.lines.map(() => 0);
@@ -643,8 +648,8 @@ export class World {
       drawStation(this, model, front, x, z, look(e));
       this.ctx.globalAlpha = 1;
     };
-    const back = this.ent('', x, 0, z - 2.4, 1, { still: true });
-    const front = this.ent('', x, 0, z + 2.4, 1, { still: true });
+    const back = this.ent('', x, 0, z - 2.4, 1, { still: true, foot: [x, z] });
+    const front = this.ent('', x, 0, z + 2.4, 1, { still: true, foot: [x, z] });
     back.fn = draw(back, false);
     // one flag for both halves: the one behind is what `update` sets
     front.fn = draw(back, true);
@@ -1153,7 +1158,7 @@ export class World {
       const dot = it.idle || !it.holder ? undefined : HOLDER_COLOR[it.holder];
       let c = this.crates.get(it.id);
       if (!c) {
-        c = { id: it.id, li: at[0], s: at[1], d, e: this.ent((this.lines[at[0]] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4 }) };
+        c = { id: it.id, li: at[0], s: at[1], d, e: this.ent((this.lines[at[0]] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4, small: true }) };
         this.crates.set(it.id, c);
         this.setD(c, d);
       } else if (c.li !== at[0] || c.s !== at[1] || Math.abs(c.d - d) > 0.01) {
@@ -1272,7 +1277,7 @@ export class World {
           used.add(k);
           const at = (eslots[k] as { at: Vec3 }).at;
           const e = this.ent(q.model ?? 'machine', at[0], at[1], at[2], q.model?.startsWith('k-') ? 0.46 : q.model === 'rk-idle' ? 0.6 : 0.5, { dyn: true });
-          this.equip.set(q.id, { e, slot: k, pin: q.kind === 'site' ? this.pin('mtag', '', at[0], at[1] + 4.6, at[2], 4) : null });
+          this.equip.set(q.id, { e, slot: k, pin: q.kind === 'site' ? this.pin('mtag', '', at[0], at[1] + 4.6 * GROW, at[2], 4) : null });
         });
       }
       const keepE = new Set<string>();
@@ -1326,7 +1331,7 @@ export class World {
       const front = bay ? Math.max(bay.machine[2], ...bay.racks.map((r) => r[2])) : 0;
       const bare = !!bay && bay.box[3] - front >= BARE && !this.bays.some((h) => h.at[0] > bay.box[0] && h.at[0] < bay.box[2] && h.at[2] > bay.box[1] && h.at[2] < bay.box[3]);
       const below = !!bay && !bare && bay.box[1] > Math.min(...(bays ?? []).map((b) => b.box[1])) + 4;
-      const sign: Vec3 = !bay ? [at[0], at[1] + 7.5 * sc, at[2]] : [(bay.box[0] + bay.box[2]) / 2, below || bare ? 0.9 : 6, bare ? (front + bay.box[3]) / 2 + 2 : below ? bay.box[3] : bay.box[1] + 0.6];
+      const sign: Vec3 = !bay ? [at[0], at[1] + 7.5 * sc, at[2]] : [(bay.box[0] + bay.box[2]) / 2, below || bare ? 0.9 : 6 * GROW, bare ? (front + bay.box[3]) / 2 + 2 : below ? bay.box[3] : bay.box[1] + 0.6];
       keepM.add(m.id);
       let have = this.machines.get(m.id);
       if (!have) {
@@ -1360,7 +1365,7 @@ export class World {
       // racks stand closer than their names are long: every second name is over its rack, the others hang in front,
       // under the job's badge
       const below = i % 2 === 0;
-      const [ty, tz] = below ? [0.9, at[2] + 2.2] : [4.6, at[2]];
+      const [ty, tz] = below ? [0.9, at[2] + 2.2 * GROW] : [4.6 * GROW, at[2]];
       keepR.add(r.id);
       const n = r.state === 'busy' ? 'rk-on' : r.state === 'idle' ? 'rk-idle' : 'rk-off';
       let have = this.racks.get(r.id);
@@ -1493,7 +1498,7 @@ export class World {
       want.set(q.id, { kind: 'site', units: [q.state], lot: k, cls: `mtag ${q.state}${q.details?.length ? ' det' : ''}${q.zone === 'release' ? '' : ' read'}`, html: eqHtml(q) });
     }
     const ka = take('accept');
-    if (ka >= 0) want.set('accept', { kind: 'accept', units: [], lot: ka, cls: '', html: '' });
+    if (ka >= 0) want.set('accept', { kind: 'accept', units: [], lot: ka, cls: 'mtag idle', html: esc(input.acceptRoom ?? '') });
     const groups = new Map<string, typeof eq>();
     for (const q of eq) if (q.kind === 'service') groups.set(q.group ?? q.id, [...(groups.get(q.group ?? q.id) ?? []), q]);
     for (const [name, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
@@ -1520,7 +1525,7 @@ export class World {
       if (!f) {
         const e = this.ent('', (b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2, 1);
         const top = shared ? 12 : w.kind === 'tower' ? 12.5 : w.kind === 'office' ? 7.5 : 6.5;
-        f = { lot: w.lot, kind: w.kind, units: w.units, e, pin: w.html ? this.pin(w.cls, '', (b[0] + b[2]) / 2, top, (b[1] + b[3]) / 2, 4) : null };
+        f = { lot: w.lot, kind: w.kind, units: w.units, e, pin: w.html ? this.pin(w.cls, '', (b[0] + b[2]) / 2, top * GROW, (b[1] + b[3]) / 2, 4) : null };
         const ff = f;
         if (!shared) e.fn = () => this.facility(ff, b);
         this.facs.set(id, f);
@@ -2467,6 +2472,53 @@ export class World {
     for (const r of this.racks.values()) if (r.busy) this.ring(r.e.x, 0.95, r.e.z, 1.6 + 0.2 * Math.sin(this.t * 3), '#2f62e0', 1.5, 0.55);
   }
 
+  private drawEnt(e: Ent): void {
+    const ctx = this.ctx;
+    const K = this.K;
+    if (e.fn) {
+      e.fn();
+      return;
+    }
+    const m = this.M1.img[e.n];
+    if (!m) return;
+    let fr = 0;
+    let y = e.y;
+    if (m.n > 1 && !e.still) {
+      const k = Math.floor(this.t * 7 + e.p * 3) % (2 * m.n - 2);
+      fr = k < m.n ? k : 2 * m.n - 2 - k;
+    }
+    if (e.bob) y = (e.yb ?? e.y) + Math.abs(Math.sin(this.t * 2.2 + e.p)) * 0.28;
+    this.draw(e.n, fr, e.x, y, e.z, e.sc);
+    if (e.dot) {
+      // the dot of a thing that rests stands where it is: idle is still
+      const yy = y + (e.dotY ?? 2.1) + (e.still ? 0 : Math.sin(this.t * 3 + e.p) * 0.2);
+      const X = this.SX(e.x, yy, e.z);
+      const Y = this.SY(e.x, yy, e.z);
+      const lit = e.blink ? 0.2 + 0.8 * Math.abs(Math.sin(this.t * 3)) : 1;
+      ctx.fillStyle = e.dot;
+      ctx.globalAlpha = 0.3 * lit;
+      ctx.beginPath();
+      ctx.arc(X, Y, 0.55 * K, 0, 6.2832);
+      ctx.fill();
+      ctx.globalAlpha = lit;
+      ctx.beginPath();
+      ctx.arc(X, Y, 0.3 * K, 0, 6.2832);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    if (e.alert) {
+      // an alert ring round the thing; red and yellow pulse, blue (acknowledged) holds still
+      const X = this.SX(e.x, y + 1.1, e.z);
+      const Y = this.SY(e.x, y + 1.1, e.z);
+      const pulse = e.alert === ALERT_COLOR.blue ? 0 : Math.sin(this.t * 4 + e.p) * 0.12;
+      ctx.strokeStyle = e.alert;
+      ctx.lineWidth = Math.max(2, 0.18 * K);
+      ctx.beginPath();
+      ctx.arc(X, Y, (1.15 + pulse) * K, 0, 6.2832);
+      ctx.stroke();
+    }
+  }
+
   private setPin(p: Pin, html: string): void {
     if (p.d.innerHTML === html) return;
     p.d.innerHTML = html;
@@ -2488,7 +2540,7 @@ export class World {
 
   /** A figure's height in px: about 4 world units, and never too small to see who it is. */
   private figureH(): number {
-    return Math.max(30, 4.2 * this.K);
+    return Math.max(30, 3.4 * this.K);
   }
 
   /** Where each AI stands: by its card's station, else at its desk (or, without desks, at the start of the first line). */
@@ -2537,7 +2589,7 @@ export class World {
         const k = at.get(key) ?? 0;
         at.set(key, k + 1);
         const p = spot(this.lines[post[0]] as ResolvedLine, post[1]);
-        const near = (this.lines[post[0]] as ResolvedLine).stations[post[1]]?.model ? 4.8 : 9;
+        const near = (this.lines[post[0]] as ResolvedLine).stations[post[1]]?.model ? 4.8 * GROW : 9;
         to = [p[0] - 3.6 + (k % 4) * 2.8, 0, p[2] + near + Math.floor(k / 4) * 3];
       }
       // its card's job is in a bay of the machine room: it stands there
@@ -2546,7 +2598,7 @@ export class World {
       if (bay) {
         const k = at.get(`bay:${job?.slot}`) ?? 0;
         at.set(`bay:${job?.slot}`, k + 1);
-        to = [bay[0] + 1.6 + k * 1.4, 0, bay[2] + 2.4];
+        to = [bay[0] + 1.6 * GROW + k * 1.4, 0, bay[2] + 2.4 * GROW];
       }
       // its tests run: it takes the parcel of its card to the test room and watches it there; one AI per parcel. A test run
       // that holds a heavy slot is watched at that bay instead
@@ -2565,16 +2617,20 @@ export class World {
         const k = waiting++;
         to = [plot[0] + 0.9 + (k % cols) * 3, 0, plot[1] + 3.2 + Math.floor(k / cols) * 2.2];
       }
-      const f = was ?? this.figure(w, first ? to : home);
+      // a builder takes the parcel of its card to its own desk and works on it there: the parcel's colour says which line
+      const desking = w.kind === 'build' && !!slot && !!crate && !crate.gone && !bay && !test && !waits && !over;
+      if (desking) to = home;
+      const f = was ?? this.figure(w, first ? to : desking ? [crate.e.x, 0, crate.e.z] : home);
+      f.desking = desking;
       f.w = w;
       delete f.bye;
-      if (post && !waits) f.post = to;
-      if ((test || over || (waits && crate)) && !watched.has(card as string)) f.carry = card;
+      if (post && !waits && !desking) f.post = to;
+      if ((test || over || desking || (waits && crate)) && !watched.has(card as string)) f.carry = card;
       else if (f.carry && (w.testing || w.waiting || f.carry !== card)) this.putBack(f);
       if (f.carry) watched.add(f.carry);
       if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
       if (slot && i < slots.length) {
-        f.desk ??= this.ent('k-desk', slot[0], 0.5, slot[2] - 1.2, 0.42);
+        f.desk ??= this.ent('k-desk', slot[0], 0.5, slot[2] - 1.2, 0.42, { small: true });
         Object.assign(f.desk, { x: slot[0], z: slot[2] - 1.2 });
       } else if (f.desk) {
         this.ents.splice(this.ents.indexOf(f.desk), 1);
@@ -2589,7 +2645,7 @@ export class World {
   }
 
   private figure(w: WorkerInput, from: Vec3): Figure {
-    const e = this.ent('', from[0], 0, from[2], 1, { dyn: true, bias: 0.6 });
+    const e = this.ent('', from[0], 0, from[2], 1, { dyn: true, bias: 0.6, small: true });
     const pin = this.pin('wk', '', from[0], 0, from[2], 2);
     const made: Figure = { w, e, pin, to: from, path: [], seed: [...w.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) };
     e.fn = () => this.drawWorker(made);
@@ -2606,7 +2662,7 @@ export class World {
     f.carry = s.carry;
     const card = cardOf(s.w);
     if (!card || this.crates.has(card) || !s.crate || !this.lines[s.crate.li]) return;
-    const c: Crate = { id: card, ...s.crate, gone: true, e: this.ent((this.lines[s.crate.li] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4 }) };
+    const c: Crate = { id: card, ...s.crate, gone: true, e: this.ent((this.lines[s.crate.li] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4, small: true }) };
     this.crates.set(card, c);
     this.setD(c, c.d);
   }
@@ -2710,7 +2766,10 @@ export class World {
   /** The parcel is where its card stands again. */
   private putBack(f: Figure): void {
     const c = f.carry ? this.crates.get(f.carry) : undefined;
-    if (c) this.setD(c, c.d);
+    if (c) {
+      c.e.sc = 1;
+      this.setD(c, c.d);
+    }
     f.carry = undefined;
   }
 
@@ -2719,8 +2778,10 @@ export class World {
     const c = f.carry ? this.crates.get(f.carry) : undefined;
     if (!c) return;
     const walks = f.path.length > 0;
-    if (!walks && !f.w.testing && !f.w.waiting && !f.bye && !c.gone) return this.putBack(f);
-    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : { x: f.e.x + 1.6, y: f.e.y + (f.w.waiting ? 0.1 : 0.9), z: f.e.z });
+    if (!walks && !f.desking && !f.w.testing && !f.w.waiting && !f.bye && !c.gone) return this.putBack(f);
+    // on its desk it is drawn large: its colour is how the line it belongs to is read
+    c.e.sc = f.desking && !walks ? 1.8 : 1;
+    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : f.desking ? { x: f.e.x + 2.4, y: 0.9, z: f.e.z - 0.4 } : { x: f.e.x + 1.6, y: f.e.y + (f.w.waiting ? 0.1 : 0.9), z: f.e.z });
   }
 
   /** A step of the way to where it works, and its tag over its head. */
@@ -3014,48 +3075,18 @@ export class World {
     const K = this.K;
     for (const e of this.ents) {
       if (e.hide) continue;
-      if (e.fn) {
-        e.fn();
+      if (e.small) {
+        this.drawEnt(e);
         continue;
       }
-      const m = this.M1.img[e.n];
-      if (!m) continue;
-      let fr = 0;
-      let y = e.y;
-      if (m.n > 1 && !e.still) {
-        const k = Math.floor(this.t * 7 + e.p * 3) % (2 * m.n - 2);
-        fr = k < m.n ? k : 2 * m.n - 2 - k;
-      }
-      if (e.bob) y = (e.yb ?? e.y) + Math.abs(Math.sin(this.t * 2.2 + e.p)) * 0.28;
-      this.draw(e.n, fr, e.x, y, e.z, e.sc);
-      if (e.dot) {
-        // the dot of a thing that rests stands where it is: idle is still
-        const yy = y + (e.dotY ?? 2.1) + (e.still ? 0 : Math.sin(this.t * 3 + e.p) * 0.2);
-        const X = this.SX(e.x, yy, e.z);
-        const Y = this.SY(e.x, yy, e.z);
-        const lit = e.blink ? 0.2 + 0.8 * Math.abs(Math.sin(this.t * 3)) : 1;
-        ctx.fillStyle = e.dot;
-        ctx.globalAlpha = 0.3 * lit;
-        ctx.beginPath();
-        ctx.arc(X, Y, 0.55 * K, 0, 6.2832);
-        ctx.fill();
-        ctx.globalAlpha = lit;
-        ctx.beginPath();
-        ctx.arc(X, Y, 0.3 * K, 0, 6.2832);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-      if (e.alert) {
-        // an alert ring round the thing; red and yellow pulse, blue (acknowledged) holds still
-        const X = this.SX(e.x, y + 1.1, e.z);
-        const Y = this.SY(e.x, y + 1.1, e.z);
-        const pulse = e.alert === ALERT_COLOR.blue ? 0 : Math.sin(this.t * 4 + e.p) * 0.12;
-        ctx.strokeStyle = e.alert;
-        ctx.lineWidth = Math.max(2, 0.18 * K);
-        ctx.beginPath();
-        ctx.arc(X, Y, (1.15 + pulse) * K, 0, 6.2832);
-        ctx.stroke();
-      }
+      const [x, z] = e.foot ?? [e.x, e.z];
+      const [X, Y] = [this.SX(x, 0.6, z), this.SY(x, 0.6, z)];
+      ctx.save();
+      ctx.translate(X, Y);
+      ctx.scale(GROW, GROW);
+      ctx.translate(-X, -Y);
+      this.drawEnt(e);
+      ctx.restore();
     }
     this.room.draw(this.pins.flatMap((p) => (p.w && !p.gone && p.cx !== undefined && p.ty !== undefined ? [{ x: p.cx - p.w / 2, y: p.ty - p.h, w: p.w, h: p.h }] : [])));
     const pa = 0.13 + 0.07 * Math.sin(this.t * 3);

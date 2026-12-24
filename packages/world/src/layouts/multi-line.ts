@@ -35,22 +35,22 @@ const ZONE_OF: Record<string, [string, string, string, number]> = {
   done: ['done', '完成', '#6fcf9a', 0.9],
 };
 
-const ROW = 22;
-const STEP = 17;
+const ROW = 34;
+const STEP = 26;
 /** A machine's platform is this wide, with the gap to the next; the machine room holds two or three side by side. */
-const BAY_DX = 19;
+const BAY_DX = 30;
 /** The first runner rack from its platform's west edge, and from one rack to the next: clear floor between them. */
-const RACK_X0 = 7;
-const RACK_DX = 5.5;
+const RACK_X0 = 10;
+const RACK_DX = 8.5;
 /** Between the two rows of heavy bays: the front row's pictures stay under the back row's card keys. */
-const ROW_GAP = 5.6;
+const ROW_GAP = 9;
 /** Floor in front of a platform for the AIs that wait for CI. */
 const WAIT_DEEP = 6;
 /** Floor between two machine platforms, and between a platform and the trunk. */
-const AISLE = 9;
-const BENCH_DX = 10.5;
-const BENCH_DZ = 10.5;
-const MEET_DZ = 14;
+const AISLE = 15;
+const BENCH_DX = 13;
+const BENCH_DZ = 13;
+const MEET_DZ = 18;
 /** Capacity follows real concurrency (D-U50): an idle plant keeps this many seats, a busy one grows to the cap; more shows as an overflow chip. */
 export const BENCH_MIN = 3;
 export const BENCH_CAP = 30;
@@ -129,7 +129,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const slotsOf = (m: (typeof all)[number]) => Math.min(8, Math.max(0, m.heavy ?? 0));
   // one platform (the heavy slots' machine, else the first) has the waiting plot along its front and stands north of the trunk
   const waits = all.find((m) => slotsOf(m)) ?? all[0];
-  const deepOf = (m: (typeof all)[number]) => 8 + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + (m === waits ? WAIT_DEEP : 0);
+  const deepOf = (m: (typeof all)[number]) => 13 + (slotsOf(m) ? 15 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + (m === waits ? WAIT_DEEP : 0);
   const trunkZ = Math.max((zOf(0) + zOf(n - 1)) / 2, waits ? z0 - 6 + deepOf(waits) + AISLE : 0);
   const bendOf = (li: number) => (room ? trunkZ - zOf(li) : 0);
   const beltZ = (li: number) => zOf(li) + bendOf(li);
@@ -243,8 +243,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       const north = m === waits;
       const zTop = north ? trunkZ - AISLE - d : roomBottom + AISLE;
       if (!north) roomBottom = zTop + d;
-      const racks = Array.from({ length: m.runners }, (_, r) => [x0 + RACK_X0 + r * RACK_DX, 0, zTop + 4.4] as Vec3);
-      bays.push({ id: m.id, box: [x0, zTop, x1, zTop + d], machine: [x0 + 2.4, 0, zTop + 4.4], racks });
+      const racks = Array.from({ length: m.runners }, (_, r) => [x0 + RACK_X0 + r * RACK_DX, 0, zTop + 6] as Vec3);
+      bays.push({ id: m.id, box: [x0, zTop, x1, zTop + d], machine: [x0 + 2.4, 0, zTop + 6], racks });
       const mid = zTop + d / 2;
       branches.push([[rail, 0, trunkZ], [rail, 0, mid], [x0, 0, mid]]);
       // four bays to a row, so each one's picture stands clear of the next

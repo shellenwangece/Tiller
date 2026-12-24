@@ -607,6 +607,7 @@ const EN: Record<string, string> = {
   正在连接: 'connecting',
   在跑: 'running',
   等机器: 'waiting for machine',
+  验收室: 'Acceptance room',
   等你: 'Needs you',
   卡住: 'stalled',
   待协调: 'Needs coordinator',
