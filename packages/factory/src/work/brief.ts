@@ -97,6 +97,8 @@ function forBuilder(log: Log, o: BriefInput, what: string[], clauses: string[], 
   const runs = Number(log.one(`SELECT count(*) AS n FROM lease WHERE card = ? AND role = 'build' AND end_pos IS NOT NULL AND pos > (SELECT start FROM card WHERE card = ?)`, card, card)?.n);
   const left = !runs && log.one('SELECT 1 AS yes FROM unmerged WHERE card = ? AND ref = ?', card, `${repo.id}:${o.branch}`);
   const open = log.one(`SELECT ref FROM card_pull WHERE card = ? AND state = 'open' ORDER BY pos DESC`, card);
+  // a branch of an earlier design keeps the card with the coordinator for ever (REQ-582, 12-24): whoever builds next settles it
+  const others = log.all('SELECT ref FROM unmerged WHERE card = ? AND ref <> ? ORDER BY ref', card, `${repo.id}:${o.branch}`).map((u) => String(u.ref));
   const merged = log.all(`SELECT ref, merge_sha FROM card_pull WHERE card = ? AND state = 'merged' ORDER BY pos`, card).map((m) => `${m.ref} (${String(m.merge_sha).slice(0, 9)})`);
   const steps = [`Commit all work: \`git add -A\` then \`git commit -m "${card}: <what changed>"\``];
   if (!repo.local) steps.push(`Take in the newest base: \`git fetch origin ${repo.base}\` then \`git merge --no-edit origin/${repo.base}\``);
@@ -111,6 +113,7 @@ function forBuilder(log: Log, o: BriefInput, what: string[], clauses: string[], 
     ...list('Merged already for this card:', merged),
     runs ? `Run ${runs + 1} of this round: the last one left its work on this branch, perhaps not committed. Read git status and git log first and go on from there, do not start over.` : '',
     left ? 'This branch holds commits for the card that are in no merge yet. Read git status and git log first and go on from there, do not start over.' : '',
+    others.length ? `Other branches hold commits of this card in no merge (repository:branch): ${others.join(', ')}. The card cannot close while they do. Take what is still needed into your branch. Retire one that is replaced, in its repository: remove its worktree, then \`git update-ref refs/archive/BRANCH BRANCH && git branch -D BRANCH\`. One you cannot retire: name it in your last message.` : '',
     ...place,
     'When the work is done:', ...steps.map((s, i) => `${i + 1}. ${s}`),
     repo.local ? `The commits on ${o.branch} are the result: no push, no pull request, no merge into ${repo.base}.` : `Never merge the pull request, push to ${repo.base} or force-push.`,
