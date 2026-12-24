@@ -123,7 +123,7 @@ function workersOf(agents: Rec, flow: Rec, cards: Record<string, RoCard>, say: S
     for (const id of new Set([str(h.session), str(h.attempt)].map((x) => x.replace(/^.*[/:]/, '')).filter(Boolean))) held.set(id, [...(held.get(id) ?? []), str(i.key)]);
   }
   return arr(agents.rows).filter((a) => LIVE.includes(str(a.state))).map((a): RoWorker => {
-    const rest = { ...opt('model', say(a.model, 40)), state: str(a.state) };
+    const rest = { ...opt('model', say(a.model, 40)), ...opt('tool', say(a.tool, 20)), ...(a.role === 'review' ? { review: true } : {}), ...(a.testing === true ? { testing: true } : {}), state: str(a.state) };
     if (a.role === 'coordinator') return { cards: [], ...rest, ...opt('since', iso(a.started)), lead: true };
     const ids = [str(a.session), str(a.attempt)].map((x) => x.replace(/^.*[/:]/, '')).filter(Boolean);
     const claim = str(a.item).startsWith('DRAFT-') ? '' : str(a.item);

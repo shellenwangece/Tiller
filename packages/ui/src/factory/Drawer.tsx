@@ -1,8 +1,9 @@
 // One drawer pattern for every thing in the factory (station, line sign, runner host, machine, heavy bays, the
 // release journey): a title, a row of numbers, then a list. The numbers are the daemon's; this file formats them.
-import type { CockpitView, FlowLine, Holder, MachineCard, MachinesView, StationStats } from '../views.ts';
+import type { AgentsView, CockpitView, FlowLine, Holder, MachineCard, MachinesView, StationStats } from '../views.ts';
+import { agentName, stateText, stepText } from '../agents/Agents.tsx';
 import { Readout } from '../readout/Readout.tsx';
-import { gb, known, pct, ticketTitle } from '../format.ts';
+import { gb, known, pct, since, ticketTitle } from '../format.ts';
 import { CARD_WORD } from '@tiller/protocol';
 import { HOLDER_COLOR } from '@tiller/world';
 import { DispatchBlocks, classText } from '../dispatch/Blocks.tsx';
@@ -12,9 +13,11 @@ import { E2eSection } from '../e2e/E2e.tsx';
 import { waitsText } from '../lists/waits.ts';
 
 type T = (zh: string) => string;
+/** An AI's role in words, the same on its figure and in its drawer. */
+export const ROLE: Record<string, string> = { worker: '开发', review: '复核', clarify: '澄清', coordinator: '协调员', assess: '评估', system: '系统' };
 
 /** `also`: the other lines whose station of this id the number counts too (the yard at the end of the release road). */
-export type DrawerOf = { k: 'station'; line: string; id: string; also?: string[] } | { k: 'line'; id: string } | { k: 'rack'; host: string } | { k: 'machine'; id: string } | { k: 'heavy' } | { k: 'release' } | { k: 'e2e' };
+export type DrawerOf = { k: 'station'; line: string; id: string; also?: string[] } | { k: 'line'; id: string } | { k: 'rack'; host: string } | { k: 'machine'; id: string } | { k: 'heavy' } | { k: 'release' } | { k: 'e2e' } | { k: 'worker'; id: string };
 
 /** A card's words (legend, drawers, lists): the one table, `CARD_WORD`. */
 export const HOLDER_WORD = Object.fromEntries(Object.entries(CARD_WORD).map(([k, w]) => [k, w.zh])) as Record<Holder, string>;
@@ -32,7 +35,7 @@ function Num({ label, children, hot }: { label: string; children: React.ReactNod
   );
 }
 
-export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; lines: FlowLine[]; machines?: MachinesView; lineName: (id: string) => string; releasePanel?: string; close: () => void; openTicket: (key: string) => void; openRecord?: () => void }) {
+export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; lines: FlowLine[]; machines?: MachinesView; lineName: (id: string) => string; agents?: AgentsView; releasePanel?: string; close: () => void; openTicket: (key: string) => void; openRecord?: () => void }) {
   const { t, of, ck } = p;
   const lineOf = (id: string) => p.lines.find((l) => l.id === id);
   const held = ck?.release_pipeline?.merge_held ?? {};
@@ -173,6 +176,47 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
           </div>
         )}
       </>
+    );
+  } else if (of.k === 'worker') {
+    // who this person is, on which card, and how far it got
+    const run = p.agents?.rows.find((r) => r.session === of.id);
+    const over = run ? undefined : p.agents?.done.find((r) => r.session === of.id);
+    const r = run ?? over;
+    const at = r?.item ? ck?.items[r.item] : undefined;
+    const L = at ? (lineOf(at.line) ?? p.lines[0]) : undefined;
+    const step = L?.stations.findIndex((s) => s.id === at?.station.replace(/^before:/, '')) ?? -1;
+    const st = L?.stations[step];
+    title = r ? `${t(ROLE[r.role ?? 'worker'] ?? r.role ?? '')} · ${agentName(r)}` : t('AI');
+    const facts: [string, React.ReactNode][] = r
+      ? [
+          ['工单', r.item ? `${r.item}${r.title ? ` · ${ticketTitle(r.title)}` : ''}` : t('没挂卡')],
+          ['做到哪步', st && at ? `${p.lineName(at.line)} · ${t(st.name ?? st.group ?? st.id)} (${step + 1}/${L?.stations.length})` : '—'],
+          ['这一步', run ? stepText(t, run) : over?.stage ? t(over.stage) : '—'],
+          ['状态', run ? stateText(t, run) : t('已结束')],
+          ['开工', r.started ? since(r.started, p.now, t) : '—'],
+          ['最近进展', run?.last_progress ? since(run.last_progress, p.now, t) : over ? since(over.ended, p.now, t) : '—'],
+          ['机器', r.machine],
+          ['会话', of.id],
+        ]
+      : [];
+    body = r ? (
+      <>
+        <dl className="dfacts" data-testid="worker-facts">
+          {facts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{t(k)}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {r.item && !r.item.startsWith('DRAFT-') ? (
+          <button className="back" data-item={r.item} onClick={() => p.openTicket(r.item as string)}>
+            {t('打开工单')} ›
+          </button>
+        ) : null}
+      </>
+    ) : (
+      <Readout r={undefined} fmt={String} t={t} now={p.now} />
     );
   } else if (of.k === 'e2e') {
     title = t('CI · E2E');

@@ -50,6 +50,24 @@ test('names of models', () => {
   expect(['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-opus-5-6-20261101', 'claude-opus-5-5'].map((m) => sameModel('claude-opus-5-6', m))).toEqual([true, true, true, false]);
 });
 
+test('a run is testing from the call of a test command until its answer', () => {
+  const file = join(makeTemp('factory-out-'), 'out.jsonl');
+  const o = new RunOutput(file);
+  const call = (id: string, command: string) => `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })}\n`;
+  const answer = (id: string) => `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id }] } })}\n`;
+  writeFileSync(file, call('1', 'git log --grep vitest') + call('2', 'cat scripts/gate.sh'));
+  o.read();
+  expect(o.testing).toBe(false);
+  for (const [i, command] of ['heavy pnpm check', 'npx vitest run a.test.ts', 'scripts/gate.sh', 'pnpm --filter @tiller/ui test', 'gh pr checks 3 --watch'].entries()) {
+    appendFileSync(file, call(`t${i}`, command));
+    o.read();
+    expect(o.testing, command).toBe(true);
+    appendFileSync(file, answer(`t${i}`));
+    o.read();
+    expect(o.testing, command).toBe(false);
+  }
+});
+
 test('the output of a run is read on from where the last look ended, also in the middle of a line and of a letter', () => {
   const file = join(makeTemp('factory-out-'), 'out.jsonl');
   const o = new RunOutput(file);

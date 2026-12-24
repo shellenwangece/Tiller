@@ -1,11 +1,11 @@
 // The plant behind everything: which rows, benches and buildings it has (the layout), and what stands where (the input).
 // The drawing is the world package's; station labels are the stage groups.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, World, type Layout, type WorldInput } from '@tiller/world';
+import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, toolOf, World,type Layout, type WorldInput } from '@tiller/world';
 import { BEACON, keyOf } from '../decisions/words.ts';
 import { numbered } from '../decisions/Decisions.tsx';
 import type { DemoState } from '../demo/Demo.tsx';
-import { HOLDERS, HOLDER_WORD } from '../factory/Drawer.tsx';
+import { HOLDERS, HOLDER_WORD, ROLE } from '../factory/Drawer.tsx';
 import { known, pct, since } from '../format.ts';
 import { shortNames } from '../readonly/words.ts';
 import { waitedFor } from '../release/Journey.tsx';
@@ -20,10 +20,11 @@ type Equipment = NonNullable<WorldInput['equipment']>[number];
 const RUNS_CAP = 3;
 /** Compose project names a machine may report for an environment name. */
 const ENV_GROUP: Record<string, string> = { production: 'prod', staging: 'test' };
+/** The station of the one-line plate for a kind of station. */
+const PLATE: Record<string, string> = { intake: 'intake', ready: 'intake', work: 'work', review: 'check', merge: 'check', deploy: 'staging', gate: 'accept', done: 'done' };
 /** Cloud places in the legend (a machine is named by its host). */
 const PLACE_WORD: Record<string, string> = { github: 'GitHub 云', expo: 'Expo 云', test_site: '测试站', production: '生产站', stores: '应用商店', people: '人' };
 const PLACE_COLOR: Record<string, string> = { host: '#2f62e0', people: '#a98fe0' };
-const ROLE: Record<string, string> = { worker: '开发', review: '复核', clarify: '澄清', coordinator: '协调员', assess: '评估', system: '系统' };
 /** Kinds of stations an item has not started at (no lamp there). */
 /** A service's group on the yard and its sprite. */
 const svcGroup = (v: ServicesView['services'][number]) => yardGroup(v.rows[0]?.kind);
@@ -105,6 +106,11 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const multi = layout !== ONE_REPO_ONE_MACHINE;
   const main = flow?.line;
   const at = (line: string, station: string) => (multi ? `${line}/${station}` : station);
+  // the one-line plate has its own station names: a card stands at the one of the same kind
+  const onPlate = (station: string) => {
+    const kind = main?.stations.find((x) => x.id === station.replace(/^before:/, ''))?.kind;
+    return (kind && PLATE[kind]) || station;
+  };
   const j = ck?.release_journey;
   // 待放行: accepted and not in production, the list of that name
   const toRelease = j?.gate?.waiting ?? ck?.lists?.release.length;
@@ -161,8 +167,8 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const lamps = ck?.alerts?.lamps ?? {};
   const lit = (ref: string) => (lamps[ref] ? { alert: lamps[ref].color } : {});
   const items: WorldInput['items'] = ck
-    ? Object.entries(ck.items).map(([id, w]) => ({ id, station: at(w.line, w.station), holder: w.holder, idle: w.holder === 'backlog', ...lit(`item:${id}`) }))
-    : Object.values(flow?.items ?? {}).filter((it) => !it.done && !it.dropped && !it.draft).map((it) => ({ id: it.key, station: it.stage.station, holder: it.holder }));
+    ? Object.entries(ck.items).map(([id, w]) => ({ id, station: multi ? at(w.line, w.station) : onPlate(w.station), holder: w.holder, idle: w.holder === 'backlog', ...lit(`item:${id}`) }))
+    : Object.values(flow?.items ?? {}).filter((it) => !it.done && !it.dropped && !it.draft).map((it) => ({ id: it.key, station: multi ? it.stage.station : onPlate(it.stage.station), holder: it.holder }));
   const placeOf = new Map(items.map((x) => [x.id, x.station]));
   const shown = demo && stations[demo.station];
   if (shown) {
@@ -204,7 +210,6 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
 
   return {
     stations, items, beacons, zones, meetings,
-    sessions: live.flatMap((r) => (r.item && placeOf.has(r.item) ? [{ id: r.id, station: placeOf.get(r.item) as string }] : [])),
     // one entry per physical machine: the plant with platforms also shows a host that is known only by its runners
     machines: bayIds((machines?.machines ?? []).map((m) => m.name), layout.bays ? (ck?.runners?.rows ?? []).map((r) => r.host) : [], machines?.local).map((id) => {
       const m = machines?.machines.find((x) => x.name === id);
@@ -237,7 +242,24 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       placesLabel: t('地点'),
       places: (ck?.places ?? []).map((p) => ({ id: p.id, label: t(PLACE_WORD[p.id] ?? p.id), on: p.on, off: t('未开通'), color: p.on ? (PLACE_COLOR[p.kind] ?? '#7fb6e8') : '#8892a8' })),
     },
-    benches: seated.slice(0, BENCH_CAP).map((r) => ({ id: r.id, role: t(ROLE[r.role] ?? r.role), ...(r.item ? { card: r.item } : {}), ...(r.item && r.state === 'running' && placeOf.has(r.item) ? { station: placeOf.get(r.item) as string } : {}), nocard: t('没挂卡'), lead: r.role === 'coordinator', state: r.state === 'stalled' ? 'warn' : 'ok' })),
+    // one person per live AI; the coordinator works beside the plant, not at a card's station
+    workers: live.map((r) => {
+      const role = t(ROLE[r.role] ?? r.role);
+      const tool = toolOf(r.tool);
+      return {
+        id: r.id,
+        role,
+        kind: r.role === 'coordinator' ? ('lead' as const) : r.role === 'review' ? ('review' as const) : ('build' as const),
+        tool,
+        state: r.state === 'running' ? ('work' as const) : r.state === 'stalled' ? ('stalled' as const) : r.state === 'unknown' ? ('lost' as const) : ('wait' as const),
+        ...(r.item ? { card: r.item } : {}),
+        ...(r.item && r.role !== 'coordinator' && r.role !== 'meeting' && placeOf.has(r.item) ? { station: placeOf.get(r.item) as string } : {}),
+        ...(r.role === 'meeting' ? { meeting: true } : {}),
+        ...(r.testing ? { testing: t('跑测试') } : {}),
+        nocard: t('没挂卡'),
+        title: [role, r.tool, r.model, r.item ?? t('没挂卡')].filter(Boolean).join(' · '),
+      };
+    }),
     lineSigns: Object.fromEntries((ck?.lines ?? []).map((l) => [l.id, { label: lineLabel(l.id, room), sub: `${l.cards.length}` }])),
     ...(toRelease === undefined ? {} : { waiting: toRelease }),
     ...(layout.cage && j && (j.gate?.waiting || j.gate?.held) ? { cage: { waits: !auto && !!j.gate.waiting, label: `${t(auto ? '待上线' : '待放行')} ${j.gate.waiting ?? 0}`, ...(j.gate.since ? { since: `${t('最久等了')} ${waitedFor(j.gate.since, now, t)}` } : {}), sub: `${t('待验收')} ${j.gate.held ?? 0} · ${t('框外')} ${j.outside.length}` } } : {}),
@@ -283,6 +305,7 @@ export function Plant({ room, layout, view, demo }: { room: Room; layout: Layout
       onMachine: (id) => go({ drawer: { k: 'machine', id } }),
       onHeavy: () => go({ drawer: { k: 'heavy' } }),
       onTray: () => go({ drawer: { k: 'release' } }),
+      onWorker: (id) => go({ drawer: { k: 'worker', id } }),
       onLegend: (l) => go({ list: l as ListId }),
       avoid: hudPanels,
       frame: worldFrame,

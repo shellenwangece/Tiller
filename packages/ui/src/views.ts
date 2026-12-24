@@ -54,7 +54,7 @@ export type FlowView = {
   first_time_right_pct: Readout<number>;
 };
 export type SessionState = 'running' | 'waiting_machine' | 'waiting_you' | 'stalled' | 'ended' | 'unknown';
-export type SessionRow = { id: string; tool: string; model?: string; machine: string; role: string; item?: string; last_progress: string; state: SessionState };
+export type SessionRow = { id: string; tool: string; model?: string; machine: string; role: string; item?: string; last_progress: string; state: SessionState; /** Its tests run now. */ testing?: boolean };
 export type SessionsView = { sessions: SessionRow[]; counts: Record<SessionState, number>; running: Readout<number> };
 export type Money = { usd: number };
 export type CostView = { total: Money; calls: number; today: Readout<number> };
@@ -405,7 +405,7 @@ export type LinksView = {
 export type CostSummary = { total: Money; items: ({ item: string } & Money)[]; unattributed: { sessions: number } & Money; excluded?: { sessions: number } & Money };
 
 export type AgentState = 'running' | 'waiting_machine' | 'stalled' | 'lost' | 'waiting_you';
-export type AgentRow = { factory?: string; session?: string; attempt?: string; tool: string; tool_label: string; model?: string; machine: string; item?: string; title?: string; label?: string; role?: string; started?: string; step: { stage?: string; progress?: string }; last_progress?: string; state: AgentState; frozen?: { why: string; at: string }; own_only?: boolean };
+export type AgentRow = { factory?: string; session?: string; attempt?: string; tool: string; tool_label: string; model?: string; machine: string; item?: string; title?: string; label?: string; role?: string; started?: string; step: { stage?: string; progress?: string }; last_progress?: string; state: AgentState; frozen?: { why: string; at: string }; own_only?: boolean; testing?: boolean };
 export type DoneAgentRow = Pick<AgentRow, 'factory' | 'tool' | 'tool_label' | 'model' | 'machine' | 'item' | 'title' | 'label' | 'role'> & { session: string; stage?: string; started: string; ended: string; took_s: number; how: string };
 export type ModelCount = { model?: string; running: number; live: number; done: number };
 /** How the agents at work add up to the cards an AI works on: at_work = cards + shared - unseen + other + no_card. */

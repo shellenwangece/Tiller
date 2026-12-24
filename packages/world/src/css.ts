@@ -10,7 +10,8 @@ export const WORLD_CSS = `
 .tw-labels .st>i{width:9px;height:9px;border-radius:3px;margin-left:3px;flex:none}
 .tw-labels .st.off{background:rgba(255,255,255,.6);color:#5b6478;box-shadow:none;border:1px dashed #9aa4ba;font-weight:500;padding-left:8px}
 .tw-labels .st u{text-decoration:none;font-size:12px;color:#5b6478}
-.tw-labels .tw-crew{position:absolute;transform:translate(-50%,-100%);background:#2b3142;color:#fff;border-radius:8px;padding:1px 7px;font-weight:700;font-size:12px}
+.tw-labels .wk{position:absolute;transform:translate(-50%,-100%);display:flex;gap:4px;align-items:center;background:rgba(255,255,255,.96);border-radius:7px;padding:1px 7px 1px 4px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 1px 0 #c5cddd,0 3px 8px rgba(28,34,51,.18);pointer-events:auto;cursor:pointer}
+.tw-labels .wk i{width:8px;height:8px;border-radius:3px;flex:none}.tw-labels .wk b{color:#2f62e0;font-weight:700}.tw-labels .wk em{font-style:normal;color:#5b6472}.tw-labels .wk.nocard b{background:#ffe7c2;color:#8a4600;border-radius:4px;padding:0 3px}.tw-labels .wk.stalled{box-shadow:0 0 0 1.5px #ec8f00}.tw-labels .wk.lost{box-shadow:0 0 0 1.5px #e0383e}
 .tw-labels .beacon{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;cursor:pointer;z-index:10;pointer-events:auto;animation:tw-hop 1.1s cubic-bezier(.3,0,.3,1) infinite alternate}
 .tw-labels .beacon .tag{background:#f59a23;color:#fff;font-weight:700;font-size:14px;padding:8px 12px 8px 8px;border-radius:12px;white-space:nowrap;box-shadow:0 6px 18px rgba(240,140,26,.5),inset 0 -2px 0 rgba(0,0,0,.12);display:flex;gap:8px;align-items:center}
 .tw-labels .beacon .tag i{width:18px;height:18px;border-radius:50%;background:#fff;color:#f59a23;font:700 12px/18px inherit;text-align:center;font-style:normal}
@@ -29,7 +30,7 @@ export const WORLD_CSS = `
 .tw-labels .st,.tw-labels .zs,.tw-labels .mtag{font-feature-settings:"tnum"}
 /* labels are enlarged with the stage's scale so their text stays 10 px or more; tertiary ones go first when it gets tight */
 .tw-labels>*{transform:translate(-50%,-100%) scale(var(--ls,1)) !important;transform-origin:50% 100%}
-.tw-lo .tw-labels .zs,.tw-lo .tw-labels .tw-crew{display:none !important}
+.tw-lo .tw-labels .zs{display:none !important}
 .tw-labels .st[role=button]:hover{background:#fff;box-shadow:0 1px 0 #c5cddd,0 7px 16px rgba(28,34,51,.22)}
 .tw-labels [role=button]:focus-visible{outline:2px solid #2f62e0;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.tw-labels .beacon{animation:none}}

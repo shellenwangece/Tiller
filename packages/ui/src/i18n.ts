@@ -368,6 +368,8 @@ const EN: Record<string, string> = {
   "工单": "Ticket",
   "这一步": "Step",
   "最近进展": "Last progress",
+  "做到哪步": "Where it is",
+  "打开工单": "Open ticket",
   "状态": "State",
   "只看得到 Tiller 开的会话": "sees only sessions Tiller started",
   "没有在跑的。观察模式下，你在自己的工具里开工，这里会出现。": "Nothing running. In observe mode, sessions you start in your own tools show up here.",

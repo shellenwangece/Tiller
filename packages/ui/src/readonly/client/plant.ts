@@ -72,6 +72,7 @@ export class Plant {
             onRack: () => this.open('go:runners'),
             onMachine: () => this.open('go:control'),
             onHeavy: () => this.open('go:control'),
+            onWorker: (id) => this.open(`worker:${id}`),
             onZoom: () => this.near(),
           })
         : undefined;

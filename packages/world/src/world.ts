@@ -8,6 +8,7 @@
 // counted sprite per station. Frame and draw-call counters are exposed for the perf script.
 import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
+import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
 import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
 import { WORLD_CSS } from './css.ts';
 import { MachineRoom, type Job } from './machine-room.ts';
@@ -46,6 +47,9 @@ export type HolderLamp = 'ai' | 'machine' | 'queued' | 'step' | 'stuck' | 'parke
 /** Lamp colour per holder (the page's legend uses the same). `none` = an open, started item nobody holds. */
 export const HOLDER_COLOR: Record<HolderLamp, string> = { ai: '#2f62e0', machine: '#17b3c9', queued: '#8a63e6', step: '#6f8f7a', parked: '#9aa3b5', you: '#f59a23', outside: '#d0508f', none: '#e5484d', stuck: '#e5484d', backlog: '#8d96b0', release: '#a487ff', done: '#35d0a2' };
 
+/** One AI: who it is (`role`, translated), what it holds, and where that card stands. */
+export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean;/** The whole identity in words (hover, screen readers). */ title: string };
+
 export type WorldInput = {
   /**
    * Chips by station id. With several lines a key may name the line ("<line>/<station>"); a bare id is the
@@ -54,8 +58,8 @@ export type WorldInput = {
   stations: Record<string, StationInput>;
   /** One crate per item at its station ("before:<id>" waits at the station before <id>). */
   items: { id: string; station: string; holder?: HolderLamp; /** Not started yet: no lamp. */ idle?: boolean; /** An alert lit on it: a ring round the crate. */ alert?: AlertLamp }[];
-  /** One bench per live AI session (layouts with a west block): its role, the card it holds, whether it coordinates. */
-  benches?: { id: string; role: string; card?: string; nocard: string; lead?: boolean; state?: 'ok' | 'warn'; /** Where its card stands: the bench's AI walks there and back while it works. */ station?: string }[];
+  /** One person per live AI, and nobody else: each stands where its card is, or at its desk. */
+  workers?: WorkerInput[];
   /** Heavy-job bays of the machine room. */
   heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[] };
   /** A release is under way: every runner that is online flickers. */
@@ -72,8 +76,6 @@ export type WorldInput = {
   landed?: number;
   /** Line signs at the head of each belt: name and a second line. */
   lineSigns?: Record<string, { label: string; sub?: string }>;
-  /** One worker per session at its item's station. */
-  sessions: { id: string; station: string }[];
   /** One beacon per open decision, at the station of its subject. */
   beacons: { key: string; station: string; n: number; text: string }[];
   /** Connected sites and services, each one unit on a platform: `zone` names the platform it prefers (staging, release). */
@@ -130,8 +132,8 @@ export type WorldOptions = {
   sprites: Partial<Record<1 | 2 | 4, SpriteManifest>>;
   /** URL of the folder holding `<name>.png` (level 1) and `2x/`, `4x/`. */
   assetBase: string;
-  /** Above this many sessions at one station, the crew is one sprite with a count. Default 3. */
-  crewThreshold?: number;
+  /** A person (or its tag) was pressed. */
+  onWorker?: (id: string) => void;
   /** Crates drawn per station at most; the chip still counts all. Default 8. */
   maxCrates?: number;
   onBeacon?: (key: string) => void;
@@ -173,9 +175,8 @@ type Truck = { e: Ent; li: number; si: number; bad: boolean; hx?: number; hz?: n
 type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'; units: string[]; e: Ent; pin: Pin | null };
 const STATE_COL: Record<string, string> = { ok: '#35d0a2', warn: '#f2c94c', bad: '#ff5d62', idle: '#9aa3b5' };
 type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number };
-type Worker = { id: string; e: Ent };
-
-const HATS = ['r-cobalt', 'r-green', 'r-gold'];
+/** An AI's person: where it goes (`path` is what is left of the way) and its tag. */
+type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** The card whose parcel it watches or brings back. */ carry?: string | undefined };
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
@@ -210,8 +211,6 @@ export class World {
   private readonly chips = new Map<string, Pin>();
   private readonly stationKey = new Map<string, [number, number]>();
   private readonly crates = new Map<string, Crate>();
-  private readonly workers = new Map<string, Worker>();
-  private readonly crewPins = new Map<string, Pin>();
   private readonly beaconPins = new Map<string, { pin: Pin; x: number; y: number; z: number; p: number }>();
   K = 1;
   /** Label zoom: the page scales the stage as a whole, so labels are enlarged until their text is 10 px or more on screen. */
@@ -231,8 +230,6 @@ export class World {
   private movedAt = -1e9;
   private lastDraw = 0;
   private BS = 1;
-  private readonly crowds = new Map<string, Ent[]>();
-  private crowdKeep = new Set<string>();
   private floorCv: HTMLCanvasElement | null = null;
   private floorKey = '';
   private floorCam: { k: number; x: number; y: number } | null = null;
@@ -259,7 +256,9 @@ export class World {
   private readonly equip = new Map<string, { e: Ent; pin: Pin | null; slot: number }>();
   private readonly groupPins = new Map<string, Pin>();
   private gatePin: Pin | null = null;
-  private readonly benches = new Map<string, { desk: Ent; hat: Ent; tag: Ent; b: NonNullable<WorldInput['benches']>[number] }>();
+  private readonly figures = new Map<string, Figure>();
+  private figuresSeen = false;
+  private downAt = { x: 0, y: 0 };
   private readonly bays: { e: Ent; at: Vec3 }[] = [];
   private bayUsed = 0;
   /** The bays in use by slot number, when the slots are known. */
@@ -288,7 +287,6 @@ export class World {
   private landed = 0;
   /** The launch the page last showed; null until the first look, which starts none that is over. */
   private launchId: string | null = null;
-  private readonly walk = new Map<string, { to: Vec3 | null; i: number }>();
   private readonly trucks: Truck[] = [];
   private readonly pallet: Ent[] = [];
   private readonly stationEnts = new Map<string, Ent>();
@@ -300,6 +298,7 @@ export class World {
     this.lastT = 0;
   };
   private readonly onDown = (ev: PointerEvent) => {
+    this.downAt = { x: ev.clientX, y: ev.clientY };
     this.fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     this.root.addEventListener('pointermove', this.onMove);
     if (this.o.touch && this.fingers.size === 2) {
@@ -491,11 +490,6 @@ export class World {
     }
     for (const [line, x, y, z, sc] of o.layout.meetings ?? []) {
       this.ent('meeting0', x, y, z, sc);
-      // people at the table: seated in a ring, drawn after the room's floor
-      for (let k = 0; k < 4; k++) {
-        const ang = (k / 4) * 6.2832 + 0.7;
-        this.figure(x + Math.cos(ang) * 4.1 * sc, z + Math.sin(ang) * 2.6 * sc, y + 0.4, 0.6, k * 5 + z, true, 6, 1);
-      }
       const p = this.pin('st meet', '', x, y + 6.5 * sc, z, 3);
       p.d.style.display = 'none';
       this.meetPins.set(line, p);
@@ -541,6 +535,12 @@ export class World {
         go(ev.target as Element);
       });
     }
+    this.root.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement).closest('.beacon, .st, [role=button]')) return;
+      if (Math.hypot(ev.clientX - this.downAt.x, ev.clientY - this.downAt.y) > 6) return; // that was a drag
+      const f = this.figureAt(ev.clientX, ev.clientY);
+      if (f) this.o.onWorker?.(f.w.id);
+    });
     this.root.addEventListener('pointerdown', this.onDown);
     this.root.addEventListener('pointerup', this.onUp);
     this.root.addEventListener('pointercancel', this.onUp);
@@ -979,7 +979,6 @@ export class World {
     // the first look joins a flight under way; later an id it did not know flies from the pad, unless the page slept through it
     if (up && up.id !== this.launchId && up.ago_s < (this.launchId === null ? FLIGHT_S : 600)) this.campus.launch(this.launchId === null ? up.ago_s : 0);
     if (up) this.launchId = up.id;
-    this.crowdKeep = new Set();
     // chips: the longest line carries the numbered journey; the other lines show a small coloured count
     const primary = this.primary();
     this.runStations.length = 0;
@@ -1071,14 +1070,6 @@ export class World {
       const L = this.lines[li] as ResolvedLine;
       e.still = !busy.has(k) && input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`]?.state !== 'running';
     }
-    for (const k of busy) {
-      const [li, si] = k.split(':').map(Number) as [number, number];
-      const L = this.lines[li] as ResolvedLine;
-      if (L.road) continue;
-      const p = spot(L, si);
-      // people gather round a station where work is going on: more of them the more items it holds
-      this.crowd(`st:${k}`, [[p[0] + 3.8, p[2] + 1.0], [p[0] - 3.6, p[2] + 1.8], [p[0] + 5.2, p[2] + 2.2], [p[0] - 5.0, p[2] + 0.4]], Math.min(4, 1 + Math.ceil((per.get(k) ?? 1) / 2)), li * 31 + si * 7);
-    }
     for (const [id, c] of this.crates) {
       if (keep.has(id)) continue;
       this.ents.splice(this.ents.indexOf(c.e), 1);
@@ -1098,46 +1089,6 @@ export class World {
         this.placeTruck(t);
       });
     });
-    // crews
-    const crews = new Map<string, string[]>();
-    for (const s of this.o.layout.benchSlots ? [] : input.sessions) {
-      const at = this.stationOf(s.station);
-      if (!at) continue;
-      const key = `${at[0]}:${at[1]}`;
-      crews.set(key, [...(crews.get(key) ?? []), s.id]);
-    }
-    const threshold = this.o.crewThreshold ?? 3;
-    const wantWorkers = new Map<string, Vec3>();
-    const wantCount = new Map<string, { n: number; at: Vec3 }>();
-    for (const [key, ids] of crews) {
-      const [li, si] = key.split(':').map(Number) as [number, number];
-      const base = spot(this.lines[li] as ResolvedLine, si);
-      const shown = ids.length > threshold ? ids.slice(0, 1) : ids;
-      shown.forEach((id, i) => wantWorkers.set(id, [base[0] - 3 + (i % 3) * 2.8, 0.3 + base[1], base[2] + 5.6 + (i % 2) * 1.8]));
-      if (ids.length > threshold) wantCount.set(key, { n: ids.length, at: [base[0] - 3, base[1] + 4.2, base[2] + 5] });
-    }
-    for (const [id, w] of this.workers) {
-      if (wantWorkers.has(id)) continue;
-      this.ents.splice(this.ents.indexOf(w.e), 1);
-      this.workers.delete(id);
-    }
-    let h = this.workers.size;
-    for (const [id, at] of wantWorkers) {
-      const w = this.workers.get(id);
-      if (w) Object.assign(w.e, { x: at[0], z: at[2], yb: at[1] });
-      else this.workers.set(id, { id, e: this.ent(HATS[h++ % HATS.length] as string, at[0], at[1], at[2], 1, { bob: true, yb: at[1], dyn: true }) });
-    }
-    for (const [key, p] of this.crewPins) {
-      const c = wantCount.get(key);
-      if (!c) {
-        this.unpin(p);
-        this.crewPins.delete(key);
-      } else if (p.d.textContent !== `×${c.n}`) {
-        p.d.textContent = `×${c.n}`;
-        this.measure = this.pinsDirty = true;
-      }
-    }
-    for (const [key, c] of wantCount) if (!this.crewPins.has(key)) this.crewPins.set(key, Object.assign(this.pin('tw-crew', `×${c.n}`, c.at[0], c.at[1], c.at[2], 4)));
     // beacons
     const keepB = new Set<string>();
     for (const b of input.beacons) {
@@ -1317,6 +1268,7 @@ export class World {
       this.racks.delete(id);
     }
     this.updateWest(input);
+    this.updateFigures(input);
     this.room.update(
       input,
       new Map([...this.machines].map(([id, m]) => [id, m.e])),
@@ -1334,11 +1286,6 @@ export class World {
       const e = this.racks.get(r.id)?.e;
       if (e) e.still = r.state !== 'busy';
     }
-    for (const [id, es] of this.crowds) {
-      if (this.crowdKeep.has(id)) continue;
-      for (const e of es) this.ents.splice(this.ents.indexOf(e), 1);
-      this.crowds.delete(id);
-    }
   }
 
   /** The line whose chips carry the step numbers: the one with the most stations (the first on a tie). */
@@ -1350,46 +1297,8 @@ export class World {
     return best;
   }
 
-  /** Benches, heavy bays, the gate's batch tray and the line signs. */
+  /** Heavy bays, the gate's batch tray and the line signs. */
   private updateWest(input: WorldInput): void {
-    const slots = this.o.layout.benchSlots ?? [];
-    const want = (input.benches ?? []).slice(0, slots.length);
-    const keep = new Set<string>();
-    want.forEach((b, i) => {
-      const at = slots[i] as Vec3;
-      keep.add(b.id);
-      let have = this.benches.get(b.id);
-      if (!have) {
-        const desk = this.ent('k-desk', at[0], 0.5, at[2] - 1.2, 0.42);
-        const hat = this.ent(b.lead ? 'r-gold' : 'r-cobalt', at[0] + 1.4, 0.8, at[2] + 0.9, 0.95, { bob: true, yb: 0.8, dyn: true });
-        const tag = this.ent('', at[0], 0, at[2] + 2.4, 1, { bias: 50 });
-        const h = { desk, hat, tag, b };
-        tag.fn = () => this.benchTag(tag, h.b);
-        have = h;
-        this.benches.set(b.id, have);
-      }
-      have.b = b;
-      Object.assign(have.desk, { x: at[0], z: at[2] - 1.2 });
-      Object.assign(have.hat, { x: at[0] + 1.4, z: at[2] + 0.9, n: b.lead ? 'r-gold' : b.card ? 'r-cobalt' : 'r-green' });
-      Object.assign(have.tag, { x: at[0], z: at[2] + 2.4 });
-    });
-    for (const [id, b] of this.benches) {
-      if (keep.has(id)) continue;
-      for (const e of [b.desk, b.hat, b.tag]) this.ents.splice(this.ents.indexOf(e), 1);
-      this.benches.delete(id);
-    }
-    // walkers: a bench whose card stands at a station sends its AI there and back (one walker per working session)
-    for (const b of want) {
-      const at = b.station ? this.stationOf(b.station) : undefined;
-      const L = at ? this.lines[at[0]] : undefined;
-      const st = at && L ? L.stations[at[1]] : undefined;
-      const i = slots.findIndex((_, k) => want[k]?.id === b.id);
-      // its card's job is in a bay of the machine room: the AI walks there
-      const slot = input.heavy?.jobs?.find((j) => j.card && b.card?.split(' ').includes(j.card))?.slot;
-      const bay = slot === undefined ? undefined : this.bays[slot - 1]?.at;
-      this.walk.set(b.id, { to: bay ? [bay[0] + 1.6, 0.8, bay[2] + 2.4] : st ? [st.at[0] + 1.8, 0.8, st.at[2] + 2.8] : null, i });
-    }
-    for (const id of [...this.walk.keys()]) if (!keep.has(id)) this.walk.delete(id);
     // heavy bays: the first `used` are lit; the queue waits on the tag
     const h = input.heavy;
     this.bayUsed = h ? h.used : 0;
@@ -1437,63 +1346,6 @@ export class World {
       const sg = input.lineSigns?.[id];
       this.setPin(p, sg ? `<i style="background:${L?.css ?? '#8892a8'}"></i>${esc(sg.label)}${sg.sub ? `<b>${esc(sg.sub)}</b>` : ''}` : '');
     }
-  }
-
-  /**
-   * A bench's tag, drawn on the canvas under its desk (12 benches would stack 12 HTML labels into the hud):
-   * the role, then the card it holds or an amber "no card" mark.
-   */
-  private benchTag(e: Ent, b: NonNullable<WorldInput['benches']>[number]): void {
-    const c = this.ctx;
-    const X = this.SX(e.x, 0.6, e.z);
-    const Y = this.SY(e.x, 0.6, e.z);
-    const fs = Math.max(9.5, Math.min(12, 0.95 * this.K)) * this.ls;
-    c.font = `700 ${fs}px Geist, "Noto Sans SC", sans-serif`;
-    const right = b.card ?? b.nocard;
-    const w1 = c.measureText(b.role).width;
-    c.font = `600 ${fs}px Geist, "Noto Sans SC", sans-serif`;
-    const w2 = c.measureText(right).width;
-    const pad = fs * 0.4;
-    const w = w1 + w2 + pad * 3 + fs * 0.3;
-    const h = fs * 1.45;
-    // too far out for text that does not overlap its neighbours: only the "no card" mark stays (zoom in for roles)
-    if (w > this.K * 6.6) {
-      if (b.card) return;
-      const r = Math.max(4, 0.55 * this.K);
-      c.fillStyle = '#f59a23';
-      c.strokeStyle = '#fff';
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.arc(X, Y, r, 0, 6.2832);
-      c.fill();
-      c.stroke();
-      c.fillStyle = '#fff';
-      c.font = `800 ${r * 1.5}px Geist, sans-serif`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('!', X, Y + 0.5);
-      c.textAlign = 'start';
-      return;
-    }
-    const x0 = X - w / 2;
-    c.fillStyle = 'rgba(255,255,255,.95)';
-    c.beginPath();
-    c.roundRect(x0, Y - h / 2, w, h, h * 0.3);
-    c.fill();
-    c.fillStyle = b.lead ? '#a67100' : '#1c2233';
-    c.font = `700 ${fs}px Geist, "Noto Sans SC", sans-serif`;
-    c.textBaseline = 'middle';
-    c.fillText(b.role, x0 + pad, Y + 0.5);
-    const x2 = x0 + pad * 2 + w1;
-    if (!b.card) {
-      c.fillStyle = '#ffe7c2';
-      c.beginPath();
-      c.roundRect(x2 - pad * 0.4, Y - h / 2 + 2, w2 + pad * 0.8, h - 4, 3);
-      c.fill();
-    }
-    c.fillStyle = b.card ? '#2f62e0' : '#a65400';
-    c.font = `600 ${fs}px Geist, "Noto Sans SC", sans-serif`;
-    c.fillText(right, x2, Y + 0.5);
   }
 
   /**
@@ -1767,41 +1619,7 @@ export class World {
     this.truck(t.e.x, t.e.z, ax, (ax ? (t.hx ?? 1) : (t.hz ?? 1)) >= 0 ? 1 : -1, this.batchN, t.bad);
   }
 
-  /** A bench's AI: at its bench, or (its card at a station) walking out along the aisle, working there, walking back. */
-  private placeWalker(id: string, w: { to: Vec3 | null; i: number }): void {
-    const b = this.benches.get(id);
-    if (!b) return;
-    const home: Vec3 = [b.desk.x + 1.4, 0.8, b.desk.z + 2.1];
-    const aisle = this.o.layout.aisleZ;
-    let p = home;
-    if (w.to && !this.reduce && aisle !== undefined) {
-      const pts: Vec3[] = [home, [home[0], 0.8, aisle], [w.to[0], 0.8, aisle], w.to];
-      const seg = pts.slice(1).map((q, k) => Math.hypot(q[0] - (pts[k] as Vec3)[0], q[2] - (pts[k] as Vec3)[2]));
-      const len = seg.reduce((a, x) => a + x, 0);
-      const v = 2.6;
-      const W = len / v;
-      const S = 7;
-      const K = 6;
-      const u = (this.t + w.i * 3.7) % (S + W + K + W);
-      let d = u < S ? 0 : u < S + W ? (u - S) * v : u < S + W + K ? len : len - (u - S - W - K) * v;
-      p = home;
-      for (let k = 0; k < seg.length; k++) {
-        const a = pts[k] as Vec3;
-        const q = pts[k + 1] as Vec3;
-        const sl = seg[k] as number;
-        if (d <= sl || k === seg.length - 1) {
-          const f = sl ? Math.min(1, d / sl) : 1;
-          p = [a[0] + (q[0] - a[0]) * f, 0.8, a[2] + (q[2] - a[2]) * f];
-          break;
-        }
-        d -= sl;
-      }
-    }
-    b.hat.x = p[0];
-    b.hat.z = p[2];
-  }
-
-  /** One heavy-job bay:a low cabinet, lit blue while its slot is taken. */
+  /** One heavy-job bay: a low cabinet, lit blue while its slot is taken. */
   private bay(at: Vec3, lit: boolean): void {
     this.prism(at[0] - 0.75, at[2] - 1, at[0] + 0.75, at[2] + 1, 0.9, 2.3, lit ? '#dbe6ff' : '#eef1f7', lit ? '#2f62e0' : '#c3cbdc');
     if (lit) this.ring(at[0], 0.95, at[2], 1.2 + 0.1 * Math.sin(this.t * 3), '#2f62e0', 1.5, 0.6);
@@ -2590,88 +2408,178 @@ export class World {
 
   // ── set dressing (REQ-289): not data, so it never moves with facts ──
 
-  private static readonly SHIRT = ['#2f62e0', '#e5484d', '#1fa77e', '#d9a520', '#8a63e6', '#17b3c9', '#d0508f', '#5b6578'];
-  private static readonly SKIN = ['#f1c9a5', '#d9a47c', '#b57a55', '#8a5a3c', '#f5d6b8'];
-  private static readonly HAIR = ['#2b2118', '#4a3322', '#14151c', '#8a6a3a', '#c9c3b8'];
+  // ── people: one figure per AI, nobody else (REQ-655) ──
 
-  /** A small figure (standing or seated) drawn as soft shapes with a contact shadow; `h` = integer seed. */
-  private person(x: number, y: number, z: number, s: number, h: number, sit: boolean, wave = 0): void {
-    const c = this.ctx;
-    // far out people would shrink to dots: keep them about 19 px tall, at most 2.4 times their size
-    const k = this.K * Math.min(s * 2.4, Math.max(s, 10 / this.K));
-    if (k < 2.2) return;
-    h = Math.abs(Math.floor(h)) | 0;
-    const X = this.SX(x, y, z);
-    const Y = this.SY(x, y, z);
-    const shirt = World.SHIRT[h % World.SHIRT.length] as string;
-    const skin = World.SKIN[(h >> 3) % World.SKIN.length] as string;
-    const hair = World.HAIR[(h >> 5) % World.HAIR.length] as string;
-    const w = 0.55 * k;
-    const bodyH = (sit ? 0.78 : 1.05) * k;
-    const legH = (sit ? 0.34 : 0.75) * k;
-    const sway = wave ? Math.sin(this.t * 1.6 + h) * 0.04 * k * wave : 0;
-    // contact shadow
-    c.fillStyle = 'rgba(22,32,66,0.22)';
-    c.beginPath();
-    c.ellipse(X + 0.3 * k, Y + 0.02 * k, 0.62 * k, 0.24 * k, 0, 0, 6.2832);
-    c.fill();
-    c.fillStyle = 'rgba(22,32,66,0.2)';
-    c.beginPath();
-    c.ellipse(X, Y, 0.4 * k, 0.15 * k, 0, 0, 6.2832);
-    c.fill();
-    if (sit) {
-      // chair: a dark seat disc
-      c.fillStyle = '#39425c';
-      c.beginPath();
-      c.ellipse(X, Y - 0.3 * k, 0.55 * k, 0.24 * k, 0, 0, 6.2832);
-      c.fill();
-    }
-    // legs
-    c.fillStyle = '#2b3350';
-    const ly = Y - (sit ? 0.34 : 0.02) * k;
-    c.beginPath();
-    c.roundRect(X - w * 0.45, ly - legH, w * 0.42, legH, w * 0.2);
-    c.roundRect(X + w * 0.03, ly - legH, w * 0.42, legH, w * 0.2);
-    c.fill();
-    // torso: light from the upper left, so the right side is darker
-    const ty = ly - legH - bodyH * (sit ? 0.78 : 0.7) + sway;
-    const g = c.createLinearGradient(X - w / 2, 0, X + w / 2, 0);
-    g.addColorStop(0, World.mix(shirt, 0.28));
-    g.addColorStop(0.5, shirt);
-    g.addColorStop(1, World.mix(shirt, -0.28));
-    c.fillStyle = g;
-    c.beginPath();
-    c.roundRect(X - w / 2, ty, w, bodyH * 0.72, w * 0.42);
-    c.fill();
-    // arms
-    c.fillStyle = World.mix(shirt, -0.12);
-    c.beginPath();
-    c.roundRect(X - w * 0.72, ty + bodyH * 0.06, w * 0.24, bodyH * 0.5, w * 0.12);
-    c.roundRect(X + w * 0.48, ty + bodyH * 0.06, w * 0.24, bodyH * 0.5, w * 0.12);
-    c.fill();
-    // head and hair
-    const hr = 0.27 * k;
-    const hy = ty - hr * 0.8;
-    c.fillStyle = skin;
-    c.beginPath();
-    c.arc(X + sway, hy, hr, 0, 6.2832);
-    c.fill();
-    c.fillStyle = hair;
-    c.beginPath();
-    c.arc(X + sway, hy - hr * 0.12, hr * 1.02, 3.35, 6.07);
-    c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.35)';
-    c.beginPath();
-    c.arc(X + sway - hr * 0.35, hy - hr * 0.35, hr * 0.28, 0, 6.2832);
-    c.fill();
-    this.calls += 1;
+  /** A figure's height in px: about 4 world units, and never too small to see who it is. */
+  private figureH(): number {
+    return Math.max(30, 4.2 * this.K);
   }
 
-  /** A person as a depth-sorted entity. `bias` below zero draws it before a glass room standing at the same spot. */
-  private figure(x: number, z: number, y: number, s: number, h: number, sit: boolean, bias = 0, wave = 0): Ent {
-    const e = this.ent('', x, y, z, 1, { bias });
-    e.fn = () => this.person(e.x, e.y, e.z, s, h, sit, wave);
-    return e;
+  /** Where each AI stands: by its card's station, else at its desk (or, without desks, at the start of the first line). */
+  private updateFigures(input: WorldInput): void {
+    const slots = this.o.layout.benchSlots ?? [];
+    const at = new Map<string, number>();
+    const keep = new Set<string>();
+    const watched = new Set<string>();
+    let tests = 0;
+    let seats = 0;
+    let met = 0;
+    const rooms = this.o.layout.meetings ?? [];
+    const first = !this.figuresSeen;
+    this.figuresSeen ||= !!input.workers?.length;
+    (input.workers ?? []).forEach((w) => {
+      keep.add(w.id);
+      // an AI in a meeting sits in a meeting room, not at a desk
+      const room = w.meeting && rooms.length ? rooms[met % rooms.length] : undefined;
+      const inRoom = room ? Math.floor(met++ / rooms.length) : 0;
+      const i = room ? -1 : seats++;
+      const slot = !room && slots.length ? (slots[i % slots.length] as Vec3) : undefined;
+      const post = w.station && !room ? this.stationOf(w.station) : undefined;
+      let home: Vec3;
+      if (room) home = [room[1] - 2 + (inRoom % 3) * 2, 0, room[3] + 5 * room[4] + Math.floor(inRoom / 3) * 2.4];
+      else if (slot) home = [slot[0] + 1.4 + Math.floor(i / slots.length) * 1.4, 0, slot[2] + 1.6];
+      else {
+        const p = spot(this.lines[0] as ResolvedLine, 0);
+        home = [p[0] - 3 + (i % 6) * 2.6, 0, p[2] + 8 + Math.floor(i / 6) * 2.8];
+      }
+      let to = home;
+      if (post) {
+        const key = `${post[0]}:${post[1]}`;
+        const k = at.get(key) ?? 0;
+        at.set(key, k + 1);
+        const p = spot(this.lines[post[0]] as ResolvedLine, post[1]);
+        to = [p[0] - 3.6 + (k % 4) * 2.8, 0, p[2] + 9 + Math.floor(k / 4) * 3];
+      }
+      // its card's job is in a bay of the machine room: it stands there
+      const job = w.card && !room ? input.heavy?.jobs?.find((j) => j.card && w.card?.split(' ').includes(j.card)) : undefined;
+      const bay = job ? this.bays[job.slot - 1]?.at : undefined;
+      if (bay) {
+        const k = at.get(`bay:${job?.slot}`) ?? 0;
+        at.set(`bay:${job?.slot}`, k + 1);
+        to = [bay[0] + 1.6 + k * 1.4, 0, bay[2] + 2.4];
+      }
+      // its tests run: it takes the parcel of its card to the test room and watches it there; one AI per parcel
+      const test = w.testing && w.card && this.crates.has(w.card) ? this.testSpot(this.crates.get(w.card) as Crate) : undefined;
+      if (test) to = [test[0] + (tests++ % 4) * 3, 0, test[2]];
+      let f = this.figures.get(w.id);
+      if (!f) {
+        const from = first ? to : home;
+        const e = this.ent('', from[0], 0, from[2], 1, { dyn: true, bias: 0.6 });
+        const pin = this.pin('wk', '', from[0], 0, from[2], 2);
+        const made: Figure = { w, e, pin, to: from, path: [], seed: [...w.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) };
+        e.fn = () => this.drawWorker(made);
+        this.press(pin.d, () => this.o.onWorker?.(made.w.id));
+        this.figures.set(w.id, made);
+        f = made;
+      }
+      f.w = w;
+      if (test && !watched.has(w.card as string)) f.carry = w.card;
+      else if (f.carry && (w.testing || f.carry !== w.card)) this.putBack(f);
+      if (f.carry) watched.add(f.carry);
+      if (f.to[0] !== to[0] || f.to[2] !== to[2]) {
+        const aisle = this.o.layout.aisleZ;
+        const far = aisle !== undefined && Math.hypot(to[0] - f.e.x, to[2] - f.e.z) > 12;
+        f.to = to;
+        f.path = far ? [[f.e.x, 0, aisle], [to[0], 0, aisle], to] : [to];
+      }
+      if (slot && i < slots.length) {
+        f.desk ??= this.ent('k-desk', slot[0], 0.5, slot[2] - 1.2, 0.42);
+        Object.assign(f.desk, { x: slot[0], z: slot[2] - 1.2 });
+      } else if (f.desk) {
+        this.ents.splice(this.ents.indexOf(f.desk), 1);
+        delete f.desk;
+      }
+      const html = `<i style="background:${w.kind === 'lead' ? '#3e5f8a' : TOOL_COLOR[w.tool]}"></i>${esc(w.role)}${w.kind === 'lead' && !w.card ? '' : `<b>${esc(w.card ?? w.nocard)}</b>`}${w.testing ? `<em>${esc(w.testing)}</em>` : ''}`;
+      f.pin.d.className = `wk ${w.state}${w.kind === 'lead' ? ' lead' : w.card ? '' : ' nocard'}`;
+      f.pin.d.title = w.title;
+      f.pin.d.setAttribute('aria-label', w.title);
+      f.pin.d.dataset.worker = w.id;
+      this.setPin(f.pin, html);
+    });
+    for (const [id, f] of this.figures) {
+      if (keep.has(id)) continue;
+      this.putBack(f);
+      this.ents.splice(this.ents.indexOf(f.e), 1);
+      if (f.desk) this.ents.splice(this.ents.indexOf(f.desk), 1);
+      this.unpin(f.pin);
+      this.figures.delete(id);
+    }
+  }
+
+  /** Where tests are watched: before the test room of the yard, else at the test station of the parcel's line. */
+  private testSpot(c: Crate): Vec3 {
+    const lot = this.o.layout.lots?.find((l) => l.id === 'site:staging');
+    if (lot) return [(lot.box[0] + lot.box[2]) / 2 - 2, 0, lot.box[3] + 2];
+    const line = this.lines[c.li] as ResolvedLine;
+    const si = line.stations.findIndex((s) => s.kind === 'deploy' || s.kind === 'chamber');
+    const p = spot(line, si < 0 ? c.s : si);
+    return [p[0] - 2, 0, p[2] + 9];
+  }
+
+  /** The parcel is where its card stands again. */
+  private putBack(f: Figure): void {
+    const c = f.carry ? this.crates.get(f.carry) : undefined;
+    if (c) this.setD(c, c.d);
+    f.carry = undefined;
+  }
+
+  /** The parcel in the hands of a figure that walks, or on the floor beside one that watches it. */
+  private placeCarried(f: Figure): void {
+    const c = f.carry ? this.crates.get(f.carry) : undefined;
+    if (!c) return;
+    const walks = f.path.length > 0;
+    if (!walks && !f.w.testing) return this.putBack(f);
+    Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : { x: f.e.x + 1.6, y: f.e.y + 0.9, z: f.e.z });
+  }
+
+  /** A step of the way to where it works, and its tag over its head. */
+  private placeFigure(f: Figure, dt: number): void {
+    const e = f.e;
+    if (this.reduce && f.path.length) {
+      Object.assign(e, { x: f.to[0], z: f.to[2] });
+      f.path = [];
+    }
+    let way = 9 * dt;
+    while (way > 0 && f.path.length) {
+      const q = f.path[0] as Vec3;
+      const d = Math.hypot(q[0] - e.x, q[2] - e.z);
+      if (d <= way) {
+        Object.assign(e, { x: q[0], z: q[2] });
+        f.path.shift();
+        way -= d;
+      } else {
+        e.x += ((q[0] - e.x) / d) * way;
+        e.z += ((q[2] - e.z) / d) * way;
+        way = 0;
+      }
+    }
+    e.y = this.floorAt(e.x, e.z) + 0.05;
+    const top = e.y + (this.figureH() * 1.04) / (this.K * (this.U0[1] as number));
+    const p = f.pin;
+    if (Math.abs(p.x - e.x) + Math.abs(p.z - e.z) + Math.abs(p.y - top) < 0.01) return;
+    Object.assign(p, { x: e.x, y: top, z: e.z });
+    this.pinsDirty = true;
+  }
+
+  private drawWorker(f: Figure): void {
+    const h = this.figureH();
+    const X = this.SX(f.e.x, f.e.y, f.e.z);
+    const Y = this.SY(f.e.x, f.e.y, f.e.z);
+    if (X < -h || X > this.W + h || Y < -h || Y > this.H + h * 1.5) return;
+    drawFigure(this.ctx, X, Y, h, { kind: f.w.kind, tool: f.w.tool, state: f.w.state, seed: f.seed }, this.t, f.path.length > 0);
+    this.calls++;
+  }
+
+  /** The figure at a point of the screen (the nearest to the viewer), for a press on the person itself. */
+  private figureAt(clientX: number, clientY: number): Figure | undefined {
+    const r = this.root.getBoundingClientRect();
+    const s = this.scale();
+    const x = (clientX - r.left) / s;
+    const y = (clientY - r.top) / s;
+    const h = this.figureH();
+    return [...this.figures.values()]
+      .filter((f) => Math.abs(x - this.SX(f.e.x, f.e.y, f.e.z)) < h * 0.24 && y < this.SY(f.e.x, f.e.y, f.e.z) + 4 && y > this.SY(f.e.x, f.e.y, f.e.z) - h)
+      .sort((a, b) => this.SY(b.e.x, b.e.y, b.e.z) - this.SY(a.e.x, a.e.y, a.e.z))[0];
   }
 
   /** Brick-banded chimney with a rim, a ladder line and a drifting plume. */
@@ -2751,8 +2659,8 @@ export class World {
 
   /**
    * The intake corner and the strips between lines get an industrial look (c34): chimneys and storage tanks with pipes
-   * behind the first line's start, glass rooms with seated people on the back strip, a few people at their coffee point.
-   * Everything is derived from the layout, so a small plant gets a small yard and nothing is invented as a fact.
+   * behind the first line's start and glass rooms on the back strip. Everything is derived from the layout. No people:
+   * every person in the plant is one AI (REQ-655).
    */
   private dress(): void {
     const L0 = this.lines.find((l) => !l.road);
@@ -2781,7 +2689,7 @@ export class World {
     // chimneys with a plume
     const stacks: [number, number, number][] = [[xs + 10, 0.8, 13], [xs + 13.6, 0.65, 10.5]];
     stacks.forEach(([sx, r, h], i) => place(sx, zb, () => this.stack(sx, zb, r, h, i * 0.37)));
-    // glass rooms with seated people in the free gaps between the first lines, between two station columns
+    // glass rooms in the free gaps between the first lines, between two station columns
     const rows = this.lines.filter((l) => !l.road);
     const hx1 = hall ? hall.box[2] - 5 : xs + 40;
     const cols = [...new Set(rows[0]?.stations.map((st) => st.at[0]) ?? [])].sort((a, b) => a - b);
@@ -2795,37 +2703,9 @@ export class World {
         const rx = ((cols[ci] as number) + (cols[ci + 1] as number)) / 2;
         if (rx + 3.5 > hx1) continue;
         this.ent('meeting0', rx, fl(rx, rz) + 0.02, rz, 0.3);
-        const n = 3 + (made % 2);
-        for (let k = 0; k < n; k++) {
-          const ang = (k / n) * 6.2832 + 0.6 + made;
-          this.figure(rx + Math.cos(ang) * 1.5, rz + Math.sin(ang) * 0.9, fl(rx, rz) + 0.12, 0.46, made * 7 + k * 3 + 1, true, 6, 1);
-        }
         made++;
       }
     }
-    // people wait at the yard's bays: scenery only, no fact is drawn by them. None on the bench floor, where each figure
-    // is read as an AI at work (REQ-660).
-    const yz = zones.find((z) => z.id === 'yard');
-    if (yz) {
-      const [yx0, , yx1, yz1] = yz.box;
-      let gseed = 300;
-      for (let xx = yx0 + 8; xx < yx1 - 6; xx += 17) {
-        for (const [sx, sz] of [[xx, yz1 - 2], [xx + 1.4, yz1 - 1.4]] as [number, number][]) this.figure(sx, sz, fl(sx, sz) + 0.05, 0.85, gseed * 5 + sx, false, 0, 1);
-        gseed++;
-      }
-    }
-  }
-
-  /** A small crowd of standing people at the given floor spots (x, z); `n` of the spots are filled. Kept while `crowdKeep` names it. */
-  private crowd(id: string, spots: [number, number][], n: number, seed: number): void {
-    this.crowdKeep.add(id);
-    const have = this.crowds.get(id) ?? [];
-    for (let i = have.length; i < n && i < spots.length; i++) {
-      const sp = spots[i] as [number, number];
-      have.push(this.figure(sp[0], sp[1], this.floorAt(sp[0], sp[1]) + 0.05, 0.85, seed + i * 5 + 2, false, 0, 1));
-    }
-    while (have.length > n) this.ents.splice(this.ents.indexOf(have.pop() as Ent), 1);
-    this.crowds.set(id, have);
   }
 
   /** A band and a light seam on a tank's visible side; the tank sprite itself is plain. */
@@ -2856,10 +2736,10 @@ export class World {
    * stands where the last frame put it, and nothing changed since. The next frame places the labels before it paints, so an
    * unplaced label is never on screen, but who reads their boxes between two frames must wait for this.
    */
-  stats(): { frames: number; placed: boolean; calls: number; fps: number; crates: number; workers: number; benches: number; rooms: number; lamps: string[]; bays: number; lit: number; walkers: number; trucks: number; buildings: number; /** Seconds since the rocket left, while one is in the air. */ flight?: number; /** The pictures the machine room shows now. */ fx: string[] } {
+  stats(): { frames: number; placed: boolean; calls: number; fps: number; crates: number; /** Figures: one per AI. */ workers: number; /** Figures of workers that run now (the coordinator not counted). */ working: number; benches: number; rooms: number; lamps: string[]; bays: number; lit: number; walkers: number; trucks: number; buildings: number; /** Seconds since the rocket left, while one is in the air. */ flight?: number; /** The pictures the machine room shows now. */ fx: string[] } {
     const lamps = [...new Set([...this.crates.values()].map((c) => c.e.dot).filter((d): d is string => !!d))].sort();
     const rooms = [...this.meetPins.values()].filter((p) => p.d.style.display !== 'none').length;
-    return { frames: this.frameCount, placed: this.frameCount > 0 && !(this.camDirty || this.pinsDirty || this.measure), calls: this.lastCalls, fps: Math.round(this.fpsNow), crates: this.crates.size, workers: this.workers.size, benches: this.benches.size, rooms, lamps, bays: this.bays.length, lit: Math.min(this.bayUsed, this.bays.length), walkers: [...this.walk.values()].filter((w) => w.to).length, trucks: this.trucks.length, buildings: this.facs.size, fx: this.room.shown(), ...(this.campus.flying() === undefined ? {} : { flight: this.campus.flying() as number }) };
+    return { frames: this.frameCount, placed: this.frameCount > 0 && !(this.camDirty || this.pinsDirty || this.measure), calls: this.lastCalls, fps: Math.round(this.fpsNow), crates: this.crates.size, workers: this.figures.size, working: [...this.figures.values()].filter((f) => f.w.state === 'work' && f.w.kind !== 'lead').length, benches: [...this.figures.values()].filter((f) => f.desk).length, rooms, lamps, bays: this.bays.length, lit: Math.min(this.bayUsed, this.bays.length), walkers: [...this.figures.values()].filter((f) => f.path.length).length, trucks: this.trucks.length, buildings: this.facs.size, fx: this.room.shown(), ...(this.campus.flying() === undefined ? {} : { flight: this.campus.flying() as number }) };
   }
 
   ring(x: number, y: number, z: number, r: number, col: string, w: number, a: number): void {
@@ -2931,7 +2811,10 @@ export class World {
       this.ring(p[0], 0.6, p[2], 3 + k * 3, '#2f62e0', 2.5, 0.9 * (1 - k));
     }
     for (const t of this.trucks) this.placeTruck(t);
-    for (const [id, w] of this.walk) this.placeWalker(id, w);
+    for (const f of this.figures.values()) {
+      this.placeFigure(f, this.reduce ? 0 : dt);
+      this.placeCarried(f);
+    }
     if (!this.reduce) this.lineAct.forEach((n, li) => (this.lineT[li] = (this.lineT[li] ?? 0) + (n ? dt * Math.min(1.6, 0.6 + 0.25 * n) : 0)));
     const depth = (e: Ent) => e.x * this.SIN + e.z * this.COS + (e.bias ?? 0);
     this.ents.sort((a, b) => depth(a) - depth(b));

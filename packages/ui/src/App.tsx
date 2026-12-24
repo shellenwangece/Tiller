@@ -118,7 +118,7 @@ export function Cockpit({ lang, views, connected, now }: { lang: Lang; views: St
       <Plant room={room} layout={layout} view={view} demo={demo.state} />
       <TopBar room={room} sheet={!!at.sheet} />
       {Object.keys(at).length && !at.sheet ? <div id="scrim" data-testid="scrim" /> : null}
-      {at.drawer ? <Drawer {...every} of={at.drawer} ck={ck} lines={lines} machines={machines} lineName={(l) => lineLabel(l, room)} releasePanel={meta?.release_panel} openTicket={ticket} {...(heldRelease ? { openRecord: () => go({ card: heldRelease }) } : {})} /> : null}
+      {at.drawer ? <Drawer {...every} of={at.drawer} ck={ck} lines={lines} machines={machines} lineName={(l) => lineLabel(l, room)} agents={agents} releasePanel={meta?.release_panel} openTicket={ticket} {...(heldRelease ? { openRecord: () => go({ card: heldRelease }) } : {})} /> : null}
       <div id="bar2">
         <div className="panel views" id="views">
           {layout.views?.map((v) => (

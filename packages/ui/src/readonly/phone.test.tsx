@@ -78,7 +78,8 @@ describe('the drawing', () => {
   const scene = sceneOf(plant, layout, (x) => x);
   test('every open card, AI and runner of the view stands in it, and what waits for the person is marked', () => {
     expect(scene.items.map((i) => i.station)).toEqual(['web/do', 'web/do', 'own/do', 'own/dev']);
-    expect(scene.benches?.map((b) => [b.card, b.lead ?? false])).toEqual([['A-1 A-2', false], [undefined, false], ['在线', true]]);
+    // one person per AI and nobody else, each with the cards it holds
+    expect(scene.workers?.map((w) => [w.card, w.kind, w.state])).toEqual([['A-1 A-2', 'build', 'work'], [undefined, 'build', 'work'], ['在线', 'lead', 'work']]);
     expect(scene.racks?.map((r) => r.state)).toEqual(['busy', 'idle', 'off']);
     expect(scene.beacons.map((b) => b.key)).toEqual(['own/dev', 'release']);
   });

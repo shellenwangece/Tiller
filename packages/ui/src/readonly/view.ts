@@ -7,7 +7,7 @@ export type RoGoal = { key: string; title: string; done: number; total: number; 
 export type RoGroup = { name: string; goals: string[]; done: number; total: number; pct: number | null; working: number; waiting: number };
 /** t title, x the long title, l line, s station, h holder, p priority, y type, g goal, v what makes it done, b work began, d done, r rounds, q pull requests, w stations entered. */
 export type RoCard = { t: string; x?: string; l: string; s: string; h: string; p?: string; y?: string; g?: string; v?: string[]; b?: string; d?: string; r?: number; q?: number[]; w?: [string, string][] };
-export type RoWorker = { cards: string[]; title?: string; model?: string; stage?: string; since?: string; state: string; lead?: boolean };
+export type RoWorker = { cards: string[]; title?: string; model?: string; /** Which tool runs it, and whether it checks another's work. */ tool?: string; testing?: boolean; review?: boolean; stage?: string; since?: string; state: string; lead?: boolean };
 export type RoMachine = { name: string; fresh: string; cpu: number | null; mem: number | null; io: number | null; heavy?: { used: number; total: number; queued?: number; jobs?: { slot: number; kind: JobKind; card?: string }[] }; disks: { name: string; pct: number | null; free: number | null }[] };
 export type RoView = {
   factory: string;

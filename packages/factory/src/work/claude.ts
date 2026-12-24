@@ -112,18 +112,27 @@ export function claudeArgv(o: { bin: string; repo: RepoSettings; role: Role; mod
 export type Said = { session?: string; model?: string; /** The words the last turn ended with. */ last?: string; failed?: boolean; /** Commands of its own that still ran then. */ open: string[]; /** Commands its rules refused, each once. */ refused: string[]; calls: number; turns: number };
 type Line = { type?: string; subtype?: string; session_id?: string; model?: string; result?: unknown; is_error?: boolean; tasks?: { description?: string }[]; message?: { content?: unknown }; permission_denials?: { tool_name?: string; tool_input?: { command?: string } }[] };
 
+/** A command that runs tests or a check, or waits for one. */
+const TESTS = /^(?:\w+=\S* )*(?:heavy )?(?:(?:npx |pnpm exec )?(?:vitest|jest|playwright test|pytest|tsc)\b|(?:npm|pnpm|yarn)(?: --filter \S+| run)* (?:test|check|typecheck|gate)\b|(?:\S*\/)?(?:gate|test|accept-run)\.sh\b|(?:cargo|go) test\b|gh (?:run watch|pr checks)\b)/;
+
 /** What the output of a run says, read on from where the last look ended. */
 export class RunOutput {
   readonly said: Said = { open: [], refused: [], calls: 0, turns: 0 };
   private readonly decoder = new StringDecoder('utf8');
   private at = 0;
   private rest = '';
+  private readonly tests = new Set<string>();
 
   constructor(private readonly file: string) {}
 
   /** When it last wrote something. */
   get heard(): number {
     return existsSync(this.file) ? statSync(this.file).mtimeMs : 0;
+  }
+
+  /** A command of tests still runs (as far as `read` has come). */
+  get testing(): boolean {
+    return this.tests.size > 0;
   }
 
   read(): Said {
@@ -155,7 +164,9 @@ export class RunOutput {
     if (d.type === 'system' && d.subtype === 'init' && d.model) s.model = d.model;
     if (d.type === 'system' && d.subtype === 'background_tasks_changed') s.open = (d.tasks ?? []).map((t) => t.description ?? '?');
     if (d.type === 'assistant' && Array.isArray(d.message?.content)) s.calls += (d.message.content as { type?: string }[]).filter((c) => c.type === 'tool_use').length;
+    this.watchTests(d);
     if (d.type !== 'result') return;
+    this.tests.clear();
     s.turns++;
     s.failed = d.is_error === true;
     for (const p of d.permission_denials ?? []) {
@@ -163,6 +174,14 @@ export class RunOutput {
       if (!s.refused.includes(what)) s.refused.push(what);
     }
     if (typeof d.result === 'string') s.last = d.result;
+  }
+
+  private watchTests(d: Line): void {
+    if (!Array.isArray(d.message?.content)) return;
+    for (const c of d.message.content as { type?: string; id?: string; tool_use_id?: string; input?: { command?: string } }[]) {
+      if (c.type === 'tool_result' && c.tool_use_id) this.tests.delete(c.tool_use_id);
+      if (c.type === 'tool_use' && c.id && simple(c.input?.command ?? '').some((x) => TESTS.test(x))) this.tests.add(c.id);
+    }
   }
 }
 

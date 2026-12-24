@@ -1,11 +1,11 @@
 // The factory drawing of the read-only page (REQ-550): Tiller's own plant (packages/world), fed from the read-only view.
 // What stands where comes from the same facts as on the cockpit; this file only puts the page's words on it. Pure.
-import { BENCH_CAP, HOLDER_COLOR, multiLineLayout, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
+import { BENCH_CAP, HOLDER_COLOR, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
 import { bayIds } from '../room/bays.ts';
 import { fxWords } from '../room/jobs.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { T } from './parts.tsx';
-import type { RoView } from './view.ts';
+import type { RoView, RoWorker } from './view.ts';
 import { shortNames, span, stationWord } from './words.ts';
 
 /** The number of benches grows in steps, so the plant is not built again for every AI that comes or goes. */
@@ -34,9 +34,21 @@ const baysOf = (v: RoView): string[] => bayIds(v.machines.map((m) => m.name), v.
 /** What changes the building itself; the same key means the plant stands and only its things move. */
 export const layoutKey = (v: RoView): string => JSON.stringify([v.main, v.lines.map((l) => [l.id, l.stations.map((s) => [s.id, s.kind, s.release])]), baysOf(v), v.runners.rows.map((r) => r.host).sort(), seats(v.workers.length), v.machines.find((m) => m.heavy)?.heavy?.total, v.lamps.map((l) => l.kind), v.release.envs.map((e) => e.role), !!v.versions?.auto]);
 
+/** A name for each AI that stays while others come and go: its first card and when it began, never its place in the list. */
+export function workerIds(workers: RoWorker[]): [string, RoWorker][] {
+  const seen = new Map<string, number>();
+  return workers.map((w) => {
+    const base = `${w.lead ? 'lead' : (w.cards[0] ?? 'free')}@${w.since ?? ''}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return [n ? `${base}#${n}` : base, w];
+  });
+}
+export const roleOf = (w: RoWorker): string => (w.lead ? '协调员' : w.review ? '复核' : '开发');
+
 /** The sprites this plant can show: only these travel with the page. */
 export function spritesOf(layout: Layout): string[] {
-  const out = new Set(['crate0', 'crate1', 'crate2', 'machine', 'machine0', 'rk-on', 'rk-idle', 'rk-off', 'k-desk', 'r-cobalt', 'r-green', 'r-gold', ...layout.props.map((p) => p[0])]);
+  const out = new Set(['crate0', 'crate1', 'crate2', 'machine', 'machine0', 'rk-on', 'rk-idle', 'rk-off', 'k-desk',...layout.props.map((p) => p[0])]);
   if (layout.meetings?.length) out.add('meeting0');
   for (const l of layout.lines) for (const s of l.stations) out.add(`${s.ghost ? 'g' : 'k'}-${s.kind}`);
   return [...out];
@@ -69,7 +81,6 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   return {
     stations,
     items: v.items.map((i) => ({ id: i.key, station: `${i.line}/${i.station}`, holder: (i.holder in HOLDER_COLOR ? i.holder : 'none') as HolderLamp, idle: i.holder === 'backlog',...(lit.has(i.key) ? { alert: lit.get(i.key) } : {}) })),
-    sessions: [],
     beacons: [...waiting].map(([station, n]) => ({ key: station, station, n, text: t('等你') })),
     zones: Object.fromEntries((layout.zones ?? []).map((z) => [z.id, { label: t(zone(z.id)), ...(z.id === 'bench' ? { sub: String(v.workers.length) } : z.id === 'room' && v.runners.rows.length ? { sub: `${v.runners.rows.filter((r) => r.busy).length} / ${v.runners.rows.length}` } : {}) }])),
     machines: baysOf(v).map((id) => {
@@ -86,7 +97,22 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     }),
     racks: v.runners.rows.map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}) })),
     fxWords: fxWords(t),
-    benches: v.workers.map((w, i) => ({ id: w.cards[0] ?? `w${i}`, role: w.lead ? t('协调员') : 'AI', ...(w.lead ? { card: t('在线'), lead: true } : w.cards[0] ? { card: w.cards.join(' '), ...(at.has(w.cards[0]) ? { station: at.get(w.cards[0]) as string } : {}) } : {}), nocard: t('没挂卡'), state: w.state === 'stalled' ? 'warn' : 'ok' })),
+    workers: workerIds(v.workers).map(([id, w]) => {
+      const role = t(roleOf(w));
+      const card = w.lead ? t('在线') : w.cards.join(' ');
+      return {
+        id,
+        role,
+        kind: w.lead ? ('lead' as const) : w.review ? ('review' as const) : ('build' as const),
+        tool: toolOf(w.tool ?? ''),
+        state: w.state === 'running' ? ('work' as const) : w.state === 'stalled' ? ('stalled' as const) : w.state === 'lost' ? ('lost' as const) : ('wait' as const),
+        ...(card ? { card } : {}),
+        ...(!w.lead && w.cards[0] && at.has(w.cards[0]) ? { station: at.get(w.cards[0]) as string } : {}),
+        ...(w.testing ? { testing: t('跑测试') } : {}),
+        nocard: t('没挂卡'),
+        title: [role, w.tool, w.model, card || t('没挂卡')].filter(Boolean).join(' · '),
+      };
+    }),
     lineSigns: Object.fromEntries(v.lines.map((l) => [l.id, { label: t(l.name), sub: String(l.cards.length) }])),
     equipment: [
       ...v.release.envs.map((e) => ({ id: e.name, label: t(e.label === 'production' ? '生产' : e.label), text: e.version ?? '', state: e.status === 'ok' ? ('ok' as const) : e.status === 'error' ? ('bad' as const) : ('idle' as const), kind: 'site' as const, zone: e.role === 'production' ? 'release' : 'staging' })),

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
+import { waitFor } from '../../../../tools/test-setup/wait.ts';
 import type { RepoSettings } from '../contract/ports.ts';
 import { sharedRepo } from '../contract/projects.ts';
 import { makeState } from '../state/part.ts';
@@ -139,6 +140,8 @@ describe('what a project view holds', () => {
     const made: string[] = [];
     for (const name of names) made.push(await card(`card of ${name}`, name));
     t.web.changed(t.board.changed());
+    // the pages are served by a thread of their own: the new lines reach it a moment later
+    await waitFor(async () => ((await read('flow?project=old')).lines as { id: string }[])[0]?.id === 'old', 'the lines of the settings');
 
     for (const [i, name] of names.entries()) {
       const query = `?project=${name}`;

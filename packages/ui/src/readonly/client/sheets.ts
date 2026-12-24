@@ -3,7 +3,9 @@
 import { finished, goalRows, holderRows, stationRows } from '../rows.ts';
 import { HOLDER_WORD, NEED_WORD, placeWord, span, stationWord, TYPE_WORD, waitsWords } from '../words.ts';
 import type { T } from '../parts.tsx';
-import type { RoCard, RoGoal, RoView } from '../view.ts';
+import type { RoCard, RoGoal, RoView, RoWorker } from '../view.ts';
+import { roleOf, workerIds } from '../scene.ts';
+import { shortModel } from '../../format.ts';
 import { clock, dayOf, h, opens, when } from './dom.ts';
 
 type Page = { title: string; n?: number; mark?: string; body: (Node | null)[] };
@@ -162,7 +164,24 @@ export class Sheets {
       const here = holderRows(v, id);
       return { title: t(HOLDER_WORD[id] ?? id), n: here.length, body: [this.list(here.map((i) => this.openRow(v, i.key)))] };
     }
+    if (kind === 'worker') {
+      const w = workerIds(v.workers).find((x) => x[0] === id)?.[1];
+      return w ? this.worker(w, v) : undefined;
+    }
     return kind === 'done' ? this.allDone(v) : undefined;
+  }
+  /** One AI: who it is, what it holds and how far that got. */
+  private worker(w: RoWorker, v: RoView): Page {
+    const { t } = this;
+    const fact = (name: string, val: string) => (val ? h('div', '', h('dt', '', name), h('dd', '', val)) : null);
+    const where = w.cards.flatMap((k) => (v.cards[k] ? [`${k} ${t(v.lines.find((l) => l.id === v.cards[k]?.l)?.name ?? '')} · ${this.place(v, v.cards[k] as RoCard)}`] : [])).join('; ');
+    return {
+      title: [t(roleOf(w)), w.model ? shortModel(w.model) : ''].filter(Boolean).join(' · '),
+      body: [
+        h('dl', 'ro-facts', fact(t('代理'), w.tool ?? 'AI'), fact(t('做到哪步'), where), fact(t('这一步'), w.stage ? t(w.stage) : ''), fact(t('状态'), t(w.state === 'running' ? '在跑' : w.state === 'stalled' ? '久无进展' : '待命')), fact(t('开工'), w.since ? when(w.since) : '')),
+        ...(w.cards.length ? w.cards.map((k) => this.row(v, k)) : [h('p', 'ro-none', w.title || t('没挂卡'))]),
+      ],
+    };
   }
   private list(rows: HTMLElement[]): HTMLElement {
     return h('div', '', ...(rows.length ? rows : [h('p', 'ro-none', this.t('现在没有'))]));

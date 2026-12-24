@@ -16,4 +16,6 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm i --frozen-lockfile
+      # script checks run without a network, in a user namespace of their own; Ubuntu 24.04 refuses that by default
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pnpm check:all

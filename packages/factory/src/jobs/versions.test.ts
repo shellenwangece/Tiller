@@ -34,7 +34,9 @@ test('accepted cards not in main are ready, not tonight; those on the test site 
   expect(JSON.stringify(ro.versions)).not.toContain('title of REQ-1');
   const deskViews = { cockpit: { release_journey: journey, items: {}, lists: {}, goals: { rows: [] } } };
   for (const html of [phone(ro), desk(deskViews, Date.parse('2026-12-23T12:00:00.000Z')).versions()]) {
-    for (const [part, n] of [['tonight', 0], ['ready', 6], ['verifying', 1], ['queued', 1]] as const) {
+    // nothing goes out tonight, so that part is not drawn at all
+    expect(html).not.toContain('data-part="tonight"');
+    for (const [part, n] of [['ready', 6], ['verifying', 1], ['queued', 1]] as const) {
       const section = new RegExp(`data-part="${part}".*?</section>`, 's').exec(html)?.[0] ?? '';
       expect([part, Number(new RegExp(`data-count="${part}">(\\d+)`).exec(section)?.[1]), [...section.matchAll(/data-open="card:/g)].length]).toEqual([part, n, n]);
     }
