@@ -53,7 +53,7 @@ const JOB_KINDS = ['test', 'typecheck', 'build', 'deploy', 'e2e', 'lint', 'other
 /** A job's kind, card and start, only as one of the known words, a card's number and a time: nothing of the command leaves. */
 function jobOf(kind: unknown, card: unknown, since: unknown): { what?: (typeof JOB_KINDS)[number]; card?: string; since?: string } {
   const what = JOB_KINDS.find((k) => k === kind);
-  return what ? { what, ...(/^[A-Z]{2,5}-\d+$/.test(str(card)) ? { card: str(card) } : {}), ...(iso(since) ? { since: iso(since) as string } : {}) } : {};
+  return what ? { what, ...(/^[A-Z][A-Z0-9]{1,4}-\d+$/.test(str(card)) ? { card: str(card) } : {}), ...(iso(since) ? { since: iso(since) as string } : {}) } : {};
 }
 
 /** When work on a card began: its last way into a work station, else its first work. */

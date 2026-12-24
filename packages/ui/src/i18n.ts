@@ -1202,6 +1202,7 @@ const EN: Record<string, string> = {
   '故障': 'Fault',
   '看不出在做什么': 'Unknown job',
   '看不出': 'unknown',
+  '无（不属于某张卡）': 'none (not for a card)',
   '读不到 GitHub': 'GitHub cannot be read',
   '读数过期': 'last reading too old',
   '已经多久：看不出': 'Run time unknown',

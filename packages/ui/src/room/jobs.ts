@@ -21,12 +21,16 @@ export function ranFor(t: T, since: string | undefined, now: number): string {
   return ms < 60_000 ? t('已经不到 1 分钟') : t('已经 {n} 分钟').replace('{n}', String(Math.floor(ms / 60_000)));
 }
 
+/** A job that was read and names no card, and one no running AI holds: facts, not a failed reading. */
+export const NO_CARD = '无（不属于某张卡）';
+export const NO_AI = '没有在跑的';
+
 /**
  * What the pointer is told over one job: where, what, for which card, how long, and which AI runs it. `who` null: the
  * job has an AI that cannot be told; left out: no AI is asked for (a CI job).
  */
 export function jobTip(t: T, now: number, head: string, job: Call, who?: string | null, lasted = ranFor): string {
-  return [`${head} · ${t(WORDS[job.kind])}`, `${t('卡')}: ${job.card ?? t('看不出')}`, ...(job.repo ? [`${t('仓库')}: ${job.repo}`] : []), lasted(t, job.since, now), ...(who === undefined ? [] : [`AI: ${who ?? t('看不出')}`])].join('\n');
+  return [`${head} · ${t(WORDS[job.kind])}`, `${t('卡')}: ${job.card ?? t(job.kind === 'unknown' ? '看不出' : NO_CARD)}`, ...(job.repo ? [`${t('仓库')}: ${job.repo}`] : []), lasted(t, job.since, now), ...(who === undefined ? [] : [`AI: ${who ?? t(NO_AI)}`])].join('\n');
 }
 
 export type Call = { kind: FxKind; card?: string; repo?: string; since?: string };

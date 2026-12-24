@@ -13,7 +13,7 @@ test('a command and a CI job are told apart by what they do', () => {
 });
 
 test('a card is read from a folder or branch named after it, else it is not known', () => {
-  expect(['req-656-1', 'fix/inc-286-backoff', 'e2e-176-1', 'main', 'utf8', 'ui'].map(cardOf)).toEqual(['REQ-656', 'INC-286', 'E2E-176', undefined, undefined, undefined]);
+  expect(['req-656-1', 'fix/inc-286-backoff', 'e2e-176-1', 'REQ-474.8', 'run-3066324-1', 'main', 'utf8', 'ui'].map(cardOf)).toEqual(['REQ-656', 'INC-286', 'E2E-176', 'REQ-474', undefined, undefined, undefined, undefined]);
 });
 
 test('a slot in use says what its heavy call runs and on which card, never the command', () => {

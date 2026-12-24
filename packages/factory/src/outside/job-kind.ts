@@ -24,8 +24,9 @@ const CI: [JobKind, RegExp][] = [
 
 export const ciKind = (names: string): JobKind => CI.find(([, re]) => re.test(names.toLowerCase()))?.[0] ?? 'other';
 
-/** The card a folder or branch is named after ("req-656-1" is REQ-656); undefined: it names none. */
+/** The card a folder or branch is named after ("req-656-1" is REQ-656, "REQ-474.8" is REQ-474); undefined: it names none. */
 export function cardOf(name: string): string | undefined {
-  const m = /(?:^|[-/_])([a-z][a-z0-9]{1,4})-(\d+)(?=[-/_]|$)/i.exec(name);
+  // "run-<pid>-<n>" is a landing's scratch folder, not a card
+  const m = [...name.matchAll(/(?<=^|[-/_])([a-z][a-z0-9]{1,4})-(\d+)(?=[-/_.]|$)/gi)].find((x) => x[1]?.toLowerCase() !== 'run');
   return m ? `${(m[1] as string).toUpperCase()}-${m[2]}` : undefined;
 }
