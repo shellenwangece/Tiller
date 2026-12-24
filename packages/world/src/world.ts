@@ -197,6 +197,8 @@ const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5,
 const FAR_K = 7;
 const TAG_SCALE = 0.4;
 const TAG_MAX = 1.2;
+/** A worker's tag is as wide as the worker stands, boot to boot, in heights of the figure (user, 2026-12-24). */
+const FEET_W = 0.3;
 /** This much floor in front of a platform's cabinets holds its sign. */
 const BARE = 10;
 /** The edge colour of a machine's platform and of its sign, by its place. */
@@ -939,7 +941,7 @@ export class World {
     }
     if (this.measure) {
       for (const p of this.pins) {
-        p.w = p.d.offsetWidth * this.ls;
+        p.w = p.d.offsetWidth * (p.k === 'wk' ? 1 : this.ls);
         p.h = (p.d.offsetHeight + (p.k === 'beacon' ? 10 : 0)) * this.ls;
       }
       this.measure = false;
@@ -953,8 +955,15 @@ export class World {
     const right = fr ? Math.min(this.W, fr.x + fr.w) : this.W;
     const placed: { x: number; y: number; w: number; h: number }[] = [];
     const hitAt = (x: number, y: number, w: number, h: number) => [...panels, ...placed].find((q) => x < q.x + q.w + 4 && x + w + 4 > q.x && y < q.y + q.h + 3 && y + h + 3 > q.y);
+    // a worker's tag stays under its own feet, too narrow to meet the next one: no stacking
+    for (const p of this.pins) {
+      if (p.k !== 'wk' || !p.w) continue;
+      p.cx = p.sx as number;
+      p.ty = p.sy as number;
+      p.d.style.setProperty('--ls', ((this.figureH() * FEET_W) / p.w).toFixed(4));
+    }
     [...this.pins]
-      .filter((p) => p.w)
+      .filter((p) => p.w && p.k !== 'wk')
       .sort((a, b) => a.pr - b.pr || (b.sy as number) - (a.sy as number))
       .forEach((p) => {
         // the legend is no label of a place: it stands in the lower left corner of the free stage, under the plant (REQ-660)
@@ -2736,7 +2745,7 @@ export class World {
       }
     }
     e.y = this.floorAt(e.x, e.z) + 0.05;
-    const top = e.y + (this.figureH() * 1.04) / (this.K * (this.U0[1] as number));
+    const top = e.y; // the tag stands under the feet
     const p = f.pin;
     if (Math.abs(p.x - e.x) + Math.abs(p.z - e.z) + Math.abs(p.y - top) < 0.01) return;
     Object.assign(p, { x: e.x, y: top, z: e.z });

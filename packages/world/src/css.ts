@@ -30,6 +30,7 @@ export const WORLD_CSS = `
 .tw-labels .st,.tw-labels .zs,.tw-labels .mtag{font-feature-settings:"tnum"}
 /* labels are enlarged with the stage's scale so their text stays 10 px or more; tertiary ones go first when it gets tight */
 .tw-labels>*{transform:translate(-50%,-100%) scale(var(--ls,1)) !important;transform-origin:50% 100%}
+.tw-labels>.wk{transform:translate(-50%,0) scale(var(--ls,1)) !important;transform-origin:50% 0;width:max-content}
 .tw-lo .tw-labels .zs{display:none !important}
 .tw-labels .st[role=button]:hover{background:#fff;box-shadow:0 1px 0 #c5cddd,0 7px 16px rgba(28,34,51,.22)}
 .tw-labels [role=button]:focus-visible{outline:2px solid #2f62e0;outline-offset:2px}
