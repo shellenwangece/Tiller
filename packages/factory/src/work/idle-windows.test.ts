@@ -96,6 +96,34 @@ describe('a full disk is no card\'s fault', () => {
   });
 });
 
+// The records of 12-24 from 04:50 on: 15 stretches of 1 to 21 s, each between the end of a worker and the next lease.
+test('the hand-over from one worker to the next is no idle time, a start that never comes to a lease is', slow, async () => {
+  s = await standIn(makeTemp('factory-handover-'));
+  s.plan('build', HANG);
+  s.settings.drive.ceiling = 1;
+  s.card('A-1', 'tool');
+  s.card('A-2', 'tool');
+  await s.work().dispatcher.round();
+  await s.work().attempts.stop('A-1.1', 'person');
+  // the round that sees the end is the one that fills the place
+  const all = (): string[] => [...s!.leases('A-1'), ...s!.leases('A-2')];
+  await s.until('the place is filled again', () => all().length === 2 && all().some((l) => l === 'A-1.1 build interrupted'));
+  expect(s.work().attempts.open()).toHaveLength(1);
+  const idle = s.log.events('reading', { ref: 'idle' }).map((e) => (e.data.value as { idle?: boolean }).idle);
+  expect(idle.length).toBeGreaterThan(0);
+  expect(idle).not.toContain(true);
+
+  s.settings.drive.ceiling = 2;
+  const env = { log: s.log, settings: s.settings, effects: { mode: 'live' } as Effects };
+  const going = s.work().attempts.start(s.leases('A-2').length ? 'A-1' : 'A-2', 'build');
+  expect(idleNow({ ...env, attempts: s.work().attempts })).toMatchObject({ idle: false, free: 0 });
+  // without the starts under way, as the alert looks at it
+  expect(idleNow(env)).toMatchObject({ idle: true, free: 1 });
+  s.clock.up += 61_000;
+  expect(s.work().attempts.underWay()).toEqual([]);
+  await going;
+});
+
 // 12-24 02:26:53, 2.1 minutes: a restart came between the lease and the start, and the card then rested as after a run.
 test('a card whose worker never began because Tiller restarted does not rest', slow, async () => {
   s = await standIn(makeTemp('factory-restart-'), { rest_ms: 60_000 });

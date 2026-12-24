@@ -101,7 +101,9 @@ export function makeState(env: Env): Part {
     doers: { 'phone.push': pushDoer(process.env.TILLER_NTFY_URL) },
     rounds: [
       { name: 'alerts', every_ms: 15_000, on: ['message', 'answer', 'self'], run: () => alerts.round() },
-      { name: 'idle', every_ms: 60_000, on: ['lease', 'lease_end'], run: () => void log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow(env) } } }) },
+      // the dispatcher writes this after each of its rounds (work/dispatch.ts); this one is for when it hangs. Not on a lease
+      // event: at that moment nobody could have started yet
+      { name: 'idle', every_ms: 60_000, run: () => void log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow(env) } } }) },
       { name: 'states', every_ms: 10 * 60_000, run: () => check.states() },
       { name: 'check', every_ms: CHECK_EVERY_MS, run: () => check.round() },
     ],

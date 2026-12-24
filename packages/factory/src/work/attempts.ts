@@ -35,7 +35,9 @@ const TELLS = 20;
 const WORDS = 15_000;
 /** Looks in a row, five seconds apart, that got no answer about a worker. */
 const LOST_LOOKS = 6;
-const BROWSER_MS = 5 * 60_000; // a browser that did not start is tried again this often, by itself
+/** A start takes its lease within seconds. One that has none after this long counts as an empty place again. */
+const START_MS = 60_000;
+const BROWSER_MS = 5 * 60_000;// a browser that did not start is tried again this often, by itself
 const PREPARE_AGAIN_MS = 10 * 60_000; // the same for a worktree that could not be made ready
 export const SCRIPT = 'script'; // the tool of a check without an AI
 const DISK_FULL = /No space left on device|\bENOSPC\b/;
@@ -45,7 +47,8 @@ const PASSING = new Set(['not_known', 'not_queued', 'log_behind', 'withheld']);
 export class Workers implements Attempts {
   /** Why each card did not start when it was last tried. */
   readonly refusals = new Map<string, Refusal>();
-  private readonly starting = new Set<string>();
+  /** Starts under way, and since when (uptime). */
+  private readonly starting = new Map<string, number>();
   private readonly outputs = new Map<string, RunOutput>();
   private readonly trees = new Map<string, Promise<unknown>>();
   /** Repositories whose browser did not start, the tree it was tried in and when. */
@@ -73,6 +76,11 @@ export class Workers implements Attempts {
     return this.d.log.all(
       `SELECT l.card, l.attempt, l.role, l.pos, l.at, e.data ->> 'repo' AS repo, e.data ->> 'branch' AS branch, l.worktree, e.data ->> 'tool' AS tool, e.data ->> 'model' AS model, e.data ->> 'unit' AS unit, e.data ->> 'machine' AS machine
        FROM lease l JOIN event e ON e.pos = l.pos WHERE l.end_pos IS NULL AND l.role <> 'person' AND e.data ->> 'unit' IS NOT NULL ORDER BY l.pos`) as unknown as Lease[];
+  }
+  underWay(): string[] {
+    const leased = new Set(this.d.log.all('SELECT card FROM lease WHERE end_pos IS NULL').map((l) => String(l.card)));
+    const now = this.d.uptime();
+    return [...this.starting].filter(([card, since]) => !leased.has(card) && now - since < START_MS).map(([card]) => card);
   }
   private leaseOf(attempt: string): Lease | undefined {
     return this.open().find((l) => l.attempt === attempt);
@@ -202,7 +210,7 @@ export class Workers implements Attempts {
 
   async start(card: string, role: Role): Promise<boolean> {
     if (this.starting.has(card)) return false;
-    this.starting.add(card);
+    this.starting.set(card, this.d.uptime());
     try {
       const why = await this.begin(card, role);
       if (why) this.refusals.set(card, why);

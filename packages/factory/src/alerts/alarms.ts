@@ -231,7 +231,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       if (limit !== undefined && since <= ago(now, limit)) row(p.key, since, `is stuck for ${span(since, now)}: ${why}`, '', 'bucket');
     }
     for (const card of refused.keys()) if (env.attempts.refusal?.(card, 'build') === undefined && env.attempts.refusal?.(card, 'verify') === undefined) refused.delete(card);
-    const { idle } = idleNow(env);
+    const { idle } = idleNow({ log: env.log, settings: env.settings, effects: env.effects });
     const next = idle ? l.all('SELECT card, role FROM queue').find((q) => !env.attempts.refusal?.(String(q.card), q.role === 'verify' ? 'verify' : 'build')) : undefined;
     if (!next) freeSince = '';
     else {
@@ -376,7 +376,8 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       const update = l.one(`SELECT at, data ->> 'text' AS text, max(pos) AS pos FROM event WHERE kind = 'self' AND ref = 'update'`);
       if (update?.at && String(update.text).startsWith('failed')) row('update', String(update.at), 'Tiller could not take its own new version');
       // a free place and ready work, and nobody starts
-      const { idle, ready } = idleNow(env);
+      // without the starts under way: after two minutes a place that only awaits a lease is alerted too
+      const { idle, ready } = idleNow({ log: env.log, settings: env.settings, effects: env.effects });
       if (!idle) idleSince = '';
       else {
         const last = String(l.one(`SELECT max(at) AS at FROM event WHERE kind IN ('lease', 'lease_end')`)?.at ?? '');

@@ -113,6 +113,8 @@ export interface Attempts {
   alive(attempt: string): Promise<'yes' | 'no' | 'unknown'>;
   /** The code of what keeps this card from starting, when that does not pass by itself within a minute. */
   refusal?(card: string, role: 'build' | 'verify'): string | undefined;
+  /** Cards whose start began less than a minute ago and has no lease yet. */
+  underWay?(): string[];
   stop(attempt: string, by: string): Promise<void>;
   /** Stored at once; given to the worker when its turn ends. */
   tell(card: string, text: string, by: string): void;

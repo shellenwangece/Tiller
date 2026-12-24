@@ -5,13 +5,14 @@ import type { Workers } from './attempts.ts';
 import type { Role } from './claude.ts';
 import type { Refusal } from './place.ts';
 import { needsLine } from '../state/done-when.ts';
-import { seatsFree } from '../state/idle.ts';
+import { idleNow, seatsFree } from '../state/idle.ts';
 import { PASSES } from '../front/questions.ts';
 
 /** After an end or a refused start the card rests, so that what it left arrives first and the place goes to the next one. */
 export const REST_MS = 60_000;
 /** A round waits this long for its starts. A worktree that takes minutes to prepare must not leave the other places empty. */
 const HOLD_MS = 10_000;
+const ENDS_MS = 250;
 /** Says in the card itself that nobody but Tiller wrote the line. */
 const DRAFTED = '(drafted by Tiller)';
 /** The same run is asked to go again this often; then somebody has to look at the machines. */
@@ -66,6 +67,9 @@ export class Dispatcher {
     await this.held(starts.map((n) => this.launch(n)));
     // only a start, tried or done, has changed the queue and the room: else both are still what they were
     this.record(room.blocks, starts.length ? { next: this.waiting(), free: this.places(this.room().free) } : { next, free });
+    // what the idle minutes are counted from: looked at after this round has had its turn
+    const { log, settings, effects, workers } = this.d;
+    log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow({ log, settings, effects, attempts: workers }) } } });
   }
 
   /** The queue without the cards a start is under way for. */
@@ -93,9 +97,17 @@ export class Dispatcher {
 
   private async held(starts: Promise<void>[]): Promise<void> {
     if (!starts.length) return;
+    // a worker that ends meanwhile frees a place, and the round that fills it comes only after this one
+    const ends = (): number => Number(this.d.log.one(`SELECT max(pos) AS n FROM event WHERE kind = 'lease_end'`)?.n);
+    const had = ends();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all(starts), new Promise<void>((done) => (timer = setTimeout(done, this.d.hold_ms ?? HOLD_MS)))]);
+    let poll: ReturnType<typeof setInterval> | undefined;
+    await Promise.race([Promise.all(starts), new Promise<void>((done) => {
+      timer = setTimeout(done, this.d.hold_ms ?? HOLD_MS);
+      poll = setInterval(() => ends() !== had && done(), ENDS_MS);
+    })]);
     clearTimeout(timer);
+    clearInterval(poll);
   }
 
   /**
