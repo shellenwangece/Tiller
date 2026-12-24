@@ -4,6 +4,9 @@
 .ls-why{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:10px;color:var(--ink2);font-size:11.5px}.ls-why b{color:var(--ink)}
 .ls-f{display:flex;gap:6px;align-items:center;margin-bottom:8px;color:var(--ink3);font-size:11.5px}.ls-f button{height:24px;padding:0 9px;border-radius:7px;color:var(--ink2)}
 .ls-f button.on{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}.ls-f em{font-style:normal;margin-left:8px}.ls-rows{display:grid;gap:2px}
+/* six columns: the list is wider than a card (talk.css), so the title keeps its room, and a long one is read whole */
+#ov.tk[data-testid="worklist"]{width:min(880px,calc(100vw - var(--ov-x) - 12px))}
+.ls-rows [data-item]>span{white-space:normal;overflow-wrap:anywhere;line-height:1.3;padding:3px 0}
 .ls-rows button{display:grid;grid-template-columns:34px 82px minmax(0,1fr) 74px 96px 200px;gap:10px;align-items:center;text-align:left;min-height:32px;padding:0 8px;border-radius:8px}
 .ls-rows button:hover{background:var(--fill)}.ls-rows b{font-weight:700}.ls-rows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
 .ls-rows small{color:var(--ink3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

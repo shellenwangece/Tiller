@@ -21,7 +21,7 @@ vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
 vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
 
 /** A title of its own for each: cards alike by title fold into one row of the list. */
-const title = (key: string): string => `${'abcdefghijklmnop'[Number(key.split('-')[1])]} job`;
+const title = (key: string): string => `${'abcdefghijklmnop'[Number(key.split('-')[1])]} job${key === 'A-1' ? ', with a title far longer than one line of any of the three: every word of it is still shown' : ''}`;
 const field = (card: string, ref: string, value: string): At => [-500, { kind: 'field', card, ref, data: { value, by: 'person' } }];
 const prioritized: At[] = [...events, ...Object.keys(WANT).flatMap((card) => [field(card, 'priority', 'P1'), field(card, 'title', title(card))])];
 
