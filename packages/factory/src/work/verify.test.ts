@@ -63,16 +63,16 @@ describe('who may judge', () => {
     await s.work().attempts.stop('A-1.2', 'person');
   });
 
-  test.each([[false, 'accepted', 0], [true, 'refused', 2]] as const)('verify_strict %s: a command outside the list is %s', slow, async (verify_strict, _word, exit) => {
-    await open({ settings: { work: { verify_strict } } });
+  test.each([['bash -c "exit 0"', 'accepted', 0], ['true && git push origin HEAD', 'refused', 2]] as const)('outside the list, `%s` is %s', slow, async (command, _word, exit) => {
+    await open();
     for (const r of s.settings.repos) r.allow.verify = ['Read', 'Bash(git log *)'];
     s.plan('build', BUILD);
-    s.plan('verify', `tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD) --run 'bash -c "exit 0"' > "$PLAN/said"; echo "exit $?" >> "$PLAN/said"\n`);
+    s.plan('verify', `tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD) --run '${command}' > "$PLAN/said"; echo "exit $?" >> "$PLAN/said"\n`);
     s.card('A-1', 'tool');
     await s.until('handed over', () => s.state('A-1') === 'to_merge');
     s.merge('tool', 'a-1-1');
     await s.until('it ended', () => s.leases('A-1')[1]?.endsWith(exit ? 'nothing' : 'handed_over') === true);
-    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(new RegExp(`${exit ? 'refused, nothing is recorded: `bash -c .*` is not on the list[^]*' : 'accepted'}\nexit ${exit}\n$`));
+    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(new RegExp(`${exit ? 'refused, nothing is recorded: `git push origin HEAD` is refused to a verifier[^]*' : 'accepted'}\nexit ${exit}\n$`));
   });
 
   test('a clause about what is printed: exit 0 with the wrong text fails, and the next worker reads what the verifier found', slow, async () => {

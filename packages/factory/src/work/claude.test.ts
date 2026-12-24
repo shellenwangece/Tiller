@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { RepoSettings } from '../contract/ports.ts';
 import { commandsOf } from './brief.ts';
-import { claudeArgv, denied, fullModel, outOfPlan, permissionProblem, ruleMatches, RunOutput, sameModel } from './claude.ts';
+import { claudeArgv, denied, fullModel, outOfPlan, permissionProblem, refusedRun, ruleMatches, RunOutput, sameModel } from './claude.ts';
 
 // the lists of this factory, word for word
 const ALLOW = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git add *)', 'Bash(git commit *)', 'Bash(git fetch origin *)', 'Bash(git merge *)', 'Bash(git push -u origin HEAD)', 'Bash(gh pr create *)', 'Bash(scripts/gate.sh)', 'Bash(npm run *)'];
@@ -26,6 +26,23 @@ describe('what a session may do', () => {
     expect(judge('NotebookEdit')).toMatch(/not for a verifier/);
     // whatever the list names: these are refused to the session itself
     for (const c of ['git add -A', 'git commit -m x', 'git push -u origin HEAD', 'gh pr create --title T', 'tiller verify skip A-1']) expect(denied(repo, 'verify').some((r) => ruleMatches(r, c))).toBe(true);
+  });
+  const verifierMay = (c: string): boolean => !denied(repo, 'verify').some((r) => ruleMatches(r, c));
+  test.each(['node -e 1', 'curl -s localhost:3000', 'python3 check.py', 'git log --merges', 'git merge-base main HEAD', 'cat src/env.ts', 'cat .env.example', 'emu up'])('a verifier runs %s, on no list', (c) => {
+    expect([verifierMay(c), refusedRun(repo, c)]).toEqual([true, '']);
+  });
+  test.each([
+    'git push', 'git -C /r/web push origin HEAD', 'git merge main', 'git -C /r/web merge x', 'gh pr merge 1', 'pnpm land req-1', 'gh workflow run x', 'vercel --prod', 'heavy npm run deploy', 'npx wrangler deploy',
+    'ssh host ls', '/usr/bin/ssh host', 'scp a host:b', 'bash -c "cd /t && ssh host"', 'cat /home/u/.ssh/id_ed25519', 'ls /home/u/.aws', 'cat /home/u/.config/gh/hosts.yml', 'cat .env', 'grep KEY /r/web/.env.local', 'sudo ls',
+  ])('a verifier does not run %s', (c) => {
+    expect(verifierMay(c)).toBe(false);
+    expect(refusedRun(repo, c)).toMatch(/is refused to a verifier/);
+  });
+  test('what stands in front of a command does not hide it; a builder has his list and no more', () => {
+    for (const c of ['true; git push', 'FOO=1 timeout 5 ssh host', 'echo $(ssh host)']) expect(refusedRun(repo, c)).not.toBe('');
+    const line = (role: 'build' | 'verify'): string[] => claudeArgv({ bin: '/x/claude', repo: { ...repo, path: '/r/web' }, role, model: 'm', dirs: ['/t'], worktree: '/w' });
+    expect([line('verify').includes('Bash'), line('verify').includes('Read(~/.ssh/**)')]).toEqual([true, true]);
+    expect([line('build').includes('Bash'), line('build').join(' ').includes('ssh')]).toEqual([false, false]);
   });
   test('the command line: the whole name of the model, no question asked, nothing for later', () => {
     const argv = claudeArgv({ bin: '/x/claude', repo, role: 'verify', model: 'claude-opus-5-6', dirs: ['/t'], worktree: '/w/a-1-2', session: 's1' }).join(' ');
@@ -87,5 +104,6 @@ test('a verifier runs what is not on any list, and nothing that does harm', () =
   const no = (c: string): boolean => denied(mine, 'verify').some((r) => ruleMatches(r, c));
   for (const c of ['python3 count.py --since x', 'E2E=1 npx playwright test', 'gh run view 1', 'gh workflow view ci']) expect(no(c)).toBe(false);
   for (const c of ['git push', 'git -C /a push origin x', 'gh pr merge 1', 'gh workflow run deploy', 'ssh root@host ls', 'cat /home/a/.ssh/id', 'systemctl --user restart x', 'tiller card drop A-1', 'curl https://prod.example/x']) expect(no(c)).toBe(true);
+  expect(refusedRun(mine, 'curl https://prod.example/x')).not.toBe('');
   expect(denied(mine, 'build').some((r) => ruleMatches(r, 'curl https://prod.example/x'))).toBe(false);
 });

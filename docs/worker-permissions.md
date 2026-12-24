@@ -151,7 +151,14 @@ than the list says. The list stops accidents and questions, not an attacker.
 Tiller also starts the verifier of a merged card: when the test site runs a build that holds the merge (a card without a
 test deploy, or of a repository without a test site: when it is merged), and nobody else has the card. Its list is an entry of its own,
 `drive.verify_permissions`, with the same rules: no built-in default, and without it no verifier starts and
-`dispatch-setup` says so. A list that lets it change files (`Edit`, `Write`) is refused.
+`dispatch-setup` says so.
+
+**A verifier runs any command (REQ-673, the user's decision of 2026-12-23).** The list no longer limits its shell: it is
+allowed `Bash` as a whole, and only what is dangerous is denied (`packages/factory/src/work/danger.ts`): push, commit,
+merge, deploy, SSH, `sudo`, services, the factory's own records, and reading keys and private folders. A repository may
+add rules of its own in `repos[].deny`. The commands of `tiller verify pass --run` are compared with the same rules
+before they run. This stops accidents, not an attacker: a command inside a script, or a key read by a
+program, is not seen. A worker that builds still gets its list and nothing else.
 
 This is a proposal. It holds only once the owner has approved it and it stands in `sources.json`.
 
@@ -199,9 +206,9 @@ This is a proposal. It holds only once the owner has approved it and it stands i
 | `npx playwright screenshot` | The file behind a clause that only an eye can judge. |
 
 Always refused to a verifier, whatever the list says: everything a worker is always refused, and `Edit`, `Write`,
-`NotebookEdit`, `git add`, `git commit`, `git push`, `gh pr create`, `tiller verify skip` (`VERIFIER` in the same
-file). The same limit as above holds: `tiller verify pass --run` runs any command it is given, so this too stops
-accidents, not an attacker.
+`NotebookEdit`, `git add`, `git commit`, `git push`, `gh pr create`, `tiller verify skip` (`VERIFIER_NEVER` in the same
+file), and everything in `danger.ts`. The table above is now only what the list needs so that a verifier starts; any
+other command runs too.
 
 A verifier is a new session in a worktree of its own that stands on the merge, with no branch. Its screenshots go to
 `evidence/<card>-<merge>` in the factory's folder and stay there. Only a tool with `driver: claude-code` can verify: the

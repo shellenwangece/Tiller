@@ -45,7 +45,8 @@ describe('how a clause was seen', () => {
     expect(s.briefOf('A-1.2')).toContain(`staging (https://test.example.com) runs build ${merge.slice(0, 12)}, which holds the merge`);
     const brief = s.briefOf('A-1.2');
     expect(brief).toContain('You may run any command you need. Refused: push, commit');
-    // the way to record a verdict, with an example of two clauses; the files that are there; what is refused, and what there is instead
+    expect(brief).not.toMatch(/You may run only|One bare command/);
+    // the way to record a verdict, with an example of two clauses; the files that are there
     expect(brief).toMatch(/Example with two clauses: `tiller verify pass A-1 --sha [0-9a-f]{12} --env staging --run 'npm run check' --look 'PASS: [^']+' \/\S+\.png`/);
     expect(brief).toMatch(/Files that earlier runs left for this card \(open them with Read\): \S+\/A-1\.1\/tmp\/before\.png\n/);
     expect(brief).toMatch(/You may not run what a clause needs\? Then no verdict/);

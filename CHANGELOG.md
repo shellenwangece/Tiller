@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- A verifier runs any command; only what does harm outside its copy is refused: push, commit, merge, deploy, SSH, `sudo`, services, the factory's records, reading keys or private folders, and what `repos[].deny` adds. It no longer stops because a command is not on its list, and `work.verify_strict` does nothing any more. Workers that build keep their list (REQ-673).
+
 ### Fixed
 
 - A card is judged by the version the test site runs now, not by one it ran before: after a rollback or a deploy that does not hold its merge, no verifier starts until that version is read to hold it. Older checks are refused, and `tiller status` says that the merge was there but is not known of the version now (REQ-666).

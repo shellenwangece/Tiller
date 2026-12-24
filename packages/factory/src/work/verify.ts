@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Answer, Caller, Command, Log, RepoSettings, Settings } from '../contract/ports.ts';
 import { onlyReads } from '../effects/clause.ts';
 import type { Run } from '../effects/run.ts';
-import { notListed } from './claude.ts';
+import { refusedRun } from './claude.ts';
 import { SCRIPT, type Workers } from './attempts.ts';
 import { clausesOf } from './brief.ts';
 import { siteOf } from './place.ts';
@@ -56,9 +56,9 @@ function judge(d: VerifyDeps, b: Asked, who: Caller): Ready | string {
   const clauses = clausesOf(verify);
   const n = b.clauses?.length ?? b.checks;
   if (n !== undefined && n !== clauses.length) return `${n} checks for ${clauses.length} clauses. One --run, --look or --text per clause, in order:\n${clauses.join('\n')}`;
-  const list = d.settings.work.verify_strict === true && d.settings.repos.find((r) => r.id === log.events('lease', { ref: caller.attempt })[0]?.data.repo);
-  const outside = list && [...(b.runs ?? []), ...(b.clauses ?? []).flatMap((c) => c.run ?? [])].map((c) => notListed(list, c)).find(Boolean);
-  if (outside) return outside;
+  const own = d.settings.repos.find((r) => r.id === log.events('lease', { ref: caller.attempt })[0]?.data.repo);
+  const refused = own && [...(b.runs ?? []), ...(b.clauses ?? []).flatMap((c) => c.run ?? [])].map((c) => refusedRun(own, c)).find(Boolean);
+  if (refused) return refused;
   const sites = merged.flatMap((m) => {
     const repo = d.settings.repos.find((r) => r.id === m.repo) as RepoSettings | undefined;
     return (repo && siteOf(log, b.item, repo)) ?? [];
