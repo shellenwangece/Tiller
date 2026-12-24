@@ -565,6 +565,47 @@ describe('the four ways an alert goes', () => {
     expect([f.codes(), f.log.all('SELECT ref FROM open_question')]).toEqual([[], []]);
   });
 
+  /** An agent of the coordinator that names the card, and is heard of at `min`. */
+  const agent = (min: number): EventIn[] => [
+    ...(min === 122 ? [{ kind: 'link', card: 'A-1', ref: 'claude-code:s/a', data: { on: true, by: 'coordinator', what: 'session' } } as EventIn] : []),
+    { kind: 'usage', ref: 'claude-code:s/a', data: { tool: 'claude-code', model: 'm', input: 1, output: 1, cache_read: 0, cache_create: 0, calls: 1, usd: 0 } },
+  ];
+  test.each<[string, (f: F) => void]>([
+    ['a question', (f) => f.put(0, { kind: 'wait', card: 'A-1', data: { by: 'A-1.1', person: 'coordinator', note: 'which colour?' } })],
+    ['three runs', (f) => { for (const i of [3, 2, 1]) f.put(-i - 5, { kind: 'lease', card: 'A-1', ref: `w${i}`, data: { role: 'build', by: 'tiller' } }, { kind: 'lease_end', card: 'A-1', ref: `w${i}`, data: { how: 'nothing' } }); }],
+  ])('a lit one (%s) goes out while an agent of the coordinator has the card, and is back when the agent is silent', async (_why, cause) => {
+    const f = factory();
+    f.card('A-1');
+    cause(f);
+    await f.go(0);
+    await f.go(121);
+    expect(f.codes()).toEqual([ID]);
+    const rung = f.effects.length;
+    // past the four hours
+    for (let min = 122; min <= 302; min += 5) {
+      f.put(min, ...agent(min));
+      await f.go(min);
+      expect(f.codes()).toEqual([]);
+    }
+    expect([f.effects.length, f.log.all('SELECT ref FROM open_question')]).toEqual([rung, []]);
+    await f.go(330);
+    expect(f.codes()).toEqual([ID]);
+  });
+
+  test.each<[string, EventIn]>([
+    ['an agent has the card', agent(122)[0] as EventIn],
+    ['the card is closed', { kind: 'dropped', card: 'A-1', data: { by: 'person', reason: 'not needed' } }],
+  ])('your word: a lit one goes out when %s', async (_how, event) => {
+    const f = factory({}, { mode: 'withheld' });
+    f.card('A-1');
+    f.put(0, { kind: 'message', card: 'A-1', ref: 'm', data: { by: 'person', kind: 'comment', text: 'no, blue' } });
+    await f.go(31);
+    expect(f.codes()).toContain('your-word-waiting@item:A-1');
+    f.put(122, event);
+    for (const min of [122, 124]) await f.go(min);
+    expect(f.codes()).not.toContain('your-word-waiting@item:A-1');
+  });
+
   test('nobody takes it: the coordinator for 30 minutes, then the person, whose phone rings once', async () => {
     const f = factory({ [`pull:${WEB}#1`]: [] });
     const sent: unknown[] = [];

@@ -9,7 +9,7 @@ import { idleNow } from '../state/idle.ts';
 import type { WaitFor } from '../state/places.ts';
 import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
-import { coordinatorWaits, movedAt } from './coordinator.ts';
+import { agentHeld, coordinatorWaits, movedAt } from './coordinator.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -140,12 +140,13 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
     evidence: (l, now) => {
       const out: Evidence[] = [];
       const parked = parkedCards(l);
+      const worked = agentHeld(l);
       // what waits for the coordinator is not let off by a delay
       const owed = new Set<unknown>(coordinatorWaits(l).map((w) => w.card));
       // green and not merged; a finished branch without a remote has no checks
       for (const p of l.all(`SELECT p.ref, p.at, p.cards, s.local FROM pull p JOIN repo s ON s.repo = p.repo WHERE p.state = 'open' AND NOT p.conflict AND p.held = '[]' AND coalesce(p.review_ok, 1) AND (p.checks = 'green' OR s.local) AND p.at < ?`, ago(now, HOUR))) {
         const cards = JSON.parse(String(p.cards)) as string[];
-        if (cards.some((c) => parked.has(c) || l.one('SELECT 1 AS x FROM card WHERE card = ? AND state <> ?', c, 'to_merge'))) continue;
+        if (cards.some((c) => parked.has(c) || worked.has(c) || l.one('SELECT 1 AS x FROM card WHERE card = ? AND state <> ?', c, 'to_merge'))) continue;
         out.push({ on: `pr:${p.ref}`, since: String(p.at), text: `${p.ref} (${cards.join(', ') || 'no card'}) is finished and not merged for ${span(String(p.at), now)}`, facts: [String(p.ref)] });
       }
       // commits that nobody goes on with hold their card in work
@@ -153,7 +154,7 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       // And from the end of the last run: until then somebody did go on with it
       for (const b of l.all(`SELECT * FROM (SELECT m.card, u.ref, max(u.since, coalesce((SELECT max(g.at) FROM merged g WHERE g.card = m.card), ''), coalesce((SELECT max(end_at) FROM lease e WHERE e.card = m.card), '')) AS since
         FROM label m JOIN unmerged u ON u.card = m.card AND u.ref = m.about WHERE m.label = 'more_to_merge') WHERE since < ?`, ago(now, HOUR)))
-        if (!parked.has(b.card) || owed.has(b.card)) out.push({ on: `branch:${b.ref}`, since: String(b.since), text: `${b.card} is merged, but ${b.ref} holds commits in no merge for ${span(String(b.since), now)}, and nobody goes on with it`, facts: [String(b.card)] });
+        if (!worked.has(String(b.card)) && (!parked.has(b.card) || owed.has(b.card))) out.push({ on: `branch:${b.ref}`, since: String(b.since), text: `${b.card} is merged, but ${b.ref} holds commits in no merge for ${span(String(b.since), now)}, and nobody goes on with it`, facts: [String(b.card)] });
       const waiting = l.all(`SELECT m.card, m.at FROM merged m JOIN card c ON c.card = m.card WHERE c.state = 'to_verify' AND NOT m.on_test AND m.at < ? ORDER BY m.at`, ago(now, 2 * HOUR));
       const first = waiting[0];
       if (first) out.push({ on: 'env:test-site', since: String(first.at), text: `${new Set(waiting.map((w) => w.card)).size} merged cards wait for the test site, ${first.card} for ${span(String(first.at), now)}`, facts: waiting.slice(0, 10).map((w) => String(w.card)) });
@@ -205,7 +206,8 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
     const branches = new Set(lines.filter((e) => e.on.startsWith('branch:')).map((e) => e.facts[0]));
     // what waits for the coordinator stands here until the card moves on; an answer and a branch with more commits have their own alert
     const owed = coordinatorWaits(l);
-    for (const w of owed) if (w.since <= ago(now, limitOf(w.why ?? 'coordinator') ?? (limitOf('coordinator') as number)) && !answered_.has(w.card) && !branches.has(w.card)) row(w.card, w.since, `is stuck for ${span(w.since, now)}: ${w.why ?? 'coordinator'}`, '', 'bucket');
+    const worked = agentHeld(l);
+    for (const w of owed) if (w.since <= ago(now, limitOf(w.why ?? 'coordinator') ?? (limitOf('coordinator') as number)) && !worked.has(w.card) && !answered_.has(w.card) && !branches.has(w.card)) row(w.card, w.since, `is stuck for ${span(w.since, now)}: ${w.why ?? 'coordinator'}`, '', 'bucket');
     const waiting = new Set(owed.map((w) => w.card));
     const all = bucketsOf(cards);
     const lists = new Map(all.map(([p, b]) => [p.key, b.list]));
@@ -244,9 +246,10 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       const held = straysOf(l, now).filter((s) => s.state !== 'recent' && l.one(`SELECT 1 AS x FROM card WHERE card = ? AND state NOT IN ('done', 'to_release', 'dropped')`, s.card))
         .map((s) => ({ on: `item:${s.card}`, since: s.since, text: `${s.card}: ${s.attempt}, which Tiller did not start, ${s.state === 'quiet' ? `has it and was not heard of for ${span(s.since, now)}` : `has it, and Tiller cannot tell whether it still works (last known ${s.since})`}. Look where it runs; if it has ended: tiller drive stop ${s.card}`, facts: [s.attempt, 'stray'] }));
       const parked = parkedCards(l);
-      const spent = [...held, ...l.all(`SELECT s.card, s.about, (SELECT max(end_at) FROM lease e WHERE e.card = s.card) AS at, (SELECT attempt FROM lease e WHERE e.card = s.card ORDER BY pos DESC LIMIT 1) AS attempt FROM label s WHERE s.label = 'stuck'`)
+      const worked = agentHeld(l);
+      const spent =[...held, ...l.all(`SELECT s.card, s.about, (SELECT max(end_at) FROM lease e WHERE e.card = s.card) AS at, (SELECT attempt FROM lease e WHERE e.card = s.card ORDER BY pos DESC LIMIT 1) AS attempt FROM label s WHERE s.label = 'stuck'`)
         // where commits wait in no merge, the pull request of the last run may still be on its way: it is read a moment after the run ended
-        .filter((r) => r.at && (String(r.at) <= ago(now, HANDOVER_MS) || !l.one('SELECT 1 AS x FROM now_unmerged WHERE card = ?', String(r.card))) && !parked.has(r.card) && !held.some((h) => h.on === `item:${r.card}`)).map((r) => ({ on: `item:${r.card}`, since: String(r.at), text: `${r.card}: ${r.about} runs, and nothing was handed over`, facts: [String(r.attempt)] }))];
+        .filter((r) => r.at && (String(r.at) <= ago(now, HANDOVER_MS) || !l.one('SELECT 1 AS x FROM now_unmerged WHERE card = ?', String(r.card))) && !parked.has(r.card) && !worked.has(String(r.card)) && !held.some((h) => h.on === `item:${r.card}`)).map((r) => ({ on: `item:${r.card}`, since: String(r.at), text: `${r.card}: ${r.about} runs, and nothing was handed over`, facts: [String(r.attempt)] }))];
       // one alert for a card
       return [...spent, ...buckets(l, now).filter((b) => !spent.some((s) => s.on === b.on))];
     },
@@ -271,6 +274,8 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
   };
 
   const settled = `NOT EXISTS (SELECT 1 FROM event d WHERE d.kind = 'message' AND d.data ->> 'kind' = 'done' AND d.data ->> 'answers' = `;
+  /** A worker or an agent was sent to the card since, or it was closed. */
+  const sentOrClosed = (card: string, since: string): boolean => agentHeld(log).has(card) || !!log.one(`SELECT 1 AS x FROM event WHERE card = ? AND at > ? AND kind IN ('lease', 'dropped', 'verdict')`, card, since);
   const word: Alarm = {
     code: 'your-word-waiting', phone: false, fix: 'Read it, do what it says, and settle its row in the inbox.',
     evidence: (l, now) => [
@@ -279,9 +284,10 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       ...l.all(`SELECT s.about AS ref, s.card, max(a.at) AS at FROM label s JOIN card c ON c.card = s.card AND c.state NOT IN ('done', 'dropped') JOIN event a ON a.kind = 'answer' AND a.ref = s.about WHERE s.label = 'answered' GROUP BY s.about HAVING max(a.at) < ?`, ago(now, 30 * MIN)).map((r) => ({ r, on: `item:${r.card}`, what: 'an answer' })),
     ].map(({ r, on, what }) => ({ on, since: String(r.at), text: `${what} of yours${r.card ? ` on ${r.card}` : ''} was not used for ${span(String(r.at), now)}`, facts: [String(r.ref)] })),
     // somebody took it up without settling the row: then it was not forgotten
+    over: async (e) => e.on.startsWith('item:') && sentOrClosed(e.on.slice(5), e.since),
     witness: async (e, _ask, _w, now) => {
       const card = e.on.startsWith('item:') ? e.on.slice(5) : '';
-      const later = card && log.one(`SELECT 1 AS x FROM event WHERE card = ? AND at > ? AND kind IN ('lease', 'sent_back', 'field', 'wait', 'dropped', 'verdict', 'told')`, card, e.since);
+      const later = card && (sentOrClosed(card, e.since) || log.one(`SELECT 1 AS x FROM event WHERE card = ? AND at > ? AND kind IN ('sent_back', 'field', 'wait', 'told')`, card, e.since));
       return says('the log of the card', now, !later);
     },
   };

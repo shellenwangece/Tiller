@@ -17,6 +17,9 @@ export function coordinatorWaits(log: Log): Waiting[] {
   });
 }
 
+/** Cards that an agent of the coordinator has now: sent to work, like a worker of Tiller. Their wait goes on, but nothing calls for them. */
+export const agentHeld = (log: Log): Set<string> => new Set(log.all('SELECT card FROM card_agent').map((r) => String(r.card)));
+
 /** When something last moved on the card. A wait begins there: the card can have been at its station for hours while it was worked on. */
 export const movedAt = (log: Log, card: string, since: string): string => [since, String(log.one(`SELECT max(at) AS at FROM (
   SELECT max(at) AS at FROM event WHERE card = ?1 AND kind IN ('lease', 'lease_end')

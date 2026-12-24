@@ -4,7 +4,7 @@ import type { Alarm, Answer, Caller, Env, Evidence, Witness } from '../contract/
 import type { Shapes } from '../contract/shapes.ts';
 import { Cards } from '../state/cards.ts';
 import { alarms } from './alarms.ts';
-import { coordinatorWaits, trackCoordinator } from './coordinator.ts';
+import { agentHeld, coordinatorWaits, trackCoordinator } from './coordinator.ts';
 import { notYet } from './not-yet.ts';
 
 type AlertsView = NonNullable<Shapes['cockpit.alerts']>;
@@ -81,19 +81,21 @@ export class Alerts {
       }));
     }
     for (const ref of [...this.heard.keys()]) if (!seen.has(ref)) this.heard.delete(ref);
-    // a card's alert stays while its wait is open: a delay or a hold can take its reason off the list, and changes nothing
-    const owed = new Set(coordinatorWaits(log).map((w) => `card-stuck@item:${w.card}`));
+    // a card's alert stays while its wait is open and nobody works on it: a delay or a hold can take its reason off the list, and changes nothing
+    const worked = agentHeld(log);
+    const owed = new Set(coordinatorWaits(log).filter((w) => !worked.has(w.card)).map((w) => `card-stuck@item:${w.card}`));
     for (const l of lit.values()) if (!seen.has(l.ref) && !owed.has(l.ref)) this.clear(l);
     await this.handOn();
     this.last = clock.now();
   }
 
-  /** Whether or not an alert is lit and whoever took it: after four hours the user hears of it. */
+  /** Whether or not an alert is lit and whoever took it: after four hours the user hears of it, unless an agent works on the card then. */
   private async ringForWaits(): Promise<void> {
     const { log, clock } = this.env;
     const now = clock.now();
+    const worked = agentHeld(log);
     for (const w of coordinatorWaits(log)) {
-      if (later(w.since, PHONE_MS) >= now) continue;
+      if (worked.has(w.card) || later(w.since, PHONE_MS) >= now) continue;
       await this.ringOnce(`push:coordinator:${w.card}:${w.since}`, 'Tiller: waiting for the coordinator', `${w.card} has waited for the coordinator for over 4 hours`, w.card);
     }
   }
