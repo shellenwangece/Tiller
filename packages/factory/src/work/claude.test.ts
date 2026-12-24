@@ -34,9 +34,15 @@ describe('what a session may do', () => {
   test.each([
     'git push', 'git -C /r/web push origin HEAD', 'git merge main', 'git -C /r/web merge x', 'gh pr merge 1', 'pnpm land req-1', 'gh workflow run x', 'vercel --prod', 'heavy npm run deploy', 'npx wrangler deploy',
     'ssh host ls', '/usr/bin/ssh host', 'scp a host:b', 'bash -c "cd /t && ssh host"', 'cat /home/u/.ssh/id_ed25519', 'ls /home/u/.aws', 'cat /home/u/.config/gh/hosts.yml', 'cat .env', 'grep KEY /r/web/.env.local', 'sudo ls',
+    // no argument after the last word
+    'npm run deploy', 'pnpm run release', 'pnpm release', 'heavy npm run deploy:prod', 'scripts/deploy.sh', './scripts/deploy.sh', 'bash scripts/release.sh',
+    'git -C /r/web push', 'git -C /r/web merge', 'git -C /r/web commit', '/usr/bin/ssh', 'sudo ssh',
   ])('a verifier does not run %s', (c) => {
     expect(verifierMay(c)).toBe(false);
     expect(refusedRun(repo, c)).toMatch(/is refused to a verifier/);
+  });
+  test('a last ` *` matches nothing only when it is the one `*`, as in the CLI', () => {
+    expect(['Bash(git push *)', 'Bash(git -* push *)'].map((r) => [ruleMatches(r, 'git push'), ruleMatches(r, 'git -C /a push')])).toEqual([[true, false], [false, false]]);
   });
   test('what stands in front of a command does not hide it; a builder has his list and no more', () => {
     for (const c of ['true; git push', 'FOO=1 timeout 5 ssh host', 'echo $(ssh host)']) expect(refusedRun(repo, c)).not.toBe('');

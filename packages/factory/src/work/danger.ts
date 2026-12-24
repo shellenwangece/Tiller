@@ -6,7 +6,8 @@
 const COMMANDS = [
   'git push', 'git -* push', 'git -* commit', 'git merge', 'git -* merge', 'git update-ref', 'git -* update-ref', 'pnpm land', 'pnpm run land', 'npm run land', 'tiller land',
   'vercel', 'wrangler', 'fly', 'flyctl', 'firebase deploy', 'eas', 'kubectl', 'helm', 'terraform apply', 'docker push',
-  'npm publish', 'pnpm publish', 'pnpm deploy', 'npm run deploy*', 'pnpm run deploy*', 'pnpm run release*', 'npm run release*', 'scripts/deploy*', 'scripts/release*',
+  'npm publish', 'pnpm publish', 'pnpm deploy', 'npm run deploy*', 'pnpm run deploy*', 'pnpm run release*', 'npm run release*', 'pnpm release*',
+  ...['', './', 'bash ', 'sh '].flatMap((w) => [`${w}scripts/deploy*`, `${w}scripts/release*`]),
   'sudo', 'systemctl', 'pkill', 'killall',
   ...['pr merge', 'pr close', 'pr edit', 'pr comment', 'pr review', 'pr ready', 'issue', 'release', 'secret', 'variable', 'repo', 'auth', 'api', 'run cancel', 'run rerun', 'run delete', 'workflow run', 'workflow enable', 'workflow disable'].map((c) => `gh ${c}`),
   ...['card', 'goal', 'inbox', 'wait', 'ack', 'answer'].map((c) => `tiller ${c}`),
@@ -23,8 +24,10 @@ const HOME_FILES = ['.claude.json', '.claude/.credentials.json', '.netrc', '.npm
 const KEY_FILES = ['.env', '.env.local', '.env.production', '.env.*.local', 'id_rsa', 'id_ed25519'];
 
 const bash = (pattern: string): string => `Bash(${pattern})`;
+/** The CLI lets a last ` *` match nothing only when it is the one `*` of a rule; any other such rule needs its bare form too. */
+const withBare = (rule: string): string[] => (/^Bash\(.*\*.* \*\)$/.test(rule) ? [rule, rule.replace(/ \*\)$/, ')')] : [rule]);
 
-export const DANGEROUS: string[] = [
+const RULES: string[] = [
   ...COMMANDS.flatMap((c) => ['', 'heavy ', 'npx '].map((w) => bash(`${w}${c} *`))),
   ...SSH.flatMap((c) => [`${c} *`, `* ${c} *`, `*/${c} *`].map(bash)),
   // a shell that reads them, also by a path from the home folder
@@ -40,3 +43,4 @@ export const DANGEROUS: string[] = [
   ...HOME_FILES.map((f) => `Read(~/${f})`),
   ...KEY_FILES.map((f) => `Read(//**/${f})`),
 ];
+export const DANGEROUS: string[] = [...new Set(RULES.flatMap(withBare))];

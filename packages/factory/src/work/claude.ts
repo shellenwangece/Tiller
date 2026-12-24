@@ -37,13 +37,13 @@ const rulesOf = (repo: RepoSettings, role: Role): string[] => (role === 'verify'
 export const denied = (repo: RepoSettings, role: Role): string[] => [...alwaysDenied([...new Set([repo.base, 'main', 'dev'])]), ...(role === 'verify' ? [...VERIFIER_NEVER, ...DANGEROUS, ...(repo.deny ?? [])] : [])];
 
 const RULE = /^[A-Za-z_][\w-]*(\([^\n]+\))?$/;
-/** Does a rule match one simple command, the way the CLI reads it: `*` is any text, a last ` *` also matches nothing. */
+/** Does a rule match one simple command, the way the CLI reads it: `*` is any text; a last ` *` that is the only `*` also matches nothing. */
 export function ruleMatches(rule: string, command: string): boolean {
   const m = /^Bash(?:\((.+)\))?$/.exec(rule);
   if (!m) return false;
   if (m[1] === undefined) return true;
   const body = m[1].endsWith(':*') ? `${m[1].slice(0, -2)} *` : m[1];
-  const open = body.endsWith(' *');
+  const open = body.endsWith(' *') && body.indexOf('*') === body.length - 1;
   const re = (open ? body.slice(0, -2) : body).split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
   return new RegExp(`^${re}${open ? '( .*)?' : ''}$`, 's').test(command);
 }
