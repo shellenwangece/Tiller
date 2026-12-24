@@ -3,7 +3,7 @@
 // slides in from the card's crate and back, waiting jobs stand in a line before the first bay. Under the pointer each
 // of these says what it is, in the words the page gave.
 import type { Vec3 } from './layout.ts';
-import { badge, fan, FX_COLOR, settle, smoke, type Box, type FxKind, type JobKind } from './jobfx.ts';
+import { badge, fan, FX_COLOR, PARCEL, settle, smoke, type Box, type FxKind, type JobKind } from './jobfx.ts';
 import type { World, WorldInput } from './world.ts';
 
 export type Job = { kind: JobKind; /** The card it works on, when that is known. */ card?: string; /** What the pointer is told over it. */ tip?: string };
@@ -11,7 +11,7 @@ export type Job = { kind: JobKind; /** The card it works on, when that is known.
 type Spot = { x: number; y: number; z: number };
 type Kind = { kind: FxKind; card?: string; n?: number; tip?: string };
 type Unit = { at: Spot; kinds: Kind[]; /** undefined: no fan. */ cpu?: number | null; warn?: boolean; flicker?: boolean; raised?: boolean; /** A heavy bay on a platform: a smaller picture. */ bay?: boolean; /** Its job is written on the heavy bays' sign: only the card under its picture. */ listed?: boolean; /** Its fan stands here, from the cabinet's middle. */ fanAt?: [number, number]; fanTip?: string; /** Said over the cabinet itself. */ tip?: string };
-type Parcel = { card?: string; kind: JobKind; tip?: string; to: Spot; from: Spot; t0: number; back?: boolean };
+type Parcel = { /** The sprite of its card's parcel. */ n?: string; card?: string; kind: JobKind; tip?: string; to: Spot; from: Spot; t0: number; back?: boolean };
 
 /** Seconds a parcel takes between its crate and its cabinet. */
 const SLIDE = 1.4;
@@ -32,7 +32,7 @@ export class MachineRoom {
   constructor(private readonly w: World) {}
 
   /** `platforms`: each machine stands on its own platform, racks close beside it. */
-  update(input: WorldInput, machines: Map<string, Spot>, racks: Map<string, Spot>, bays: Vec3[], crate: (card: string) => Spot | undefined, platforms = false, plot?: [number, number, number, number]): void {
+  update(input: WorldInput, machines: Map<string, Spot>, racks: Map<string, Spot>, bays: Vec3[], crate: (card: string) => (Spot & { n?: string }) | undefined, platforms = false, plot?: [number, number, number, number]): void {
     this.plot = plot;
     this.words = input.fxWords ?? {};
     const units: Unit[] = [];
@@ -78,7 +78,7 @@ export class MachineRoom {
       else {
         // what already ran when the page opened does not slide in
         const from = p.card ? crate(p.card) : undefined;
-        this.parcels.set(key, { ...p, from: from ? { x: from.x, y: from.y, z: from.z } : p.to, t0: this.first ? t - SLIDE : t });
+        this.parcels.set(key, { ...p, ...(from?.n ? { n: from.n } : {}), from: from ? { x: from.x, y: from.y, z: from.z } : p.to, t0: this.first ? t - SLIDE : t });
       }
     }
     for (const [key, p] of this.parcels) {
@@ -142,7 +142,7 @@ export class MachineRoom {
       const x = p.from.x + (p.to.x - p.from.x) * e;
       const y = p.from.y + (p.to.y - p.from.y) * e + Math.sin(Math.PI * e) * 2;
       const z = p.from.z + (p.to.z - p.from.z) * e;
-      this.crate(x, y, z, FX_COLOR[p.kind]);
+      this.crate(x, y, z, p.n);
       hit(x, y + 0.4, z, 1.6, 1.6, p.tip);
     }
     if (this.queued) {
@@ -152,7 +152,7 @@ export class MachineRoom {
         const x = this.plot ? this.plot[2] - 0.8 - i * 1.15 : at[0] - 1.6 - (i % 2) * 1.4;
         const z = this.plot ? this.plot[1] + 0.8 : at[2] + 0.6 - Math.floor(i / 2) * 1.6;
         const one = each[i];
-        this.crate(x, 0.5 + Math.abs(Math.sin(t * 2 - i * 0.6)) * 0.15, z, one && one.kind !== 'unknown' ? FX_COLOR[one.kind] : '#f2c94c');
+        this.crate(x, 0.5 + Math.abs(Math.sin(t * 2 - i * 0.6)) * 0.15, z);
         hit(x, 0.9, z, 1.3, 1.4, one?.tip ?? tip);
       }
     }
@@ -223,10 +223,9 @@ export class MachineRoom {
     });
   }
 
-  /** A small parcel with a band in the colour of its job. */
-  private crate(x: number, y: number, z: number, band: string): void {
-    this.w.prism(x - 0.5, z - 0.5, x + 0.5, z + 0.5, y, y + 0.8, '#e2b15a');
-    this.w.prism(x - 0.52, z - 0.14, x + 0.52, z + 0.14, y + 0.6, y + 0.82, band);
+  /** The same parcel as on the belts, in its line's colour; one with no card known wears the first. */
+  private crate(x: number, y: number, z: number, n = 'crate0'): void {
+    this.w.draw(n, 0, x, y, z, PARCEL);
   }
 
   /** What stands under a badge: what it is, how many, on which card. Only where there is room for words. */

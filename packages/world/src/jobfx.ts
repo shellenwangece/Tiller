@@ -3,6 +3,9 @@
 export type JobKind = 'test' | 'typecheck' | 'build' | 'deploy' | 'e2e' | 'lint' | 'other' | 'unknown';
 export type FxKind = JobKind | 'ai' | 'fault' | 'unread';
 
+/** A parcel is one picture at one size wherever it is: on a belt, in a hand, on a desk, in a heavy slot. */
+export const PARCEL = 1.5;
+
 export const FX_COLOR: Record<FxKind, string> = { test: '#12a574', typecheck: '#2f8cff', build: '#f07a12', deploy: '#e0489e', e2e: '#8a63e6', lint: '#c99400', other: '#5b6478', unknown: '#8d96b0', ai: '#2f62e0', fault: '#e5484d', unread: '#c2740a' };
 
 export type Box = { x: number; y: number; w: number; h: number };

@@ -13,7 +13,7 @@ import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
 import { drawStation, MODEL_TOP, type Look } from './stations.ts';
 import { WORLD_CSS } from './css.ts';
 import { MachineRoom, type Job } from './machine-room.ts';
-import { FX_COLOR, type FxKind, type JobKind } from './jobfx.ts';
+import { FX_COLOR, type FxKind, type JobKind, PARCEL } from './jobfx.ts';
 import { tileTexture, wallTexture, wearTexture, texAt, type Tex } from './surface.ts';
 
 export const STAGE_W = 1920;
@@ -937,7 +937,7 @@ export class World {
   }
 
   /** Draw a sprite from the smallest level with enough pixels; off-screen sprites cost nothing. */
-  private draw(n: string, fr: number, x: number, y: number, z: number, sc: number): boolean {
+  draw(n: string, fr: number, x: number, y: number, z: number, sc: number): boolean {
     const m1 = this.M1.img[n];
     if (!m1) return false;
     const q1 = (this.K * sc) / m1.S;
@@ -1159,7 +1159,7 @@ export class World {
       const dot = it.idle || !it.holder ? undefined : HOLDER_COLOR[it.holder];
       let c = this.crates.get(it.id);
       if (!c) {
-        c = { id: it.id, li: at[0], s: at[1], d, e: this.ent((this.lines[at[0]] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4, small: true }) };
+        c = { id: it.id, li: at[0], s: at[1], d, e: this.ent((this.lines[at[0]] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, PARCEL, { dyn: true, bias: 0.4, small: true }) };
         this.crates.set(it.id, c);
         this.setD(c, d);
       } else if (c.li !== at[0] || c.s !== at[1] || Math.abs(c.d - d) > 0.01) {
@@ -2676,7 +2676,7 @@ export class World {
     f.carry = s.carry;
     const card = cardOf(s.w);
     if (!card || this.crates.has(card) || !s.crate || !this.lines[s.crate.li]) return;
-    const c: Crate = { id: card, ...s.crate, gone: true, e: this.ent((this.lines[s.crate.li] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4, small: true }) };
+    const c: Crate = { id: card, ...s.crate, gone: true, e: this.ent((this.lines[s.crate.li] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, PARCEL, { dyn: true, bias: 0.4, small: true }) };
     this.crates.set(card, c);
     this.setD(c, c.d);
   }
@@ -2780,10 +2780,7 @@ export class World {
   /** The parcel is where its card stands again. */
   private putBack(f: Figure): void {
     const c = f.carry ? this.crates.get(f.carry) : undefined;
-    if (c) {
-      c.e.sc = 1;
-      this.setD(c, c.d);
-    }
+    if (c) this.setD(c, c.d);
     f.carry = undefined;
   }
 
@@ -2793,8 +2790,6 @@ export class World {
     if (!c) return;
     const walks = f.path.length > 0;
     if (!walks && !f.desking && !f.w.testing && !f.w.waiting && !f.bye && !c.gone) return this.putBack(f);
-    // on its desk it is drawn large: its colour is how the line it belongs to is read
-    c.e.sc = f.desking && !walks ? 1.8 : 1;
     Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : f.desking ? { x: f.e.x + 2.4, y: 0.9, z: f.e.z - 0.4 } : { x: f.e.x + 1.6, y: f.e.y + (f.w.waiting ? 0.1 : 0.9), z: f.e.z });
   }
 

@@ -17,7 +17,7 @@ test('a box that would cover another or a label moves up above it', () => {
 test('each thing of the machine room answers the pointer, and idle shows no badge', () => {
   // the drawing is not looked at here: every canvas call does nothing
   const ctx = new Proxy({ measureText: (s: string) => ({ width: s.length * 8 }) } as Record<string, unknown>, { get: (o, k) => o[k as string] ?? (() => undefined), set: () => true });
-  const w = { ctx, K: 20, t: 0, reduce: false, SX: (x: number) => x * 20, SY: (_x: number, y: number, z: number) => (z - y) * 20 + 600, prism: () => undefined, ring: () => undefined };
+  const w = { ctx, K: 20, t: 0, reduce: false, SX: (x: number) => x * 20, SY: (_x: number, y: number, z: number) => (z - y) * 20 + 600, prism: () => undefined, ring: () => undefined, draw: () => true };
   const room = new MachineRoom(w as unknown as World);
   const heavy = (jobs: NonNullable<WorldInput['heavy']>['jobs']): WorldInput =>
     ({ stations: {}, items: [], beacons: [], heavy: { used: jobs?.length ?? 0, total: 2, label: '', queue: '', tips: ['slot 1', 'slot 2'], ...(jobs ? { jobs } : {}) } });
