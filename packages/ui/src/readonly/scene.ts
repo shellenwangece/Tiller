@@ -14,7 +14,7 @@ const seats = (n: number) => Math.min(BENCH_CAP, Math.max(6, Math.ceil(n / 6) * 
 export function layoutOf(v: RoView): Layout | null {
   const main = v.lines.find((l) => l.id === v.main) ?? v.lines[0];
   if (!main) return null;
-  const st = (l: RoView['lines'][number]) => l.stations.map((s) => ({ id: s.id, kind: s.kind, ...(s.release ? { release: s.release } : {}) }));
+  const st = (l: RoView['lines'][number]) => l.stations.map((s) => ({ id: s.id, kind: s.kind, name: s.name, ...(s.release ? { release: s.release } : {}) }));
   return multiLineLayout({
     lines: v.lines.map((l) => ({ id: l.id, stations: st(l) })),
     stations: st(main),
@@ -51,7 +51,7 @@ export const roleOf = (w: RoWorker): string => (w.lead ? '协调员' : w.review 
 export function spritesOf(layout: Layout): string[] {
   const out = new Set(['crate0', 'crate1', 'crate2', 'machine', 'machine0', 'rk-on', 'rk-idle', 'rk-off', 'k-desk',...layout.props.map((p) => p[0])]);
   if (layout.meetings?.length) out.add('meeting0');
-  for (const l of layout.lines) for (const s of l.stations) out.add(`${s.ghost ? 'g' : 'k'}-${s.kind}`);
+  for (const l of layout.lines) for (const s of l.stations) if (!s.model) out.add(`${s.ghost ? 'g' : 'k'}-${s.kind}`);
   return [...out];
 }
 

@@ -1,5 +1,7 @@
 // A layout places a factory's stations in the world (data §5 lines, arranged): positions, the belt route,
 // the baked ground plate. Layout and look only: what a station shows always comes from the views.
+import type { Model } from './stations.ts';
+
 export type Vec3 = [number, number, number];
 
 export type StationPlace = {
@@ -12,6 +14,8 @@ export type StationPlace = {
   slot: [number, number];
   /** Not open yet (a ghost station, e.g. a deploy target not connected). */
   ghost?: boolean;
+  /** Drawn as this model, standing on its belt (stations.ts); without one, the sprite of `kind` beside the belt. */
+  model?: Model;
   /** Its number on the route (the chip shows it); default: its index on the longest line plus one. */
   n?: number;
   /** A release step drawn big: a building in the place of its sprite (depot = main, hangar = cloud build, hall = production, yard = done) or a launch pad. `box` = [x0, z0, x1, z1]. */
@@ -69,6 +73,8 @@ export type Layout = {
   scenery?: Scenery[];
   /** Short feeder belts (not carrying parcels): from a main belt to a rack or machine. */
   branches?: Vec3[][];
+  /** Accepted work goes on by itself: the gate's barrier is not the amber one that waits for a person. */
+  auto?: boolean;
   /** Belt stretches that several lines share: drawn over them with no line's colour. */
   shared?: Vec3[][];
   /** The release gate: where its beacon points (a barrier across the belts stands there). */

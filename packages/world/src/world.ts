@@ -10,6 +10,7 @@ import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery,
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
 import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
 import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
+import { drawStation, MODEL_TOP, type Look } from './stations.ts';
 import { WORLD_CSS } from './css.ts';
 import { MachineRoom, type Job } from './machine-room.ts';
 import { FX_COLOR, type FxKind, type JobKind } from './jobfx.ts';
@@ -504,8 +505,14 @@ export class World {
         if (big) {
           const e = this.ent('', (big.box[0] + big.box[2]) / 2, 0, (big.box[1] + big.box[3]) / 2, 1);
           e.fn = big.k === 'pad' ? () => this.campus.pad(big.box, this.stepState.get(key), this.carried.get(key) ?? 0) : () => this.campus.house(big.k, big.box, this.stepState.get(key), { css: L.css, glass: this.prodSite ? (STATE_COL[this.prodSite] ?? (STATE_COL.idle as string)) : '#c9d3e6', landed: this.landed, done: this.finished, carried: this.carried.get(key) ?? 0 });
+          const road = s.at[2];
+          const front = this.ent('', p[0], 0, road + 3.5, 1, { bias: (big.box[2] - big.box[0]) * 0.25 });
+          front.fn = () => this.campus.through(big.k, big.box, road, this.stepState.get(key), L.css);
+        } else if (s.model) {
+          const look = (e: Ent): Look => ({ col: L.css, live: !e.still, ...(this.o.layout.auto ? { hot: false } : {}) });
+          this.stationEnts.set(`${li}:${si}`, this.standing(p[0], p[2], s.model, look, !!s.ghost));
         } else this.stationEnts.set(`${li}:${si}`, this.ent((s.ghost ? 'g-' : 'k-') + s.kind, p[0], p[1], p[2], L.sc, { still: true }));
-        const top = big ? BIG_TOP[big.k] : (TOPH[s.kind.split('-')[0] as string] ?? 8) * L.sc + 0.6;
+        const top = big ? BIG_TOP[big.k] : s.model ? MODEL_TOP[s.model] + 0.6 : (TOPH[s.kind.split('-')[0] as string] ?? 8) * L.sc + 0.6;
         // the release road's chips are placed before the belts' (they stand south, under the belts' labels)
         const chip = this.pin('st' + (s.ghost ? ' off' : ''), '', p[0], p[1] + top, p[2], L.road ? 2.5 : 3);
         chip.d.style.display = 'none';
@@ -627,6 +634,21 @@ export class World {
 
   private url(name: string, level: number): string {
     return this.o.src?.(name, level) ?? `${this.o.assetBase}${level > 1 ? `${level}x/` : ''}${name}.png`;
+  }
+
+  /** A model that stands on a belt: what is behind the belt is drawn before the parcels on it, the rest after them. */
+  private standing(x: number, z: number, model: Parameters<typeof drawStation>[1], look: (e: Ent) => Look, ghost = false): Ent {
+    const draw = (e: Ent, front: boolean) => () => {
+      if (ghost) this.ctx.globalAlpha = 0.38;
+      drawStation(this, model, front, x, z, look(e));
+      this.ctx.globalAlpha = 1;
+    };
+    const back = this.ent('', x, 0, z - 2.4, 1, { still: true });
+    const front = this.ent('', x, 0, z + 2.4, 1, { still: true });
+    back.fn = draw(back, false);
+    // one flag for both halves: the one behind is what `update` sets
+    front.fn = draw(back, true);
+    return back;
   }
 
   private ent(n: string, x: number, y: number, z: number, sc: number, extra: Partial<Ent> = {}): Ent {
@@ -1036,7 +1058,8 @@ export class World {
 
   /** Where items of a station queue: the n-th parcel stands n slots before the station on the route. */
   private slotD(li: number, s: number, k: number): number {
-    return ((this.lines[li] as ResolvedLine).sd[s] ?? 0) - 2.6 - k * 2.1;
+    const L = this.lines[li] as ResolvedLine;
+    return (L.sd[s] ?? 0) - (L.stations[s]?.model ? 3.9 : 2.6) - k * 2.1;
   }
 
   private stationOf(station: string): [number, number] | undefined {
@@ -2514,7 +2537,8 @@ export class World {
         const k = at.get(key) ?? 0;
         at.set(key, k + 1);
         const p = spot(this.lines[post[0]] as ResolvedLine, post[1]);
-        to = [p[0] - 3.6 + (k % 4) * 2.8, 0, p[2] + 9 + Math.floor(k / 4) * 3];
+        const near = (this.lines[post[0]] as ResolvedLine).stations[post[1]]?.model ? 4.8 : 9;
+        to = [p[0] - 3.6 + (k % 4) * 2.8, 0, p[2] + near + Math.floor(k / 4) * 3];
       }
       // its card's job is in a bay of the machine room: it stands there
       const job = w.card && !room ? input.heavy?.jobs?.find((j) => j.card && w.card?.split(' ').includes(j.card)) : undefined;
@@ -2843,7 +2867,7 @@ export class World {
       return e;
     };
     // storage tanks and pipes at the intake end
-    const tanks: [number, number, number][] = [[xs - 1, 1.3, 5], [xs + 2.6, 1.15, 4.2], [xs + 6, 1, 3.6]];
+    const tanks: [number, number, number][] = [[xs - 6.4, 1.3, 5], [xs - 2.8, 1.15, 4.2], [xs + 0.6, 1, 3.6]];
     for (const [tx, r, h] of tanks) {
       const t: Extract<Scenery, { k: 'tank' }> = { k: 'tank', x: tx, z: zb, r, h, top: '#eef1f8', band: '#46d6f0' };
       place(tx, zb, () => {
@@ -2851,7 +2875,7 @@ export class World {
         this.finishTank(t);
       });
     }
-    place(xs + 0.8, zb, () => this.pipe(xs - 1, zb, xs + 6, zb, fl(xs, zb) + 1.0, 0.3));
+    place(xs - 2.6, zb, () => this.pipe(xs - 6.4, zb, xs + 0.6, zb, fl(xs, zb) + 1.0, 0.3));
     // chimneys with a plume
     const stacks: [number, number, number][] = [[xs + 10, 0.8, 13], [xs + 13.6, 0.65, 10.5]];
     stacks.forEach(([sx, r, h], i) => place(sx, zb, () => this.stack(sx, zb, r, h, i * 0.37)));
@@ -2863,7 +2887,7 @@ export class World {
     for (let gi = 0; gi + 1 < rows.length && made < 6; gi++) {
       const za = (rows[gi] as ResolvedLine).pts[0]?.[2] ?? 0;
       const zc = (rows[gi + 1] as ResolvedLine).pts[0]?.[2] ?? 0;
-      const rz = za + Math.min(4.6, (zc - za) * 0.3);
+      const rz = za + (zc - za) * 0.5;
       for (let ci = 0; ci + 1 < cols.length && made < 6; ci++) {
         if (gi % 2 !== ci % 2) continue;
         const rx = ((cols[ci] as number) + (cols[ci + 1] as number)) / 2;

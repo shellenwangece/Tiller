@@ -6,6 +6,7 @@
 // stations, runners, sessions, meetings), so nothing here names a real project. Floors and belts are vectors (no
 // baked plate), so the plant can take any number of lines, benches and rooms: the floor grows with them.
 import type { Layout, LinePlace, Scenery, StationPlace, Vec3, ZonePlace } from '../layout.ts';
+import { modelOf } from '../stations.ts';
 
 /** Line colours and the sprite colour variant of each (c34 bake: base blue, violet, mint, amber, red). */
 export const LINE_COLORS: { css: string; variant: string; crate: string }[] = [
@@ -16,7 +17,7 @@ export const LINE_COLORS: { css: string; variant: string; crate: string }[] = [
   { css: '#e5484d', variant: '-e5484d', crate: 'crate1' },
 ];
 
-/** Station kind (data §5) to building sprite. */
+/** Station kind (data §5) to building sprite (its name still sets the tag's height and tests' view of the kind). */
 const SPRITE: Record<string, string> = { intake: 'desk', ready: 'desk', work: 'arm', review: 'gate', check: 'scan', merge: 'split', build: 'scan', deploy: 'chamber', accept: 'lens', gate: 'gate', main: 'split', cloud: 'scan', launch: 'chamber', prod: 'chamber', backmerge: 'split', done: 'finish' };
 export const spriteOf = (kind: string) => SPRITE[kind] ?? 'scan';
 
@@ -56,7 +57,7 @@ export const MEET_CAP = 8;
 export const seats = (n: number, min: number, cap: number) => Math.min(cap, Math.max(min, Math.floor(n)));
 
 /** `release`: the step's source when it is a release step (it carries the batch, not items). */
-export type MultiLineStation = { id: string; kind: string; release?: string };
+export type MultiLineStation = { id: string; kind: string; release?: string; name?: string };
 export type MultiLineInput = {
   /** Lines in floor order; a line without its own stations takes `stations`. */
   lines: { id: string; stations?: MultiLineStation[] }[];
@@ -146,7 +147,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     // a line keeps its colour whatever row it stands in
     const c = LINE_COLORS[o.lines.indexOf(l) % LINE_COLORS.length] as (typeof LINE_COLORS)[number];
     const z = zOf(li);
-    const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, -5], ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
+    const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, 0], model: modelOf(s.kind, `${s.id} ${s.name ?? ''}`), ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
     const path: (number | Vec3)[] = [[-6, 0, z] as Vec3];
     stations.forEach((st, i) => {
       if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) {
@@ -188,8 +189,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const stations: StationPlace[] = places.map(({ s, x, w }) => {
       const b = BIG[s.kind];
       const d = b?.[2] ?? 0;
-      const back = roadZ - 4;
-      const box: [number, number, number, number] = [x - w / 2, back - d, x + w / 2, back];
+      // the road runs through the middle of each: the body behind it, the doorway and front over it (campus.through)
+      const box: [number, number, number, number] = [x - w / 2, roadZ - 4 - d, x + w / 2, roadZ - 2.3];
       if (b?.[0] === 'hall') hallBox = box;
       return { id: s.id, kind: spriteOf(s.kind), at: [x, 0, roadZ] as Vec3, slot: [0, b ? -4 - d / 2 : -5], n: mainIds.indexOf(s.id) + 1, ...(b ? { big: { k: b[0], box } } : {}) };
     });
@@ -341,20 +342,11 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // scenery: utilities in the south yard, the release barrier (no wall round the whole: each zone is an island)
   const sc: Scenery[] = [];
   if (room) sc.push({ k: 'tank', x: room.x1 - 2, z: roomBottom + 1,r: 1.6, h: 4.2, top: '#eef1f8', band: '#46d6f0' });
-  // the barrier stands across the belts that run through the gate; with no gate step, across all of them
+  // the release gate is the model of the gate step itself (stations.ts): one barrier per belt that runs through it
   const barred = rows.map((_, li) => li).filter((li) => !campus || gated(rows[li] as MultiLineInput['lines'][number]));
-  const gz0 = zOf(barred[0] ?? 0) - 5.5;
-  const gz1 = zOf(barred[barred.length - 1] ?? n - 1) + 5.5;
   const gateStep = gateCol >= 0;
-  const [bar, glow] = o.auto ? ['#35d0a2', '#c8f5e6'] : ['#f59a23', '#ffe2a8'];
-  if (gateStep) sc.push({ k: 'box', x0: gateX - 0.3, z0: gz0, x1: gateX + 0.3, z1: gz1, y0: 4.6, h: 0.55, top: bar, glow });
-  for (const li of gateStep ? barred : []) {
-    sc.push({ k: 'post', x: gateX, z: zOf(li) - 2.6, h: 5.2, tip: bar });
-    sc.push({ k: 'post', x: gateX, z: zOf(li) + 2.6, h: 5.2, tip: bar });
-  }
-  if (gateStep) sc.push({ k: 'post', x: gateX, z: gz0, h: 6.4, tip: bar }, { k: 'post', x: gateX, z: gz1, h: 6.4, tip: bar });
-
   return {
+    ...(o.auto ? { auto: true } : {}),
     plate: '',
     home: { tx: 0, tz: 0, zoom: 1, sh: 0 },
     lines,

@@ -53,6 +53,8 @@ export class Campus {
   /** When the running launch began (world seconds); undefined: none in the air. */
   private began: number | undefined;
   constructor(private readonly p: Pen) {}
+  /** The colour of the production hall's glass: the live site's state. */
+  private glass = '#c9d3e6';
 
   /** The rocket leaves now, or left `ago` seconds ago (a page opened while it flies). */
   launch(ago = 0): void {
@@ -186,8 +188,116 @@ export class Campus {
     else if (k === 'hangar') this.hangar(b, st);
     else if (k === 'hall') this.hall(b, st, o.glass, o.landed);
     else if (k === 'yard') this.yard(b, o.done);
-    if (k !== 'yard' && k !== 'hall') this.cargo(b[0] + 0.6, b[3] + 1.1, o.carried, st);
+    if (k !== 'yard' && k !== 'hall') this.cargo(b[0] + 0.6, b[3] + 9.4, o.carried, st);
     this.faint(false);
+  }
+
+  /**
+   * The near half of a building of the release, drawn after what drives on the road: the road goes in at a doorway in
+   * one end wall, is seen through the front openings and comes out of the other.
+   */
+  through(k: BigKind, b: Box4, road: number, st: StepState | undefined, css: string): void {
+    const [x0, , x1] = b;
+    const col = stepColor(st);
+    const [near, far] = [road + 2.2, road - 2.3];
+    this.faint(st?.off);
+    if (k === 'pad') {
+      // the road runs through the base of the launch tower: a leg on each side and the deck over it
+      const x = (x0 + x1) / 2 - 1.2;
+      this.p.prism(x - 1.8, far - 1.2, x + 1.8, far, 0.6, 5, '#cdd6e7', col);
+      this.p.prism(x - 1.8, near, x + 1.8, near + 1.6, 0.6, 5, '#cdd6e7', col);
+      this.p.prism(x - 2.1, far - 1.2, x + 2.1, near + 1.6, 5, 6.4, '#e2e8f3', col);
+      this.p.prism(x - 0.25, road - 9, x + 0.25, far - 1.2, 5.6, 6.1, '#dfe5f0');
+      this.p.lamp(x, 6.4, near + 0.6, col, 0.8);
+    } else if (k === 'yard') {
+      // the walls of the yard, with a gate on the road at each end
+      for (const x of [x0, x1]) {
+        this.p.prism(x - 0.45, far - 1, x + 0.45, far, 0.6, 4.4, '#d8c79a');
+        this.p.prism(x - 0.45, near, x + 0.45, near + 1.6, 0.6, 4.4, '#d8c79a');
+        this.p.prism(x - 0.55, far - 1, x + 0.55, near + 1.6, 4.4, 5.3, '#f0b429');
+      }
+      this.p.prism(x0, near + 0.8, x1, near + 1.6, 0.6, 1.8, '#e8d7ab');
+    } else {
+      this.wing(k, b, road, st, css);
+    }
+    this.faint(false);
+  }
+
+  /**
+   * The depot, the hangar and the hall go on past the road: a wing on the near side, end walls with the road's doorway
+   * in them, and one roof over the whole of it.
+   */
+  private wing(k: BigKind, b: Box4, road: number, st: StepState | undefined, css: string): void {
+    const { ctx: c } = this.p;
+    const [x0, z0, x1] = b;
+    const col = stepColor(st);
+    const on = st?.state === 'running';
+    const [far, near, z1] = [road - 2.3, road + 2.2, road + 5.2];
+    const wall = k === 'hall' ? '#eef1f8' : '#dfe5f1';
+    const band = k === 'depot' ? css : k === 'hall' ? PURPLE : col;
+    const top = k === 'hall' ? 8 : k === 'depot' ? 6.2 : 5.4;
+    const post = (x: number, w: number) => this.p.prism(x - w / 2, z1 - 0.8, x + w / 2, z1, 0.6, 4.2, wall);
+    // the front: a low wall, open bays that show the road, and the upper wall over them
+    this.p.softShadow(x0, near, x1, z1, top, 0.51, 1);
+    this.p.prism(x0, z1 - 0.8, x1, z1, 0.6, 1.7, wall);
+    for (let i = 0; i <= 3; i++) post(x0 + 0.5 + ((x1 - x0 - 1) * i) / 3, 1);
+    this.p.prism(x0, z1 - 0.8, x1, z1, 4.2, top, wall);
+    this.fill(band, [[x0, 4.2, z1 + 0.01], [x1, 4.2, z1 + 0.01], [x1, 4.8, z1 + 0.01], [x0, 4.8, z1 + 0.01]]);
+    // the end wall that faces the viewer: the near side of the doorway, the far side, and the wall over it
+    this.p.prism(x1 - 0.9, near, x1, z1 - 0.8, 0.6, top, wall);
+    this.p.prism(x1 - 0.9, far - 0.9, x1, far, 0.6, top, wall);
+    this.p.prism(x1 - 0.9, far, x1, near, 4.3, top, wall);
+    this.p.prism(x1 - 0.95, far - 0.2, x1 + 0.1, near + 0.2, 3.8, 4.4, band);
+    if (k === 'depot') {
+      this.p.gable([x0 - 0.5, z0 - 0.4, x1 + 0.5, z1 + 0.4], top, 3, '#e9eef8');
+      for (let i = 0; i < 4; i++) {
+        const x = x0 + 2 + i * ((x1 - x0 - 4) / 4);
+        this.fill(on ? '#7aa2ff' : '#3a4762', [[x, 5, z1 + 0.02], [x + 2.2, 5, z1 + 0.02], [x + 2.2, 5.8, z1 + 0.02], [x, 5.8, z1 + 0.02]]);
+      }
+      this.p.lamp(x1 - 1.2, top + 0.9, z0 + 2.4, col, 2.6);
+    } else if (k === 'hangar') {
+      const xm = (x0 + x1) / 2;
+      const R = (x1 - x0) / 2;
+      const N = 16;
+      const at = (a: number, z: number, f = 1): Vec3 => [xm + R * f * Math.cos(a), top + R * 0.45 * f * Math.sin(a), z];
+      for (let i = 0; i < N; i++) {
+        const [a0, a1] = [(i / N) * Math.PI, ((i + 1) / N) * Math.PI];
+        this.fill(this.p.mix('#dfe6f2', -0.03 - 0.24 * ((Math.cos((a0 + a1) / 2) + 1) / 2)), [at(a0, z0), at(a1, z0), at(a1, z1), at(a0, z1)]);
+        for (let zz = z0 + 1.5; zz < z1; zz += 2.6) this.line('rgba(80,96,130,.28)', 0.07, at(a0, zz), at(a1, zz));
+      }
+      const face = (f: number, z: number): Vec3[] => Array.from({ length: N + 1 }, (_, i) => at((i / N) * Math.PI, z, f));
+      this.fill('#eef2f9', face(1, z1 + 0.01));
+      // the lit window in the gable: the build's rack, busy while it runs
+      this.fill(on ? '#8fb2ff' : st?.state === 'failed' ? '#f3b1af' : '#46536f', face(0.8, z1 + 0.02));
+      for (let i = 0; i < 8; i++) {
+        const x = xm - 6 + i * 1.5;
+        const lit = on ? (Math.floor(this.p.t * 3) + i) % 3 !== 0 : st?.state === 'done';
+        this.fill(lit ? (on ? '#9fe0ff' : '#35d0a2') : '#59627a', [[x, top + 0.5, z1 + 0.03], [x + 1.1, top + 0.5, z1 + 0.03], [x + 1.1, top + 1.6, z1 + 0.03], [x, top + 1.6, z1 + 0.03]]);
+      }
+      c.strokeStyle = col;
+      c.lineWidth = Math.max(1.5, 0.22 * this.p.K);
+      c.beginPath();
+      face(0.87, z1 + 0.04).forEach((q, i) => (i ? c.lineTo(this.p.SX(...q), this.p.SY(...q)) : c.moveTo(this.p.SX(...q), this.p.SY(...q))));
+      c.stroke();
+      this.p.tank({ k: 'tank', x: x0 + 3.2, z: z0 + 1.6, r: 1.15, h: 15, top: '#eef1f8', band: col });
+      if (on) this.puffs(x0 + 3.2, 15.4, z0 + 1.6, { n: 7, rate: 0.28, up: 9, r: 1.7, spread: 1.6, col: '#8d97ad', a: 0.55 });
+    } else {
+      const glass = this.glass;
+      const T = 6;
+      const w = (x1 - x0) / T;
+      for (let i = 0; i < T; i++) {
+        const [a, d] = [x0 + i * w, x0 + (i + 1) * w];
+        this.fill('#e9eef7', [[a, top, z0], [d, top + 2.4, z0], [d, top + 2.4, z1], [a, top, z1]]);
+        this.fill(glass, [[d, top, z0 + 0.3], [d, top, z1 - 0.3], [d, top + 2.4, z1 - 0.3], [d, top + 2.4, z0 + 0.3]], 0.85);
+        this.fill('#cdd5e6', [[a, top, z1], [d, top, z1], [d, top + 2.4, z1]]);
+      }
+      for (let i = 0; i < 8; i++) {
+        const x = x0 + 1 + i * ((x1 - x0 - 2) / 8);
+        this.fill(glass, [[x + 0.3, 5.4, z1 + 0.02], [x + 2.4, 5.4, z1 + 0.02], [x + 2.4, 7.2, z1 + 0.02], [x + 0.3, 7.2, z1 + 0.02]]);
+      }
+      this.p.tank({ k: 'tank', x: x0 + 2, z: z0 + 2, r: 0.95, h: 15.4, top: '#eef1f8', band: col });
+      this.p.lamp(x1 - 1.4, top + 2.4, z0 + 1.4, col, 2.4);
+    }
   }
 
   /** The batch on its way: it stands at the step the version is at, red where the release stopped. */
@@ -195,52 +305,26 @@ export class Campus {
     if (n) this.pallet(x, z, 5.4, 1.9, 1.05, 1.2, Array<string>(Math.min(12, n)).fill(st?.state === 'failed' ? '#e5736f' : '#35b98f'));
   }
 
-  /** Main: a depot with a ridge roof, a band in the release's colour, two dock doors. */
+  /** Main: a depot, its two dock doors behind the road. The front and the roof are in `wing`. */
   private depot(b: Box4, st: StepState | undefined, css: string): void {
-    const [x0, z0, x1, z1] = b;
-    const h = 5.6;
-    const col = stepColor(st);
-    this.p.house(b, h, { unit: false, wall: '#dfe5f1', rise: 3 });
+    const [x0, , x1, z1] = b;
+    this.p.house(b, 5.6, { unit: false, wall: '#dfe5f1', rise: 3 });
     const z = z1 + 0.03;
     const w = x1 - x0;
-    // dock doors with their ramps, lit while the merge is on its way
+    // lit while the merge is on its way
     for (const f of [0.26, 0.62]) {
       const a = x0 + w * f - 1.7;
       this.fill(st?.state === 'running' ? '#7aa2ff' : '#3a4762', [[a, 0.9, z], [a + 3.4, 0.9, z], [a + 3.4, 4.1, z], [a, 4.1, z]]);
       for (let y = 1.3; y < 4; y += 0.5) this.line('rgba(255,255,255,.28)', 0.05, [a, y, z + 0.01], [a + 3.4, y, z + 0.01]);
-      this.p.prism(a - 0.2, z1 + 0.05, a + 3.6, z1 + 1.1, 0.6, 0.95, '#aab4c8');
     }
-    this.fill(css, [[x0, h - 0.35, z], [x1, h - 0.35, z], [x1, h + 0.25, z], [x0, h + 0.25, z]]);
-    this.fill(this.p.mix(css, -0.2), [[x1 + 0.02, h - 0.35, z0], [x1 + 0.02, h - 0.35, z1], [x1 + 0.02, h + 0.25, z1], [x1 + 0.02, h + 0.25, z0]]);
-    this.p.gable([x0 - 0.5, z0 - 0.4, x1 + 0.5, z1 + 0.4], 0.6 + h, 3, '#e9eef8');
-    this.p.lamp(x1 - 1.2, 0.6 + h + 0.9, z0 + 2.4, col, 2.6);
+    this.fill(css, [[x0, 4.6, z], [x1, 4.6, z], [x1, 5.2, z], [x0, 5.2, z]]);
   }
 
-  /** The cloud build: an arched hall, its front lit while a build runs, and a stack that smokes only then. */
+  /** The cloud build: a hall with the build's racks behind the road. The arch and the stack are in `wing`. */
   private hangar(b: Box4, st: StepState | undefined): void {
-    const { ctx: c } = this.p;
-    const [x0, z0, x1, z1] = b;
-    const h = 3.4;
-    const col = stepColor(st);
+    const [x0, , x1, z1] = b;
     const on = st?.state === 'running';
-    const sx = x0 + 2.2;
-    const sz = z0 - 0.4;
-    this.p.house(b, h, { unit: false, rise: ((x1 - x0) / 2) * 0.55 });
-    const xm = (x0 + x1) / 2;
-    const R = (x1 - x0) / 2;
-    const N = 16;
-    const at = (a: number, z: number, f = 1): Vec3 => [xm + R * f * Math.cos(a), 0.6 + h + R * 0.55 * f * Math.sin(a), z];
-    for (let i = 0; i < N; i++) {
-      const a0 = (i / N) * Math.PI;
-      const a1 = ((i + 1) / N) * Math.PI;
-      this.fill(this.p.mix('#dfe6f2', -0.03 - 0.24 * ((Math.cos((a0 + a1) / 2) + 1) / 2)), [at(a0, z0), at(a1, z0), at(a1, z1), at(a0, z1)]);
-    }
-    // ribs over the shell
-    for (let zz = z0 + 1.5; zz < z1; zz += 2.6) for (let i = 0; i < N; i++) this.line('rgba(80,96,130,.28)', 0.07, at((i / N) * Math.PI, zz), at(((i + 1) / N) * Math.PI, zz));
-    const face = (f: number, z: number): Vec3[] => Array.from({ length: N + 1 }, (_, i) => at((i / N) * Math.PI, z, f));
-    this.fill('#eef2f9', face(1, z1 + 0.01));
-    // the open front: a lit bay with the build's rack in it
-    this.fill(on ? '#8fb2ff' : st?.state === 'failed' ? '#f3b1af' : '#46536f', [[x0 + 1.6, 0.9, z1 + 0.03], [x1 - 1.6, 0.9, z1 + 0.03], ...Array.from({ length: N + 1 }, (_, i) => at((i / N) * Math.PI, z1 + 0.03, 0.8))]);
+    this.p.house(b, 4.8, { unit: false, rise: ((x1 - x0) / 2) * 0.45 });
     for (let i = 0; i < 6; i++) {
       const a = x0 + 3 + i * ((x1 - x0 - 6) / 6);
       const w = (x1 - x0 - 6) / 6 - 0.35;
@@ -250,42 +334,17 @@ export class Campus {
         this.fill(lit ? (on ? '#9fe0ff' : '#35d0a2') : '#59627a', [[a + 0.25, 1.4 + r * 0.75, z1 + 0.06], [a + w - 0.25, 1.4 + r * 0.75, z1 + 0.06], [a + w - 0.25, 1.75 + r * 0.75, z1 + 0.06], [a + 0.25, 1.75 + r * 0.75, z1 + 0.06]]);
       }
     }
-    c.strokeStyle = col;
-    c.lineWidth = Math.max(1.5, 0.22 * this.p.K);
-    c.beginPath();
-    face(0.87, z1 + 0.04).forEach((q, i) => (i ? c.lineTo(this.p.SX(...q), this.p.SY(...q)) : c.moveTo(this.p.SX(...q), this.p.SY(...q))));
-    c.stroke();
-    this.p.tank({ k: 'tank', x: sx + 1, z: sz + 2, r: 1.15, h: 14, top: '#eef1f8', band: col });
-    if (on) this.puffs(sx + 1, 14.4, sz + 2, { n: 7, rate: 0.28, up: 9, r: 1.7, spread: 1.6, col: '#8d97ad', a: 0.55 });
   }
 
-  /** Production: a big glass hall, its glass in the site's state, racks behind it, and the crates that just came in. */
+  /** Production: a big glass hall, its glass in the site's state, and the crates that just came in. */
   private hall(b: Box4, st: StepState | undefined, glass: string, landed: number): void {
-    const { ctx: c } = this.p;
     const [x0, z0, x1, z1] = b;
-    const h = 7.4;
     const col = stepColor(st);
-    this.p.house(b, h, { win: Array.from({ length: 8 }, () => glass), rows: 2, unit: false, rise: 2.4 });
-    const T = 6;
-    const w = (x1 - x0) / T;
-    const y = 0.6 + h;
-    for (let i = 0; i < T; i++) {
-      const a = x0 + i * w;
-      const d = a + w;
-      this.fill('#e9eef7', [[a, y, z0], [d, y + 2.4, z0], [d, y + 2.4, z1], [a, y, z1]]);
-      this.fill(glass, [[d, y, z0 + 0.3], [d, y, z1 - 0.3], [d, y + 2.4, z1 - 0.3], [d, y + 2.4, z0 + 0.3]], 0.85);
-      this.fill('#cdd5e6', [[a, y, z1], [d, y, z1], [d, y + 2.4, z1]]);
-    }
-    // the band of production round the hall, and its database beside the door
-    const z = z1 + 0.03;
-    this.fill(PURPLE, [[x0, 0.95, z], [x1, 0.95, z], [x1, 1.5, z], [x0, 1.5, z]]);
-    this.fill(this.p.mix(PURPLE, -0.2), [[x1 + 0.02, 0.95, z0], [x1 + 0.02, 0.95, z1], [x1 + 0.02, 1.5, z1], [x1 + 0.02, 1.5, z0]]);
-    for (const [i, r] of [[0, 1.25], [1, 1.25]] as const) this.p.tank({ k: 'tank', x: x0 + 2 + i * 3, z: z1 + 2, r, h: 2.9, top: '#f1f4fa', band: col });
-    if (landed) this.pallet(x1 - 6, z1 + 1, 5, 1.8, 0.95, 1.1, Array<string>(Math.min(16, landed)).fill('#f0b429'));
+    this.glass = glass;
+    this.p.house(b, 7.4, { win: Array.from({ length: 8 }, () => glass), rows: 2, unit: false, rise: 2.4 });
+    for (const [i, r] of [[0, 1.25], [1, 1.25]] as const) this.p.tank({ k: 'tank', x: x0 + 2 + i * 3, z: z1 + 10, r, h: 2.9, top: '#f1f4fa', band: col });
+    if (landed) this.pallet(x1 - 6, z1 + 9.4, 5, 1.8, 0.95, 1.1, Array<string>(Math.min(16, landed)).fill('#f0b429'));
     if (landed) this.p.ring((x0 + x1) / 2, 0.8, (z0 + z1) / 2 + 1, (x1 - x0) / 2 + 2, '#1fa77e', Math.max(2, 0.3 * this.p.K), 0.85);
-    this.p.tank({ k: 'tank', x: x0 + 2, z: z0 + 2, r: 0.95, h: h + 8, top: '#eef1f8', band: col });
-    this.p.lamp(x1 - 1.4, y + 2.4, z0 + 1.4, col, 2.4);
-    c.globalAlpha = this.base;
   }
 
   /** The yard: a fence, pallets of finished cards, a truck that takes them away, a flag. The end of a card's life. */
@@ -357,7 +416,7 @@ export class Campus {
     for (const y of [6.2, 10.4]) this.p.prism(gx - 0.9 - reach, gz - 0.25, gx - 0.8, gz + 0.35, y, y + 0.55, '#dfe5f0');
     if (up !== undefined) this.rocket(x, z, 1.3 + up, { col, burn: warm || (s !== undefined && s < CLIMB_S), failed: st?.state === 'failed', air: up > 0.5 });
     this.p.lamp(gx, gh, gz, col, 1);
-    this.cargo(b[0] + 1, b[3] - 1.2, carried, st);
+    this.cargo(b[0] + 1, b[3] - 3.4, carried, st);
     this.faint(false);
     // steam on the pad: a little while the image travels, a cloud when the rocket leaves
     if (warm) this.puffs(x, 1.6, z + 1.5, { n: 8, rate: 0.45, up: 3.6, r: 1.6, spread: 4.4, col: '#ffffff', a: 0.6 });

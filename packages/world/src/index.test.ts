@@ -120,6 +120,11 @@ describe('world layout', () => {
     expect(depth(busy)).toBeGreaterThan(depth(idle));
   });
 
+  test('every belt station stands on its belt, not beside it', () => {
+    const L = multiLineLayout({ lines, stations: steps });
+    for (const l of L.lines.filter((x) => !x.road)) for (const s of l.stations) expect(s.slot, s.id).toEqual([0, 0]);
+  });
+
   test('the test site is one island with the test room and acceptance, outside the gate and off the belts with no test step (REQ-688)', () => {
     const plain = steps.filter((s) => s.kind !== 'deploy');
     // the phone line builds for the store's internal test (a build step) and has no test room
@@ -198,7 +203,10 @@ test('a step without a source is faint by transparency alone: no canvas filter, 
   for (const k of ['depot', 'hangar', 'hall', 'pad'] as BigKind[]) {
     alphas.length = 0;
     if (k === 'pad') campus.pad(box, { off: true }, 0);
-    else campus.house(k, box, { off: true }, { css: '#fff', glass: '#fff', landed: 0, done: 0, carried: 0 });
+    else {
+      campus.house(k, box, { off: true }, { css: '#fff', glass: '#fff', landed: 0, done: 0, carried: 0 });
+      campus.through(k, box, 16, { off: true }, '#fff');
+    }
     expect(alphas.length, k).toBeGreaterThan(5);
     expect(Math.max(...alphas), k).toBeLessThanOrEqual(0.45);
     expect(ctx.globalAlpha, k).toBe(1);

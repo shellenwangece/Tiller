@@ -80,7 +80,7 @@ function worldFrame(sub?: boolean): Box {
 /** One row per line once the factory has more than one (c34 multi-line), else the one-line plate; benches, rooms, racks and buildings follow what is there. */
 export function useLayout({ flow, ck, meta, lines: defs, live, health, services, local, machines }: Room): Layout {
   // a release step keeps its source, so the layout puts the batch's steps on the release road
-  const plain = (xs: FlowLine['stations'] = []) => xs.map((x) => ({ id: x.id, kind: x.kind, ...(x.release ? { release: x.release.source } : {}) }));
+  const plain = (xs: FlowLine['stations'] = []) => xs.map((x) => ({ id: x.id, kind: x.kind, ...(x.name ? { name: x.name } : {}), ...(x.release ? { release: x.release.source } : {}) }));
   const stations = plain(flow?.line?.stations);
   const lines = (ck?.lines ?? []).map(({ id }) => {
     const def = defs.length > 1 ? defs.find((x) => x.id === id) : undefined;
