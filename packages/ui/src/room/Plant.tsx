@@ -332,6 +332,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
         ...(r.item ? { card: r.item } : {}),
         ...(r.item && r.role !== 'coordinator' && r.role !== 'meeting' && placeOf.has(r.item) ? { station: r.role === 'review' ? atDesk(r.item, placeOf.get(r.item) as string) : (placeOf.get(r.item) as string) } : {}),
         ...(r.role === 'meeting' ? { meeting: true } : {}),
+        ...(r.visits ? { visits: r.visits } : {}),
         ...(r.testing ? { testing: t('跑测试') } : {}),
         ...(r.state === 'waiting_machine' ? { waiting: t('等机器') } : {}),
         nocard: t('没挂卡'),

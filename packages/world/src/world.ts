@@ -56,7 +56,7 @@ export type HolderLamp = 'ai' | 'machine' | 'queued' | 'step' | 'stuck' | 'parke
 export const HOLDER_COLOR: Record<HolderLamp, string> = { ai: '#2f62e0', machine: '#17b3c9', queued: '#8a63e6', step: '#6f8f7a', parked: '#9aa3b5', you: '#f59a23', outside: '#d0508f', none: '#e5484d', stuck: '#e5484d', backlog: '#8d96b0', release: '#a487ff', done: '#35d0a2' };
 
 /** One AI: who it is (`role`, translated), what it holds, and where that card stands. */
-export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It waits for CI (the word for that): it stands in the waiting plot beside its parcel. */ waiting?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean;/** The whole identity in words (hover, screen readers). */ title: string };
+export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It waits for CI (the word for that): it stands in the waiting plot beside its parcel. */ waiting?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean; /** The coordinator: the card whose parcel it stands beside for now. */ visits?: string;/** The whole identity in words (hover, screen readers). */ title: string };
 
 /** A person of a plant that is about to be built anew: the new one goes on from here. */
 export type FigureSnapshot = { w: WorkerInput; x: number; z: number; carry?: string | undefined; /** Its parcel, for one whose card has left the plant. */ crate?: { li: number; s: number; d: number } | undefined };
@@ -2719,8 +2719,8 @@ export class World {
     const beside = new Map<string, number>();
     for (const [f, place] of going) {
       let to = place;
-      const card = cardOf(f.w);
-      const c = card && f.w.kind !== 'lead' && f.carry !== card ? this.crates.get(card) : undefined;
+      const card = f.w.kind === 'lead' ? f.w.visits : cardOf(f.w);
+      const c = card && f.carry !== card ? this.crates.get(card) : undefined;
       if (c) {
         const carrier = [...going].find(([x]) => x.carry === c.id);
         const p = carrier ? carrier[1] : along(this.lines[c.li] as ResolvedLine, c.to ?? c.d);

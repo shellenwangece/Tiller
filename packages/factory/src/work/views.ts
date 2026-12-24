@@ -144,8 +144,10 @@ function countModels(rows: AgentRow[], done: DoneAgentRow[]): ModelCount[] {
 export function sessionsView(d: ViewDeps): SessionsView {
   const v = agentsView(d);
   const counts = { running: 0, waiting_machine: 0, waiting_you: 0, stalled: 0, ended: v.done.length, unknown: 0 };
+  // the card the coordinator acted on last, in the last 10 minutes: it goes and stands there
+  const visits = d.log.one(`SELECT card FROM event WHERE at >= ? AND card LIKE '%-%' AND card NOT LIKE 'G-%' AND kind IN ('card', 'field', 'message', 'question', 'answer', 'wait') AND data ->> 'by' = 'coordinator' ORDER BY pos DESC LIMIT 1`, new Date(Date.parse(d.clock.now()) - 10 * 60_000).toISOString())?.card;
   const sessions = [
-    ...v.rows.map((r) => ({ id: String(r.session), tool: r.tool, ...(r.model ? { model: r.model } : {}), machine: r.machine, role: r.role ?? 'worker', ...(r.item ? { item: r.item } : {}), last_progress: r.last_progress ?? '', state: r.state === 'lost' ? ('unknown' as const) : r.state, ...(r.testing ? { testing: true } : {}) })),
+    ...v.rows.map((r) => ({ ...(r.role === 'coordinator' && visits ? { visits: String(visits) } : {}), id: String(r.session), tool: r.tool, ...(r.model ? { model: r.model } : {}), machine: r.machine, role: r.role ?? 'worker', ...(r.item ? { item: r.item } : {}), last_progress: r.last_progress ?? '', state: r.state === 'lost' ? ('unknown' as const) : r.state, ...(r.testing ? { testing: true } : {}) })),
     ...v.done.map((r) => ({ id: r.session, tool: r.tool, ...(r.model ? { model: r.model } : {}), machine: r.machine, role: r.role ?? 'worker', ...(r.item ? { item: r.item } : {}), last_progress: r.ended, state: 'ended' as const })),
   ];
   for (const r of v.rows) counts[r.state === 'lost' ? 'unknown' : r.state]++;

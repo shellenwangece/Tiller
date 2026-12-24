@@ -56,7 +56,7 @@ export type FlowView = {
   first_time_right_pct: Readout<number>;
 };
 export type SessionState = 'running' | 'waiting_machine' | 'waiting_you' | 'stalled' | 'ended' | 'unknown';
-export type SessionRow = { id: string; tool: string; model?: string; machine: string; role: string; item?: string; last_progress: string; state: SessionState; /** Its tests run now. */ testing?: boolean };
+export type SessionRow = { id: string; tool: string; model?: string; machine: string; role: string; item?: string; last_progress: string; state: SessionState; /** Its tests run now. */ testing?: boolean; /** The coordinator: the card it acted on last, a short while ago. */ visits?: string };
 export type SessionsView = { sessions: SessionRow[]; counts: Record<SessionState, number>; running: Readout<number> };
 export type Money = { usd: number };
 export type CostView = { total: Money; calls: number; today: Readout<number> };

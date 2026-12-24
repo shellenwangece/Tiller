@@ -121,3 +121,17 @@ test('whoever works on a card carries its parcel or stands beside it, also a ver
   }
   world.destroy();
 });
+
+test('the coordinator stands beside the parcel of the card it acted on last', () => {
+  const layout = multiLineLayout({ lines: [{ id: 'a' }], stations: [{ id: 'work', kind: 'work' }, { id: 'done', kind: 'done' }] });
+  const world = new World(document.body.appendChild(document.createElement('div')), { layout, sprites: { 1: SPRITES_1X, 2: SPRITES_2X }, assetBase: '/' });
+  const inside = world as unknown as Inside;
+  const lead = { id: 'c', role: 'coordinator', kind: 'lead' as const, tool: 'claude' as const, state: 'work' as const, visits: 'REQ-1', nocard: '', title: '' };
+  world.update({ stations: {}, items: [{ id: 'REQ-1', station: 'a/work', holder: 'ai' }], beacons: [], workers: [lead] });
+  walk(400);
+  const parcel = (inside.crates.get('REQ-1') as { e: { x: number; z: number } }).e;
+  const { e, carry } = inside.figures.get('c')!;
+  expect(Math.hypot(e.x - parcel.x, e.z - parcel.z)).toBeLessThan(5);
+  expect(carry).toBeUndefined();
+  world.destroy();
+});
