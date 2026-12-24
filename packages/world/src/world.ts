@@ -188,8 +188,10 @@ type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'
 const STATE_COL: Record<string, string> = { ok: '#35d0a2', warn: '#f2c94c', bad: '#ff5d62', idle: '#9aa3b5' };
 type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number; /** Its card left the plant: it stays until the figure that takes it away has gone. */ gone?: boolean };
 /** An AI's person: where it goes (`path` is what is left of the way) and its tag. */
-type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** The card whose parcel it watches or brings back. */ carry?: string | undefined; /** Its AI has ended: first it delivers its parcel, then it walks out. */ bye?: { out: boolean; speed: number; until: number } };
+type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** Where its card's station last had it stand. */ post?: Vec3; /** The card whose parcel it watches or brings back. */ carry?: string | undefined; /** Its AI has ended: first it delivers its parcel, then it walks out. */ bye?: { out: boolean; speed: number; until: number } };
 const cardOf = (w: WorkerInput): string | undefined => w.card?.split(' ')[0];
+/** Its hands are on its card's parcel: the coordinator and an AI in a meeting carry none. */
+const handles = (w: WorkerInput): boolean => w.kind !== 'lead' && !w.meeting;
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
@@ -1120,14 +1122,13 @@ export class World {
       const L = this.lines[li] as ResolvedLine;
       e.still = !busy.has(k) && input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`]?.state !== 'running';
     }
-    const staying = new Set((input.workers ?? []).map((w) => w.id));
     for (const [id, c] of this.crates) {
       if (keep.has(id)) {
         delete c.gone;
         continue;
       }
-      // the figure whose AI ends now still takes it away
-      if ([...this.figures].some(([who, f]) => cardOf(f.w) === id && (f.bye || !staying.has(who)))) {
+      // a figure of this card still has it to take away, whether its AI ends now or runs on after the card is done
+      if ([...this.figures.values()].some((f) => cardOf(f.w) === id && handles(f.w))) {
         c.gone = true;
         delete c.e.dot;
         delete c.e.alert;
@@ -2536,12 +2537,18 @@ export class World {
       }
       // its tests run: it takes the parcel of its card to the test room and watches it there; one AI per parcel
       const card = cardOf(w);
-      const test = w.testing && card && this.crates.has(card) ? this.testSpot(this.crates.get(card) as Crate) : undefined;
+      const crate = card ? this.crates.get(card) : undefined;
+      const test = w.testing && crate ? this.testSpot(crate) : undefined;
       if (test) to = [test[0] + (tests++ % 4) * 3, 0, test[2]];
-      const f = this.figures.get(w.id) ?? this.figure(w, first ? to : home);
+      // its card is done and it still runs: it stays where it worked, its parcel beside it until it ends
+      const over = !!crate?.gone && handles(w);
+      const was = this.figures.get(w.id);
+      if (over && !test && !room) to = was?.post ?? was?.to ?? to;
+      const f = was ?? this.figure(w, first ? to : home);
       f.w = w;
       delete f.bye;
-      if (test && !watched.has(card as string)) f.carry = card;
+      if (post) f.post = to;
+      if ((test || over) && !watched.has(card as string)) f.carry = card;
       else if (f.carry && (w.testing || f.carry !== card)) this.putBack(f);
       if (f.carry) watched.add(f.carry);
       if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
@@ -2612,7 +2619,7 @@ export class World {
     if (f.desk) this.ents.splice(this.ents.indexOf(f.desk), 1);
     delete f.desk;
     const card = cardOf(f.w);
-    const c = card && f.w.kind !== 'lead' && !f.w.meeting ? this.crates.get(card) : undefined;
+    const c = card && handles(f.w) ? this.crates.get(card) : undefined;
     // one parcel, one pair of hands
     const taken = c && [...this.figures.values()].some((x) => x !== f && x.carry === c.id);
     if (this.reduce) return this.removeFigure(id, f);
@@ -2660,7 +2667,7 @@ export class World {
     this.unpin(f.pin);
     this.figures.delete(id);
     const card = cardOf(f.w);
-    if (card && this.crates.get(card)?.gone && ![...this.figures.values()].some((x) => cardOf(x.w) === card && x.bye)) this.dropCrate(card);
+    if (card && this.crates.get(card)?.gone && ![...this.figures.values()].some((x) => x.carry === card || (cardOf(x.w) === card && x.bye))) this.dropCrate(card);
   }
 
   private dropCrate(id: string): void {
@@ -2692,7 +2699,7 @@ export class World {
     const c = f.carry ? this.crates.get(f.carry) : undefined;
     if (!c) return;
     const walks = f.path.length > 0;
-    if (!walks && !f.w.testing && !f.bye) return this.putBack(f);
+    if (!walks && !f.w.testing && !f.bye && !c.gone) return this.putBack(f);
     Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : { x: f.e.x + 1.6, y: f.e.y + 0.9, z: f.e.z });
   }
 
