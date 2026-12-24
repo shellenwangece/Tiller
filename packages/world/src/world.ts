@@ -35,6 +35,12 @@ export type StationInput = {
   bottleneck?: boolean;
   /** The worst alert lit on an item standing here (REQ-279). */
   alert?: AlertLamp;
+  /** Its machine moves exactly while this is true, whatever stands at it; absent: while somebody works an item there. */
+  moves?: boolean;
+  /** Small readings in a row under its name. */
+  tags?: { text: string; state?: 'ok' | 'warn' | 'bad' | 'busy' }[];
+  /** What the pointer is told over its chip. */
+  title?: string;
 };
 
 /** The height of a big building's chip. */
@@ -76,8 +82,6 @@ export type WorldInput = {
   releasing?: boolean;
   /** The name of the waiting plot beside the machines. */
   waitBay?: string;
-  /** The name of the building where a card waits for you to accept it. */
-  acceptRoom?: string;
   /** The words the machine room writes under its pictures. */
   fxWords?: Partial<Record<FxKind, string>>;
   /** The batch tray at the release gate (already formatted). */
@@ -190,10 +194,10 @@ export type WorldOptions = {
 };
 
 type Ent = { n: string; x: number; y: number; z: number; sc: number; p: number; dyn?: boolean; bob?: boolean; yb?: number; dot?: string; /** The dot blinks: the thing runs now. */ blink?: boolean; bias?: number; hide?: boolean; fn?: () => void; dotY?: number; /** An alert ring round the thing. */ alert?: string; /** An animated sprite that holds its first frame (a station nobody works at). */ still?: boolean; /** A person, a desk or a parcel: not grown. */ small?: boolean; /** The foot it grows about, where that is not where it stands for the depth order. */ foot?: [number, number] };
-type Pin = { d: HTMLDivElement; x: number; y: number; z: number; k: string; pr: number; w: number; h: number; sx?: number; sy?: number; cx?: number; ty?: number; gone?: boolean; /** Hidden, not moved, when it would cover another label. */ drop?: boolean; /** Hangs under its point instead of standing on it. */ below?: boolean; /** Its middle, not its foot, is at its point. */ centred?: boolean; /** Stands left of its point. */ left?: boolean };
+type Pin = { d: HTMLDivElement; x: number; y: number; z: number; k: string; pr: number; w: number; h: number; sx?: number; sy?: number; cx?: number; ty?: number; gone?: boolean; /** Hidden, not moved, when it would cover another label. */ drop?: boolean; /** Hangs under its point instead of standing on it. */ below?: boolean; /** Its middle, not its foot, is at its point. */ centred?: boolean; /** Stands left of its point. */ left?: boolean; /** Where a chip stands while it does not hang: its y and z. */ stand?: [number, number] };
 type Truck = { e: Ent; li: number; si: number; bad: boolean; hx?: number; hz?: number };
-/** A building on a lot of the yard: a connected site, a group of services, or the acceptance room. */
-type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'; units: string[]; e: Ent; pin: Pin | null };
+/** A building on a lot of the yard: a connected site or a group of services. */
+type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office'; units: string[]; e: Ent; pin: Pin | null };
 const STATE_COL: Record<string, string> = { ok: '#35d0a2', warn: '#f2c94c', bad: '#ff5d62', idle: '#9aa3b5' };
 type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number; /** Its card left the plant: it stays until the figure that takes it away has gone. */ gone?: boolean; tip?: string | undefined };
 /** An AI's person: where it goes (`path` is what is left of the way) and its tag. */
@@ -313,7 +317,6 @@ export class World {
   /** Release-step state by "line/station" (big buildings, trucks on the road). */
   private readonly stepState = new Map<string, { state?: string; off?: boolean }>();
   private readonly facs = new Map<string, Fac>();
-  private acceptN = 0;
   private gateHot = false;
   private batchN = 0;
   private batchOk = 0;
@@ -1134,7 +1137,6 @@ export class World {
     const primary = this.primary();
     this.runStations.length = 0;
     this.stepState.clear();
-    this.acceptN = 0;
     for (const [id, chip] of this.chips) {
       const [li, si] = this.stationKey.get(id) as [number, number];
       const s = input.stations[id] ?? (li === 0 ? input.stations[id.slice(id.indexOf('/') + 1)] : undefined);
@@ -1148,15 +1150,19 @@ export class World {
       if (L.stations[si]?.big) this.carried.set(id, s?.count ?? 0);
       if (L.stations[si]?.big?.k === 'yard') this.finished = s?.count ?? 0;
       if (L.road || L.stations[si]?.big) this.stepState.set(id, { ...(s?.state ? { state: s.state } : {}), off: !!(ghost || s?.off) });
-      if (L.stations[si]?.kind.startsWith('lens') && s?.count) this.acceptN += s.count;
       chip.drop = mini || !!(ghost || s?.off);
-      const zero = !mini && !ghost && !s?.off && s && s.count === 0 && (!s.state || s.state === 'done') && !s.alert && !s.bottleneck && !act.has(`${li}:${si}`);
+      // a step that says something of itself is named also when no card stands at it
+      const zero = !mini && !ghost && !s?.off && s && s.moves === undefined && !s.tags &&s.count === 0 && (!s.state || s.state === 'done') && !s.alert && !s.bottleneck && !act.has(`${li}:${si}`);
       // a small chip that counts cards is placed before the empty steps: 22 merged cards do not hide behind a 0 (REQ-532)
       // where the release runs or stopped is named first when there is no room for every step
       if (L.road && this.o.touch) chip.pr = s?.state === 'running' || s?.state === 'failed' ? 1.4 : 2.5;
       if (!L.road) chip.pr = mini ? 3.1 : zero ? 3.2 : 3;
-      const cls = `st${ghost || s?.off ? ' off' : ''}${mini ? ' mini' : ''}${zero ? ' zero' : ''}${act.has(`${li}:${si}`) ? ' act' : ''}${s?.state ? ` ${s.state}` : ''}${s?.bottleneck ? ' neck' : ''}${s?.alert ? ` al-${s.alert}` : ''}`;
+      const cls = `st${ghost || s?.off ? ' off' : ''}${mini ? ' mini' : ''}${zero ? ' zero' : ''}${act.has(`${li}:${si}`) ? ' act' : ''}${s?.state ? ` ${s.state}` : ''}${s?.bottleneck ? ' neck' : ''}${s?.tags?.length ? ' tagged' : ''}${s?.alert ? ` al-${s.alert}` : ''}`;
       if (chip.d.className !== cls) {
+        // a chip with tags is two rows high: it hangs in front of its building and covers nothing behind it
+        chip.stand ??= [chip.y, chip.z];
+        chip.below = !!s?.tags?.length;
+        [chip.y, chip.z] = chip.below ? [0, chip.stand[1] + 5] : chip.stand;
         chip.d.className = cls;
         this.measure = this.pinsDirty = true;
       }
@@ -1167,8 +1173,9 @@ export class World {
             ? ''
             : this.o.touch && L.road && s.state !== 'running' && s.state !== 'failed'
               ? `<em>${num ?? ''}</em>${s.count ? `<b>${s.count}</b>` : ''}` // a small screen has room for the names of the steps that matter now
-              : `${num !== undefined ? `<em>${num}</em>` : `<i style="background:${L.css}"></i>`}${esc(s.label)}<b>${s.count === null ? '' : s.count}</b>${s.sub ? `<u>${esc(s.sub)}</u>` : ''}`
+              : `${num !== undefined ? `<em>${num}</em>` : `<i style="background:${L.css}"></i>`}${esc(s.label)}<b>${s.count === null ? '' : s.count}</b>${s.sub ? `<u>${esc(s.sub)}</u>` : ''}${s.tags?.length ? `<p>${s.tags.map((g) => `<u class="${g.state ?? ''}">${esc(g.text)}</u>`).join('')}</p>` : ''}`
         : '';
+      if (chip.d.title !== (s?.title ?? '')) chip.d.title = s?.title ?? '';
       if (chip.d.innerHTML !== html) {
         chip.d.innerHTML = html;
         chip.d.style.display = html ? '' : 'none';
@@ -1240,7 +1247,8 @@ export class World {
     for (const [k, e] of this.stationEnts) {
       const [li, si] = k.split(':').map(Number) as [number, number];
       const L = this.lines[li] as ResolvedLine;
-      e.still = !busy.has(`${li}:${si}`) &&input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`]?.state !== 'running';
+      const s = input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`];
+      e.still = s?.moves === undefined ? !busy.has(`${li}:${si}`) && s?.state !== 'running' : !s.moves;
     }
     for (const [id, c] of this.crates) {
       if (keep.has(id)) {
@@ -1533,9 +1541,8 @@ export class World {
   }
 
   /**
-   * Sites and services on the yard's lots: the test site in the test room, production in the production hall,
-   * the acceptance room under acceptance, one building per group of services (the biggest group first). A lot
-   * with no fact stays empty floor.
+   * Sites and services on the yard's lots: a site in its house, production in the production hall, one building per
+   * group of services (the biggest group first). A lot with no fact stays empty floor.
    */
   private updateLots(input: WorldInput): void {
     const lots = this.o.layout.lots ?? [];
@@ -1553,8 +1560,6 @@ export class World {
       if (k < 0) continue;
       want.set(q.id, { kind: 'site', units: [q.state], lot: k, cls: `mtag ${q.state}${q.details?.length ? ' det' : ''}${q.zone === 'release' ? '' : ' read'}`, html: eqHtml(q) });
     }
-    const ka = take('accept');
-    if (ka >= 0) want.set('accept', { kind: 'accept', units: [], lot: ka, cls: 'mtag idle', html: esc(input.acceptRoom ?? '') });
     const groups = new Map<string, typeof eq>();
     for (const q of eq) if (q.kind === 'service') groups.set(q.group ?? q.id, [...(groups.get(q.group ?? q.id) ?? []), q]);
     for (const [name, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
@@ -1705,13 +1710,9 @@ export class World {
     const [x0, z0, x1, z1] = b;
     const u = f.units.map((s) => STATE_COL[s] ?? STATE_COL.idle) as string[];
     if (f.kind === 'site') {
-      // the test room: a glass-fronted block, the glass lit in the site's state, a dish on the roof
+      // a site: a glass-fronted block, the glass lit in the site's state, a dish on the roof
       this.house(b, 5.2, { win: [u[0] ?? '#9aa3b5', u[0] ?? '#9aa3b5', u[0] ?? '#9aa3b5'], lamp: u[0], door: '#3a4762' });
       this.tank({ k: 'tank', x: x0 + 1.8, z: z1 - 1.8, r: 0.9, h: 6.6, top: '#eef1f8', band: u[0] as string });
-    } else if (f.kind === 'accept') {
-      // the acceptance room: one window per waiting item (amber: it waits for you), up to six
-      const n = Math.max(4, Math.min(6, this.acceptN));
-      this.house(b, 4.2, { win: Array.from({ length: n }, (_, i) => (i < this.acceptN ? '#f59a23' : '#c9d3e6')), lamp: this.acceptN ? '#f59a23' : '#9aa3b5', door: '#3a4762' });
     } else if (f.kind === 'store') {
       // storage and backups: a warehouse with one roll-up door per store, its lamp in the store's state
       const h = 3.6;

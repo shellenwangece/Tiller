@@ -236,6 +236,14 @@ const diskName = (mount: string): string | undefined => (mount === '/' ? '/' : (
 /** What an alert is about, when naming it says nothing private: never a session, a worktree or a file. */
 const aboutOf = (kind: string, ref: string): string => (kind === 'pr' ? (/#\d+$/.exec(ref)?.[0] ?? '') : ['item', 'goal', 'machine', 'day', 'daemon', 'env', 'service', 'runner'].includes(kind) ? publicText(ref, 40) : '');
 
+/** The next deploy of the test site, as flags and a count: no card, title or commit of it. */
+function testOf(x: unknown): { test?: NonNullable<RoView['release']['test']> } {
+  const site = rec(x);
+  if (!Array.isArray(site.waiting)) return {};
+  const reason = str(rec(site.decision).reason);
+  return { test: { waiting: site.waiting.length, ...(site.building === true ? { building: true } : {}), ...(site.deploying === true ? { deploying: true } : {}), ...(site.built === true ? { built: true } : {}), ...(/^[a-z_]{1,30}$/.test(reason) ? { reason } : {}) } };
+}
+
 export function roView(views: Record<string, unknown>, nowIso: string, known: Known = new Map()): RoView {
   const flow = rec(views.flow);
   const ck = rec(views.cockpit);
@@ -347,6 +355,7 @@ export function roView(views: Record<string, unknown>, nowIso: string, known: Kn
       envs: arr(health.envs).map((e) => ({ name: str(e.name), role: str(e.role), label: say(str(e.label).includes('://') ? e.name : e.label, 30), status: rec(e.ok).v === true ? 'ok' : rec(e.ok).v === false ? 'error' : 'unknown', ...opt('version', str(rec(e.version).v).slice(0, 7)), ms: num(e.p95_ms) })),
       runs: ['check', 'deploy', 'e2e'].flatMap((id) => (iso(rec(last[id]).at) ? [{ id, ok: rec(last[id]).conclusion === 'success', at: iso(rec(last[id]).at) as string }] : [])),
       ci_running: num(rec(ck.ci).running),
+      ...testOf(rec(ck.release_pipeline).test_site),
       ...(steps.size && journey.gate ? { gate: { waiting: int(rec(journey.gate).waiting) ?? 0, held: int(rec(journey.gate).held) ?? 0, ...opt('since', iso(rec(journey.gate).since)) } } : {}),
       steps: (lines.find((l) => l.id === main)?.stations ?? []).filter((s) => s.release && s.release !== 'gate').map((s) => ({ id: s.id, name: s.name, state: str(steps.get(s.id)?.state), ...opt('at', iso(steps.get(s.id)?.at)) })),
       ...(iso(rec(journey.landed).at) ? { landed: { version: str(rec(journey.landed).sha).slice(0, 7), at: iso(rec(journey.landed).at) as string, cards: Array.isArray(rec(journey.landed).cards) ? (rec(journey.landed).cards as unknown[]).length : 0 } } : {}),

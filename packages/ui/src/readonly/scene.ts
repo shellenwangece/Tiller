@@ -1,8 +1,9 @@
 // The factory drawing of the read-only page (REQ-550): Tiller's own plant (packages/world), fed from the read-only view.
 // What stands where comes from the same facts as on the cockpit; this file only puts the page's words on it. Pure.
-import { BENCH_CAP, HOLDER_COLOR, KEEPS_SPRITE, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
+import { BENCH_CAP, HOLDER_COLOR, KEEPS_SPRITE, multiLineLayout, testSteps, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
 import { bayIds, pooled } from '../room/bays.ts';
 import { deskOf } from '../room/desk.ts';
+import { deployTag, healthTags } from '../room/test-site.ts';
 import { bayTips, fanTip, fxWords, jobTip, queueTip, rackState, rackTip, slotHead, unreadWord, waitTips } from '../room/jobs.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { T } from './parts.tsx';
@@ -59,22 +60,49 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   const auto = v.versions?.auto ? v.versions : undefined;
   const stations: WorldInput['stations'] = {};
   const at = new Map(v.items.map((i) => [i.key, `${i.line}/${i.station}`]));
+  // a line with a test site has one station for its deploy and its acceptance
+  const siteOf = (line: string) => testSteps(v.lines.find((l) => l.id === line)?.stations ?? []);
+  const folded = (line: string, station: string) => {
+    const site = siteOf(line);
+    return site?.desks.includes(station) ? site.test : station;
+  };
+  for (const [key, place] of at) {
+    const [line, station] = place.split('/') as [string, string];
+    at.set(key, `${line}/${folded(line, station)}`);
+  }
+  // the test site stands at the main line's test station, not in a house of its own
+  const testEnv = siteOf(v.main) ? v.release.envs.find((e) => e.role === 'staging') : undefined;
+  const testStation = () => {
+    const state = deployTag(v.release.test, t);
+    const tls = v.certs.find((c) => c.env === 'staging')?.days ?? null;
+    return { tags: [...(state ? [state] : []), ...(testEnv ? healthTags({ ok: testEnv.status === 'ok' ? true : testEnv.status === 'error' ? false : null, p95: testEnv.ms, tls }, t) : [])] };
+  };
   // a verifier stands at the acceptance desk of its card's line
   const atDesk = (station: string): string => {
     const line = station.split('/')[0] as string;
     const desk = deskOf(v.lines.find((l) => l.id === line)?.stations ?? []);
-    return desk ? `${line}/${desk}` : station;
+    return desk ? `${line}/${folded(line, desk)}` : station;
   };
   const waiting = new Map<string, number>();
   for (const l of layout.lines) {
     // the release road carries the main line's release steps
     const def = v.lines.find((x) => x.id === (l.road ? v.main : l.id));
+    const site = l.road ? undefined : siteOf(l.id);
     for (const s of def?.stations ?? []) {
+      if (site?.desks.includes(s.id)) continue;
+      if (site?.test === s.id) {
+        const count = (def?.stations ?? []).filter((x) => x.id === s.id || site.desks.includes(x.id)).reduce((n, x) => n + x.count, 0);
+        stations[`${l.id}/${s.id}`] = s.off && !count ? { label: t('测试站'), count: null, off: t('未接上') } : { label: t('测试站'), count, ...(l.id === v.main ? testStation() : {}) };
+        continue;
+      }
       const state = ['running', 'failed', 'done', 'unknown'].includes(s.state ?? '') ? { state: s.state as 'running' | 'failed' | 'done' | 'unknown' } : {};
       const only = l.id === v.main || l.road;
       const label = stationWord(v, s, t);
       const daily = auto?.production_at && s.release === 'env' ? { sub: t('每天 {time}').replace('{time}', auto.production_at) } : {};
       stations[`${l.id}/${s.id}`] = s.off ? { label, count: null, off: t('未接上') } : { label, ...daily,count: s.release && !only ? 0 : l.road && s.kind === 'done' ? v.lines.filter((x) => x.stations.some((y) => y.release === 'gate')).reduce((n, x) => n + (x.stations.find((y) => y.id === s.id)?.count ?? 0), 0) : s.count, ...(only ? state : {}) };
+      // the machine that builds the test image moves only while one is really being built
+      const made = stations[`${l.id}/${s.id}`];
+      if (made && site?.builds.includes(s.id)) made.moves = l.id === v.main && v.release.test?.building === true;
     }
   }
   for (const n of v.needs) {
@@ -95,7 +123,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   const gates = new Set(v.lines.flatMap((l) => l.stations.filter((s) => s.release === 'gate').map((s) => s.id)));
   return {
     stations,
-    items: v.items.map((i) => ({ id: i.key, station: `${i.line}/${i.station}`, holder: (i.holder in HOLDER_COLOR ? i.holder : 'none') as HolderLamp, idle: i.holder === 'backlog', tip: [`${i.key} ${i.title.slice(0, 48)}`, [stations[`${i.line}/${i.station}`]?.label, HOLDER_WORD[i.holder] && t(HOLDER_WORD[i.holder] as string)].filter(Boolean).join(' · ')].join('\n'),...(lit.has(i.key) ? { alert: lit.get(i.key) } : {}) })),
+    items: v.items.map((i) => ({ id: i.key, station: at.get(i.key) as string, holder: (i.holder in HOLDER_COLOR ? i.holder : 'none') as HolderLamp, idle: i.holder === 'backlog', tip: [`${i.key} ${i.title.slice(0, 48)}`, [stations[at.get(i.key) as string]?.label, HOLDER_WORD[i.holder] && t(HOLDER_WORD[i.holder] as string)].filter(Boolean).join(' · ')].join('\n'),...(lit.has(i.key) ? { alert: lit.get(i.key) } : {}) })),
     beacons: [...waiting].map(([station, n]) => ({ key: station, station, n, text: t('等你') })),
     zones: Object.fromEntries((layout.zones ?? []).map((z) => [z.id, { label: t(zone(z.id)), ...(z.id === 'bench' ? { sub: String(v.workers.length) } : z.id === 'room' && v.runners.rows.length ? { sub: `${v.runners.rows.some((r) => r.unread) ? '—' : v.runners.rows.filter((r) => r.busy).length} / ${v.runners.rows.length}` } : {}) }])),
     machines: baysOf(v).map((id) => {
@@ -118,7 +146,6 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     fxWords: fxWords(t),
     leaving: t('交活'),
     waitBay: t('等机器'),
-    acceptRoom: t('验收室'),
     workers: workerIds(v.workers).map(([id, w]) => {
       const role = t(roleOf(w));
       const card = w.lead ? t('在线') : w.cards.join(' ');
@@ -138,7 +165,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     }),
     lineSigns: Object.fromEntries(v.lines.map((l) => [l.id, { label: t(l.name), sub: String(l.cards.length) }])),
     equipment: [
-      ...v.release.envs.map((e) => ({ id: e.name, label: t(e.label === 'production' ? '生产' : e.label), text: e.version ?? '', state: e.status === 'ok' ? ('ok' as const) : e.status === 'error' ? ('bad' as const) : ('idle' as const), kind: 'site' as const, zone: e.role === 'production' ? 'release' : 'staging' })),
+      ...v.release.envs.filter((e) => e !== testEnv).map((e) => ({ id: e.name, label: t(e.label === 'production' ? '生产' : e.label), text: e.version ?? '', state: e.status === 'ok' ? ('ok' as const) : e.status === 'error' ? ('bad' as const) : ('idle' as const), kind: 'site' as const, zone: e.role === 'production' ? 'release' : 'staging' })),
       ...v.lamps.map((l) => ({ id: l.label, label: l.label, text: '', state: l.status === 'ok' ? ('ok' as const) : l.status === 'warn' ? ('warn' as const) : l.status === 'error' ? ('bad' as const) : ('idle' as const), kind: 'service' as const, group: t(yardGroup(l.kind)[0]), model: yardGroup(l.kind)[1] })),
     ],
     waiting: gate?.waiting ?? 0,

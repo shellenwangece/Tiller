@@ -4,7 +4,7 @@ import type { AgentsView, CockpitView, FlowLine, Holder, MachineCard, MachinesVi
 import { agentName, stateText, stepText } from '../agents/Agents.tsx';
 import { fxWords, ranFor, unreadWord, waitedFor , NO_AI, NO_CARD } from '../room/jobs.ts';
 import { aiOn, ROLE } from '../room/who.ts';
-import { FX_COLOR } from '@tiller/world';
+import { FX_COLOR, testSteps } from '@tiller/world';
 import { Readout } from '../readout/Readout.tsx';
 import { gb, known, pct, since, ticketTitle } from '../format.ts';
 import { CARD_WORD } from '@tiller/protocol';
@@ -47,9 +47,12 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
     const L = lineOf(of.line);
     const st = L?.stations.find((s) => s.id === of.id);
     const own = ck?.stations?.[of.line]?.[of.id];
-    const more = (of.also ?? []).flatMap((l) => ck?.stations?.[l]?.[of.id] ?? []);
+    // the test station of the drawing also has what waits for its acceptance
+    const site = L && testSteps(L.stations);
+    const test = site?.test === of.id;
+    const more = [...(of.also ?? []).flatMap((l) => ck?.stations?.[l]?.[of.id] ?? []), ...(test ? (site?.desks ?? []).flatMap((d) => ck?.stations?.[of.line]?.[d] ?? []) : [])];
     const s: StationStats | undefined = own && { ...own, count: more.reduce((n, x) => n + x.count, own.count), ai: more.reduce((n, x) => n + x.ai, own.ai), you: more.reduce((n, x) => n + x.you, own.you), items: [...own.items, ...more.flatMap((x) => x.items)] };
-    title = `${p.lineName(of.line)} · ${t(st?.name ?? st?.group ?? of.id)}`;
+    title = `${p.lineName(of.line)} · ${t(test ? '测试站' : (st?.name ?? st?.group ?? of.id))}`;
     body = s ? (
       <>
         <div className="dnums">

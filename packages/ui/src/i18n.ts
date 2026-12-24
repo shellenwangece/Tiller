@@ -554,7 +554,6 @@ const EN: Record<string, string> = {
   验收: 'Accept',
   完成: 'Done',
   测试站: 'Staging',
-  'VPS 测试站': 'VPS test site',
   接上后开: 'opens when connected',
   等你决定: 'Needs you',
   要你验收: 'needs your acceptance',
@@ -607,7 +606,6 @@ const EN: Record<string, string> = {
   正在连接: 'connecting',
   在跑: 'running',
   等机器: 'waiting for machine',
-  验收室: 'Acceptance room',
   等你: 'Needs you',
   卡住: 'stalled',
   待协调: 'Needs coordinator',
@@ -1217,6 +1215,13 @@ const EN: Record<string, string> = {
   '等了多久：看不出': 'Wait time unknown',
   '已经等了不到 1 分钟': 'Waiting under 1 min',
   '已经等了 {n} 分钟': 'Waiting {n} min',
+  '构建中': 'Building',
+  '部署中': 'Deploying',
+  '已是最新': 'Up to date',
+  '部署失败': 'Deploy failed',
+  '已构建，等发布': 'Built, waiting to ship',
+  '有人验收，先不发': 'Being verified, held',
+  '待发布': 'Waiting to ship',
 };
 
 /** English words that data or code put on screen; the Chinese UI shows these instead (brand names stay). */

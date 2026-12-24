@@ -1,7 +1,8 @@
+// why-long: the one place that turns the page's facts into the drawing's layout and input.
 // The plant behind everything: which rows, benches and buildings it has (the layout), and what stands where (the input).
 // The drawing is the world package's; station labels are the stage groups.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, isSolo, oneMachineWithBays, SPRITES_1X, SPRITES_2X, toolOf, World,type FigureSnapshot, type Layout, type WorldInput } from '@tiller/world';
+import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, isSolo, oneMachineWithBays, SPRITES_1X, SPRITES_2X, testSteps, toolOf, World,type FigureSnapshot,type Layout, type WorldInput } from '@tiller/world';
 import { BEACON, keyOf } from '../decisions/words.ts';
 import { numbered } from '../decisions/Decisions.tsx';
 import type { DemoState } from '../demo/Demo.tsx';
@@ -16,6 +17,7 @@ import { yardGroup } from '../services/yard.ts';
 import type { FlowLine, HealthView, ListId, ServicesView } from '../views.ts';
 import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackState, rackTip, slotHead, unreadWord, waitTips } from './jobs.ts';
 import { lineLabel, lineName, machineTone, type Room } from './room.tsx';
+import { deployTag, healthTags } from './test-site.ts';
 import { aiName, aiOn, ROLE } from './who.ts';
 import type { MachinesView } from '../views.ts';
 
@@ -130,10 +132,40 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const stations: WorldInput['stations'] = {};
   const gated = defs.filter((l) => l.stations.some((x) => x.release?.source === 'gate'));
   const countAt = (line: string, id: string) => ck?.line_station_counts[line]?.[id] ?? 0;
+  // where the plant has platforms, a line with a test site has one station for its deploy and its acceptance
+  const siteOf = (line: string) => (multi ? testSteps((defs.find((d) => d.id === line) ?? main)?.stations ?? []) : undefined);
+  const mainSite = main && siteOf(main.id);
+  const folded = (line: string, station: string) => {
+    const site = siteOf(line);
+    return site?.desks.includes(station) ? site.test : station;
+  };
+  // the test site of the health view stands at that station, not in a house of its own
+  const testEnv = mainSite ? (health?.envs ?? []).find((e) => e.role === 'staging') : undefined;
+  const next = ck?.release_pipeline?.test_site;
+  const deploy = next && { ...next, ...(next.decision.action === 'hold' ? { reason: next.decision.reason } : {}), waiting: next.waiting.length };
+  const testStation = (mine: boolean): Partial<WorldInput['stations'][string]> => {
+    if (!mine) return {};
+    const readings = testEnv ? siteDetails(testEnv, room) ?? [] : [];
+    const health = testEnv ? healthTags({ ok: known(testEnv.ok) ? testEnv.ok.v : null, p95: known(testEnv.p95_ms) ? testEnv.p95_ms.v : null, tls: testEnv.cert_days && known(testEnv.cert_days) ? testEnv.cert_days.v : null }, t) : [];
+    // the other readings are named only when one of them is wrong
+    const wrong = readings.filter((d) => d.k !== 'TLS' && (d.state === 'bad' || d.state === 'warn')).map((d) => ({ text: `${d.k} ${d.v}`, state: d.state as 'bad' | 'warn' }));
+    const state = deployTag(deploy, t);
+    return { tags: [...(state ? [state] : []), ...health, ...wrong], ...(readings.length ? { title: readings.map((d) => `${d.k} ${d.v}`).join('\n') } : {}) };
+  };
   for (const L of layout.lines) {
     // the release road shows the default line's release steps: the journey's state and the verified work on each
     const def = L.road ? main : defs.length > 1 ? defs.find((d) => d.id === L.id) : undefined;
+    const site = L.road ? undefined : siteOf(L.id);
+    const mine = L.id === main?.id;
     for (const st of def?.stations ?? main?.stations ?? []) {
+      if (site?.desks.includes(st.id)) continue;
+      if (site?.test === st.id) {
+        const count = ck ? [st.id, ...site.desks].reduce((a, id) => a + countAt(L.id, id), 0) : flow ? [st.id, ...site.desks].reduce((a, id) => a + (flow.station_counts[id] ?? 0), 0) : null;
+        const src = ck?.step_sources?.[L.id]?.[st.id];
+        const off = src && !src.connected && src.setup && !count;
+        stations[at(L.id, st.id)] = off ? { label: t('测试站'), count: null, off: t(src.setup as string) } : { label: t('测试站'), count, ...([st.id, ...site.desks].some((id) => ck?.stations?.[L.id]?.[id]?.bottleneck) ? { bottleneck: true } : {}), ...testStation(mine) };
+        continue;
+      }
       const label = auto && st.release?.source === 'gate' ? gateWord() : st.name ? t(st.name) : st.kind === 'review' && multi ? `${lineName(L.id, t)} ${t('PR 检查')}` : t(st.group ?? st.id);
       const daily = auto?.production_at && st.release?.source === 'env' ? { sub: t('每天 {time}').replace('{time}', auto.production_at) } : {};
       const step = st.release && (L.road || L.id === main?.id) ? j?.stages.find((x) => x.id === st.id) : undefined;
@@ -149,6 +181,9 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
                 count: L.road ? gated.reduce((a, l) => a + countAt(l.id, st.id), 0) : ck ? countAt(L.id, st.id) : flow ? (flow.station_counts[st.id] ?? 0) : null,
                 ...(ck?.stations?.[L.id]?.[st.id]?.bottleneck ? { bottleneck: true } : {}),
               };
+      // the machine that builds the test image moves only while one is really being built
+      const made = stations[at(L.id, st.id)];
+      if (made && site?.builds.includes(st.id)) made.moves = mine && next?.building === true;
     }
   }
   if (!multi) stations.staging = { label: t('测试站'), count: null, off: t('接上后开') };
@@ -164,22 +199,16 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     meet: capped(meeting.length, MEET_CAP),
     hall: [...new Set(live.map((r) => r.tool))].join(' · ') || undefined,
     room: ck?.runners?.total ? `runner ${sh(ck.runners.busy, String).text} / ${ck.runners.total} ${t('在跑')}` : machines ? `${machines.machines.length} ${t('台')}` : '',
-    staging: dep && `${dep.workflow} · ${since(dep.at, now, t)}`,
+    staging: !mainSite && dep ? `${dep.workflow} · ${since(dep.at, now, t)}` : undefined,
   };
   const zones = Object.fromEntries((layout.zones ?? []).map((z) => [z.id, { label: t(z.label), ...(sub[z.id] === undefined ? {} : { sub: sub[z.id] as string }) }]));
-  const deploys = multi && stations[`${main?.id}/${main?.stations.find((x) => x.kind === 'deploy')?.id}`];
-  if (deploys && zones.staging?.sub) {
-    // the step says it; the island's sign is its name alone
-    Object.assign(deploys, { sub: zones.staging.sub });
-    delete zones.staging.sub;
-  }
 
   // where each open item stands: the cockpit view's place (line and station) when there is one
   const lamps = ck?.alerts?.lamps ?? {};
   const lit = (ref: string) => (lamps[ref] ? { alert: lamps[ref].color } : {});
   const items: WorldInput['items'] = ck
-    ? Object.entries(ck.items).map(([id, w]) => ({ id, station: multi ? at(w.line, w.station) : onPlate(w.station), holder: w.holder, idle: w.holder === 'backlog', ...lit(`item:${id}`) }))
-    : Object.values(flow?.items ?? {}).filter((it) => !it.done && !it.dropped && !it.draft).map((it) => ({ id: it.key, station: multi ? it.stage.station : onPlate(it.stage.station), holder: it.holder }));
+    ? Object.entries(ck.items).map(([id, w]) => ({ id, station: multi ? at(w.line, folded(w.line, w.station)) : onPlate(w.station), holder: w.holder, idle: w.holder === 'backlog', ...lit(`item:${id}`) }))
+    : Object.values(flow?.items ?? {}).filter((it) => !it.done && !it.dropped && !it.draft).map((it) => ({ id: it.key, station: multi ? folded(main?.id ?? '', it.stage.station) : onPlate(it.stage.station), holder: it.holder }));
   const placeOf = new Map(items.map((x) => [x.id, x.station]));
   // what the pointer is told over a parcel: which card, where it stands, who holds it
   for (const x of items) {
@@ -236,14 +265,13 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const atDesk = (card: string, station: string): string => {
     const line = multi ? (station.split('/')[0] as string) : (main?.id ?? '');
     const desk = deskOf((defs.find((d) => d.id === line) ?? main)?.stations ?? []);
-    return desk && placeOf.has(card) ? (multi ? at(line, desk) : onPlate(desk)) : station;
+    return desk && placeOf.has(card) ? (multi ? at(line, folded(line, desk)) : onPlate(desk)) : station;
   };
 
   return {
     stations, items, beacons, zones, meetings,
     leaving: t('交活'),
     waitBay: t('等机器'),
-    acceptRoom: t('验收室'),
     // one entry per physical machine: the plant with platforms also shows a host that is known only by its runners
     machines: bayIds((machines?.machines ?? []).map((m) => m.name), layout.bays ? (ck?.runners?.rows ?? []).map((r) => r.host) : [], machines?.local).map((id) => {
       const m = machines?.machines.find((x) => x.name === id);
@@ -319,7 +347,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     ...(j ? { tray: { title: t('这一批'), batch: j.batch.filter((b) => !b.verified || !b.step || b.step === gateId).map((b) => ({ key: b.key, ok: b.verified })), outside: j.outside.map((b) => ({ key: b.key })), outsideLabel: t('框外'), okLabel: t('已验收'), todoLabel: t('待验收') } } : {}),
     // real equipment of the right-hand platforms: the sites (test, production) and the connected services
     equipment: [
-      ...(health?.envs ?? []).map((e): Equipment => ({ id: `site:${e.name}`, label: t(siteLabel(e)), text: known(e.p95_ms) ? `p95 ${e.p95_ms.v} ms` : '', details: siteDetails(e, room), state: known(e.ok) ? (e.ok.v ? 'ok' : 'bad') : 'idle', kind: 'site', model: 'k-chamber', zone: e.role === 'production' ? 'release' : 'staging' })),
+      ...(health?.envs ?? []).filter((e) => e !== testEnv).map((e): Equipment => ({ id: `site:${e.name}`, label: t(siteLabel(e)), text: known(e.p95_ms) ? `p95 ${e.p95_ms.v} ms` : '', details: siteDetails(e, room), state: known(e.ok) ? (e.ok.v ? 'ok' : 'bad') : 'idle', kind: 'site', model: 'k-chamber', zone: e.role === 'production' ? 'release' : 'staging' })),
       ...(services?.services ?? []).map((v): Equipment => {
         const [g, model] = svcGroup(v);
         return { id: `svc:${v.id}`, label: v.label, text: '', group: t(g), model, state: v.status === 'ok' || v.status === 'warn' ? v.status : v.status === 'unknown' ? 'idle' : 'bad', kind: 'service' };

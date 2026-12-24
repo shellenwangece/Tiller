@@ -38,7 +38,18 @@ export type LinePlace = {
   testRoom?: boolean;
 };
 
-export type Camera = { tx: number; tz: number; zoom: number; sh: number };
+/**
+ * A line's test site in the drawing: its deploy step is the one place. The acceptance steps are done there, so they
+ * stand in no place of their own (`desks`), and `builds` make the image the site is deployed with. Undefined: the line
+ * has no test site.
+ */
+export function testSteps(stations: readonly { id: string; kind: string; release?: unknown }[]): { test: string; desks: string[]; builds: string[] } | undefined {
+  const own = stations.filter((s) => !s.release);
+  const test = own.find((s) => s.kind === 'deploy')?.id;
+  return test ? { test, desks: own.filter((s) => s.kind === 'accept').map((s) => s.id), builds: own.filter((s) => s.kind === 'build').map((s) => s.id) } : undefined;
+}
+
+export type Camera ={ tx: number; tz: number; zoom: number; sh: number };
 
 /** A floor area of the plate: its sign and the box a view frames ([x0, z0, x1, z1]). */
 export type ZonePlace = { id: string; label: string; box: [number, number, number, number]; sign?: Vec3; /** Floor colour when the floor is drawn as vectors (no plate); also the legend swatch. */ color?: string; /** Platform height when the floor is drawn as vectors (default 0.5). */ lift?: number };
@@ -98,8 +109,8 @@ export type Layout = {
   /** Where connected sites and services stand (the right-hand platforms): `zone` is the platform id, slots fill in order. */
   equipSlots?: { zone: string; at: Vec3 }[];
   /**
-   * Building lots of the yard ([x0, z0, x1, z1]): `site:staging` (test room), `site:prod` (production hall),
-   * `accept` (acceptance room), `svc` (one building per group of connected services, in order). A lot stays
+   * Building lots of the yard ([x0, z0, x1, z1]): `site:staging` (a test site with no test step on the floor),
+   * `site:prod` (production hall), `svc` (one building per group of connected services, in order). A lot stays
    * empty floor until a fact fills it.
    */
   lots?: { id: string; box: [number, number, number, number] }[];

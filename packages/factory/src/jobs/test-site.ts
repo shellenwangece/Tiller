@@ -15,6 +15,20 @@ export const verifierThere = (log: Log, repo: string): boolean => log.all(`SELEC
     AND NOT EXISTS (SELECT 1 FROM field f WHERE f.card = l.card AND f.name = 'deploy' AND f.value = 'none')
     AND (EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card AND m.repo = ?1 AND NOT m.hot) OR NOT EXISTS (SELECT 1 FROM merged m WHERE m.card = l.card))`, repo).length > 0;
 
+/** The workflows give up on a build sooner than this. */
+const BUILD_MS = 3_600_000;
+/** As long as a reading of the runners holds (outside/views.ts). */
+const READ_MS = 10 * 60_000;
+
+/** A runner builds an image of the base branch now. Runners that cannot be read say nothing: no. */
+function building(log: Log, repo: string, base: string, now: number): boolean {
+  const read = log.one('SELECT answered_at AS at, ok FROM seen WHERE ref = ?', `runners:${repo}`);
+  if (read && (!read.ok || now - Date.parse(String(read.at)) > READ_MS)) return false;
+  const rows = log.all(`SELECT data ->> '$.value.busy' AS busy, data ->> '$.value.image' AS image, data ->> '$.value.since' AS since, max(pos) AS pos FROM event
+    WHERE kind = 'reading' AND card = '' AND ref >= ?1 AND ref < ?1 || '~' GROUP BY ref`, `runner:${repo}:`);
+  return rows.some((r) => !!r.busy && r.image === base && now - Date.parse(String(r.since)) < BUILD_MS);
+}
+
 export function testSite(log: Log, t: Target, now: number): Site {
   const { id: repo, base } = t.repo;
   const merged = log.all(`SELECT m.card, min(m.at) AS at FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND m.on_test = 0 AND NOT m.hot AND c.state NOT IN ('done', 'dropped') GROUP BY m.card ORDER BY 2, 1`, repo);
@@ -29,12 +43,14 @@ export function testSite(log: Log, t: Target, now: number): Site {
   const last = [...runs.map((r) => String(r.first)), ...ours.filter((e) => e.phase !== 'done').map((e) => String(e.at)), ...(since ? [String(since)] : [])].sort().at(-1);
   const head = log.one(`SELECT p.merge_sha AS sha, max(p.at) AS at FROM pull p JOIN event e ON e.pos = p.pos WHERE p.repo = ?1 AND p.state = 'merged' AND e.data ->> 'base' = ?2`, repo, base)?.sha as string | null | undefined;
 
+  const deploying = runs.some((r) => r.state === 'running' && now - Date.parse(String(r.first)) < QUEUED_MS);
+
   const decision = ((): Site['decision'] => {
     const hold = (reason: Extract<Site['decision'], { action: 'hold' }>['reason'], retry_at?: string): Site['decision'] => ({ action: 'hold', reason, ...(retry_at ? { retry_at } : {}) });
     if (!waiting.length) return hold('nothing_waiting');
     if (verifierThere(log, repo)) return hold('verifier_present');
     // also a start of ours that nobody knows the end of yet: it is not started a second time
-    if (runs.some((r) => r.state === 'running' && now - Date.parse(String(r.first)) < QUEUED_MS) || [...phases.values()].some((p) => p === 'asked' || p === 'unsure')) return hold('run_queued');
+    if (deploying || [...phases.values()].some((p) => p === 'asked' || p === 'unsure')) return hold('run_queued');
     if (last && now < Date.parse(last) + SPACING_MS) return hold('too_soon', new Date(Date.parse(last) + SPACING_MS).toISOString());
     if (!head) return hold('no_head');
     if (failed.has(head) || ours.some((e) => e.phase === 'failed' && String(e.ref).startsWith(`deploy.test:${head}:`))) return hold('failed_before');
@@ -42,8 +58,10 @@ export function testSite(log: Log, t: Target, now: number): Site {
   })();
   const age = (w: { merged_at: string }): number => (now - Date.parse(w.merged_at)) / 3_600_000;
   const late = waiting.filter((w) => age(w) > OVERDUE_H);
+  // the image of a commit is built by its checks on the base branch: green means it is there
+  const built = !!waiting.length && !!head && checksOn(log, head) === 'green';
   return {
-    decision, waiting, overdue: { overdue: late.length > 0, oldest_h: Math.floor(Math.max(0, ...waiting.map(age))), items: late.map((w) => w.key).sort() },
+    decision, waiting, ...(building(log, repo, base, now) ? { building: true } : {}), ...(deploying ? { deploying: true } : {}), ...(built ? { built: true } : {}), overdue: { overdue: late.length > 0, oldest_h: Math.floor(Math.max(0, ...waiting.map(age))), items: late.map((w) => w.key).sort() },
     verifiable: log.all(`SELECT DISTINCT m.card FROM merged m JOIN card c ON c.card = m.card WHERE m.repo = ? AND NOT m.hot AND c.state = 'to_verify' AND c.on_test = 1 AND c.verifying_since IS NULL ORDER BY 1`, repo).map((r) => String(r.card)), ...(last ? { last_deploy_at: last } : {}),
   };
 }

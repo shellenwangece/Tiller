@@ -175,10 +175,6 @@ describe('what stands in an island is spread evenly over it (REQ-691)', () => {
       expect(lean(zone('bench'), L.benchSlots!.map((v) => { const b = benchBox(v[0], v[2]); return { at: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], size: sizeOf(b) }; }))).toBeLessThan(0.01);
       expect(lean(zone('meet'), L.meetings!.map((m) => ({ at: [m[1], m[3]], size: sizeOf(roomBox(m[1], m[3], m[4])) })))).toBeLessThan(0.01);
       expect(lean(zone('yard'), L.lots!.filter((l) => l.id === 'svc').map((l) => lot(l.box)))).toBeLessThan(0.01);
-      // the test room and acceptance: equal floor at their two sides
-      const island = zone('staging');
-      const lots = L.lots!.filter((l) => l.id === 'site:staging' || l.id === 'accept').map((l) => lot(l.box));
-      expect(lean([island[0], lots[0]!.at[1] - lots[0]!.size[1], island[2], lots[0]!.at[1] + lots[0]!.size[1]], lots)).toBeLessThan(0.01);
     });
   }
 });

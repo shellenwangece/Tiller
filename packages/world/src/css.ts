@@ -8,6 +8,7 @@ export const WORLD_CSS = `
 .tw-labels .st em{font-style:normal;background:#2b3142;color:#fff;border-radius:6px;min-width:20px;height:20px;font:700 12px/20px inherit;text-align:center}
 .tw-labels .st b{color:#2f62e0;font-weight:700}
 .tw-labels .st>i{width:9px;height:9px;border-radius:3px;margin-left:3px;flex:none}
+.tw-labels .st.tagged{flex-wrap:wrap;justify-content:center;row-gap:2px}.tw-labels .st p{flex-basis:100%;margin:0;display:flex;justify-content:center;gap:3px}.tw-labels .st p u{font-size:10px;line-height:14px;font-weight:600;padding:0 4px;border-radius:4px;background:#eef1f7;color:#3d465c}.tw-labels .st p u.ok{background:#e3f6ee;color:#0f6b4d}.tw-labels .st p u.warn{background:#fff1cc;color:#6b4e00}.tw-labels .st p u.bad{background:#ffe3e3;color:#a11d20}.tw-labels .st p u.busy{background:#2f62e0;color:#fff}
 .tw-labels .st.off{background:rgba(255,255,255,.6);color:#5b6478;box-shadow:none;border:1px dashed #9aa4ba;font-weight:500;padding-left:8px}
 .tw-labels .st u{text-decoration:none;font-size:12px;color:#5b6478}
 .tw-labels .wk{position:absolute;transform:translate(-50%,-100%);display:flex;gap:4px;align-items:center;background:rgba(255,255,255,.96);border-radius:7px;padding:1px 7px 1px 4px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 1px 0 #c5cddd,0 3px 8px rgba(28,34,51,.18);pointer-events:auto;cursor:pointer}
@@ -31,6 +32,7 @@ export const WORLD_CSS = `
 /* labels are enlarged with the stage's scale so their text stays 10 px or more; tertiary ones go first when it gets tight */
 .tw-labels>*{transform:translate(-50%,-100%) scale(var(--ls,1)) !important;transform-origin:50% 100%}
 .tw-labels>.wk{transform:translate(-50%,0) scale(var(--ls,1)) !important;transform-origin:50% 0;width:max-content}
+.tw-labels>.st.tagged{transform:translate(-50%,0) scale(var(--ls,1)) !important;transform-origin:50% 0}
 .tw-lo .tw-labels .zs{display:none !important}
 .tw-labels .st[role=button]:hover{background:#fff;box-shadow:0 1px 0 #c5cddd,0 7px 16px rgba(28,34,51,.22)}
 .tw-labels [role=button]:focus-visible{outline:2px solid #2f62e0;outline-offset:2px}

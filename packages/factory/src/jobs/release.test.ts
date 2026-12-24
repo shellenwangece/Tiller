@@ -437,6 +437,25 @@ describe('the test site', { timeout: SPAWN_TIMEOUT }, () => {
     expect([say(), s.r.pipeline()?.test_site.verifiable]).toEqual(['nothing_waiting', ['REQ-1']]);
   });
 
+  test('it says when an image is being built, when one is built and waits, and when it is deployed (REQ-690)', async () => {
+    const s = await stand({ jobs });
+    const now = (): object => {
+      const t = s.r.pipeline()?.test_site;
+      return { building: !!t?.building, built: !!t?.built, deploying: !!t?.deploying };
+    };
+    const runner = (busy: boolean, image?: string): void => s.put({ kind: 'reading', ref: 'runner:me/web:box-1', data: { ok: true, value: { online: true, busy, since: '2026-12-20T00:00:00.000Z',...(image ? { image } : {}) } } });
+    const sha = s.card('REQ-1', { accepted: false });
+    runner(true);
+    expect(now()).toEqual({ building: false, built: false, deploying: false });
+    runner(true, 'dev');
+    expect(now()).toEqual({ building: true, built: false, deploying: false });
+    runner(false);
+    s.runOf(sha, 'check', 'green');
+    expect(now()).toEqual({ building: false, built: true, deploying: false });
+    s.runOf(sha, 'deploy', 'running');
+    expect(now()).toEqual({ building: false, built: true, deploying: true });
+  });
+
   test('a real process SIGKILLed around the start of a deploy or of a repeat: done when GitHub shows the run, not done when it shows none, sent once at most', async () => {
     for (const kind of ['deploy.test', 'run.repeat'] as const) {
       for (const sent of [false, true]) {

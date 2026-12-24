@@ -92,6 +92,9 @@ export function whatRuns(workflow: string): DataIn<'run'>['what'] {
 
 type OwnWork = (heads: ReadonlyMap<string, string[]>, merged: (commits: string[]) => Promise<ReadonlySet<string>>) => Promise<Map<string, string>>;
 
+/** The step of a job that builds the image a site is deployed with. */
+const IMAGE_STEP = /^build (test )?image$/i;
+
 /** Branches others are merged into. */
 const BASES: ReadonlySet<string> = new Set(['main', 'master', 'dev', 'HEAD']);
 
@@ -387,16 +390,17 @@ export class Github {
   }
 
   /** Which job each busy runner runs now. A runner nothing is said about keeps an unknown job. */
-  private async atWork(): Promise<Map<string, { what: JobKind; card?: string; since?: string }>> {
+  private async atWork(): Promise<Map<string, { what: JobKind; card?: string; since?: string; image?: string }>> {
     // GitHub calls a run "queued" while some of its jobs run and others still wait for a runner
     const workflow_runs: Run[] = [];
     for (const status of ['in_progress', 'queued']) workflow_runs.push(...(await this.rest<{ workflow_runs: Run[] }>(`/actions/runs?status=${status}&per_page=20`)).workflow_runs);
-    const out = new Map<string, { what: JobKind; card?: string; since?: string }>();
+    const out = new Map<string, { what: JobKind; card?: string; since?: string; image?: string }>();
     for (const run of workflow_runs) {
-      const { jobs } = await this.rest<{ jobs: { name?: string; status?: string; runner_name?: string | null; started_at?: string | null }[] }>(`/actions/runs/${run.id}/jobs?per_page=100`);
+      const { jobs } = await this.rest<{ jobs: { name?: string; status?: string; runner_name?: string | null; started_at?: string | null; steps?: { name: string; status: string }[] }[] }>(`/actions/runs/${run.id}/jobs?per_page=100`);
       // a push to the base branch names no card; its squash commit's title does ("REQ-1: ...")
       const card = cardOf(run.head_branch ?? '') ?? cardOf(run.display_title?.split(':')[0] ?? '');
-      for (const j of jobs) if (j.status === 'in_progress' && j.runner_name) out.set(j.runner_name, { what: ciKind(`${run.name ?? ''} ${j.name ?? ''}`), ...(card ? { card } : {}), ...(j.started_at ? { since: j.started_at } : {}) });
+      // the step that builds an image runs now: of which branch
+      for (const j of jobs) if (j.status === 'in_progress' && j.runner_name) out.set(j.runner_name, { what: ciKind(`${run.name ?? ''} ${j.name ?? ''}`), ...(card ? { card } : {}), ...(j.started_at ? { since: j.started_at } : {}), ...(j.steps?.some((x) => x.status === 'in_progress' && IMAGE_STEP.test(x.name)) ? { image: run.head_branch ?? '' } : {}) });
     }
     return out;
   }

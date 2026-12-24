@@ -1,5 +1,6 @@
 // What opens on a tap (REQ-550): a card, a goal with its cards, a goal group, a station, a holder's list, all that is done.
 // Drawn in the browser from the view the page carries; it asks for nothing. The phone's back button closes a sheet.
+import { testSteps } from '@tiller/world';
 import { finished, goalRows, holderRows, stationRows } from '../rows.ts';
 import { HOLDER_WORD, NEED_WORD, placeWord, span, stationWord, TYPE_WORD, waitsWords } from '../words.ts';
 import type { T } from '../parts.tsx';
@@ -158,7 +159,7 @@ export class Sheets {
       const rows = stationRows(v, line, st);
       if (!rows) return undefined;
       const { l, s, here, done, n } = rows;
-      return { title: s ? stationWord(v, s, t) : t(l.name), ...(s ? { mark: t(l.name) } : {}), n, body: [!done.length || (!s && here.length) ? this.list(here.map((i) => this.openRow(v, i.key))) : null, done.length ? this.long(done.map((k) => () => this.doneRow(v, k))) : null] };
+      return { title: s ? (testSteps(l.stations)?.test === s.id ? t('测试站') : stationWord(v, s, t)) : t(l.name),...(s ? { mark: t(l.name) } : {}), n, body: [!done.length || (!s && here.length) ? this.list(here.map((i) => this.openRow(v, i.key))) : null, done.length ? this.long(done.map((k) => () => this.doneRow(v, k))) : null] };
     }
     if (kind === 'holder') {
       const here = holderRows(v, id);

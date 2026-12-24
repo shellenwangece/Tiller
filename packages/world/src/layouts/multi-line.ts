@@ -7,7 +7,7 @@
 // baked plate), so the plant can take any number of lines, benches and rooms: the floor grows with them.
 // Nothing stands in anything else: the stations set the column and row pitch by their footprints, and every free
 // thing is pushed until it is clear of all placed before it (footprint.ts).
-import { resolveLine, type Layout, type LinePlace, type Scenery, type StationPlace, type Vec3, type ZonePlace } from '../layout.ts';
+import { resolveLine, testSteps, type Layout, type LinePlace, type Scenery, type StationPlace, type Vec3, type ZonePlace } from '../layout.ts';
 import { modelOf } from '../stations.ts';
 import { bigFoot, BELT_CLEAR, benchBox, CLEAR, GROW, grown, houseFoot, grid, MACHINE, MACHINE_AT, need, overlaps, push, RACK, roomBox, sizeOf, SLOT, spread, runBoxes, stackBox, stationBox, tankBox, type Box, type Size, type Taken } from '../footprint.ts';
 
@@ -27,8 +27,9 @@ export const spriteOf = (kind: string) => SPRITE[kind] ?? 'scan';
 /** Floor zone of a station kind after the machine room: id, label, colour, lift. */
 const ZONE_OF: Record<string, [string, string, string, number]> = {
   merge: ['merged', '合并', '#a98fe0', 0.6],
-  build: ['staging', 'VPS 测试站', '#7fb6e8', 0.7],
-  deploy: ['staging', 'VPS 测试站', '#7fb6e8', 0.7],
+  // the test site's floor has no name of its own: its station says it
+  build: ['staging', '', '#7fb6e8', 0.7],
+  deploy: ['staging', '', '#7fb6e8', 0.7],
   accept: ['accept', '验收台', '#f0be55', 0.5],
   gate: ['release', '放行门', '#f59a23', 0.3],
   main: ['ship', '云端', '#e7a3c4', 0.55],
@@ -94,7 +95,12 @@ export type MultiLineInput = {
 
 export function multiLineLayout(o: MultiLineInput): Layout {
   const n = Math.max(1, o.lines.length);
-  const allOf = (l: MultiLineInput['lines'][number]) => l.stations ?? o.stations;
+  // on a line with a test site the acceptance steps are done at its test station: they stand in no place of their own
+  const allOf = (l: MultiLineInput['lines'][number]) => {
+    const all = l.stations ?? o.stations;
+    const desks = testSteps(all)?.desks ?? [];
+    return all.filter((s) => !desks.includes(s.id));
+  };
   // release steps after a gate carry one batch for every line that runs through that gate: they stand once, on
   // the release road, not on each belt; the finished ones leave from the yard at its end (REQ-570)
   const gated = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => s.release === 'gate');
@@ -107,8 +113,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const mainAll = main ? allOf(main) : [];
   const mainIds = mainAll.map((s) => s.id);
   const roadSteps = main ? mainAll.filter((s) => shared(main, s)) : [];
-  // the test site is an island: the test room and acceptance stand on it. A line with no test room (deploy step) stands
-  // in a row north of it, so its belt never crosses the island. A build step alone (the phone's internal build) is no test site
+  // the test site is an island: the test build and the test station stand on it. A line with no test station (deploy
+  // step) stands in a row north of it, so its belt never crosses the island. A build step alone (the phone's internal build) is no test site
   const onSite = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => !s.release && s.kind === 'deploy');
   const site = !!main && onSite(main);
   const rows = site ? [...o.lines].sort((a, b) => Number(onSite(a)) - Number(onSite(b))) : o.lines;
@@ -324,7 +330,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   if (main && gx !== null) mainAll.forEach((s, i) => (xOf(i) > gx && !(campus && roadSteps.includes(s)) ? after.push({ kind: s.kind, x: xOf(i) }) : undefined));
   const runs: { id: string; label: string; color: string; lift: number; x0: number; x1: number }[] = [];
   for (const p of after) {
-    const z = ZONE_OF[site && p.kind === 'accept' ? 'deploy' : p.kind];
+    const z = ZONE_OF[p.kind];
     if (!z || z[0] === 'prod') continue;
     const prev = runs[runs.length - 1];
     if (prev && prev.id === z[0]) prev.x1 = p.x + right;
@@ -392,13 +398,12 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     }
     if (side.length) (side[side.length - 1] as ZonePlace).box[2] = cx1;
   }
-  // the yard: the test room under the test station and the acceptance room under acceptance (row A, right under
+  // the yard: a test site with no test station on the floor has its house under the build step (row A, right under
   // the belts, or under the release road east of the gate); connected services on rows along the south edge,
-  // one building per group, so none stands in front of the stations and test rooms; nothing when no fact stands there
+  // one building per group, so none stands in front of the stations; nothing when no fact stands there
   const wanted: { id: string; x: number }[] = [];
   for (const p of after) {
-    const id = p.kind === 'deploy' || p.kind === 'build' ? 'site:staging' : p.kind === 'accept' ? 'accept' : '';
-    if (id && !wanted.some((l) => l.id === id)) wanted.push({ id, x: p.x });
+    if (!site && p.kind === 'build' && !wanted.length) wanted.push({ id: 'site:staging', x: p.x });
   }
   // side by side over their island; where the island is too narrow for that, one is pushed behind the other
   for (const [x0, x1] of [...runs.map((r) => [r.x0, r.x1] as const), ...side.map((z) => [z.box[0], z.box[2]] as const)]) {
@@ -410,8 +415,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const foot = houseFoot([0, 0, 9.6, 10]);
     return { id, box: settle([x - 4.8, from - foot[1], x + 4.8, from - foot[1] + 10], houseFoot, 0, 1) };
   });
-  // a test site with no test room on the floor takes a service lot
-  const svcN = Math.max(0, o.services ?? 0) + (lotA.some((l) => l.id === 'site:staging') ? 0 : 1);
+  // a test site with no place of its own on the floor takes a service lot
+  const svcN = Math.max(0, o.services ?? 0) + (site || lotA.length ? 0 : 1);
   const rowB = (o.services ?? 0) > 0;
   const lowest = () => Math.max(...taken.map((t) => t.box[3]));
   // every floor is deep and wide enough for what is spread over it: the islands grow, nothing is squeezed
@@ -449,13 +454,10 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   for (const r of runs) {
     const box: [number, number, number, number] = cut && r === lastRun ? [r.x0, top, r.x1, campusEnd] : zBox(r.x0, r.x1);
     const zone: ZonePlace = { id: r.id, label: r.label, box, color: r.color, lift: r.lift };
-    if (site && r.id === 'staging') {
-      zone.sign = [(r.x0 + r.x1) / 2, 0, yZ - 0.6];
-      // the rows north of the island have a platform of their own under their belts, with floor between the two
-      if (firstOnSite > 0) {
-        box[1] = zOf(firstOnSite) - Math.ceil(north) - 6;
-        zones.push({ id: 'pass', label: '', box: [r.x0, top, r.x1, box[1] - 1.5], color: '#b9c3d8', lift: 0.4 });
-      }
+    // the rows north of the island have a platform of their own under their belts, with floor between the two
+    if (site && r.id === 'staging' && firstOnSite > 0) {
+      box[1] = zOf(firstOnSite) - Math.ceil(north) - 6;
+      zones.push({ id: 'pass', label: '', box: [r.x0, top, r.x1, box[1] - 1.5], color: '#b9c3d8', lift: 0.4 });
     }
     zones.push(zone);
   }

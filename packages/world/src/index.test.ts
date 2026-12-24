@@ -127,7 +127,17 @@ describe('world layout', () => {
     for (const l of L.lines.filter((x) => !x.road)) for (const s of l.stations) expect(s.slot, s.id).toEqual([0, 0]);
   });
 
-  test('the test site is one island with the test room and acceptance, outside the gate and off the belts with no test step (REQ-688)', () => {
+  test('a line with a test site has one station for deploy and acceptance; other lines keep their acceptance steps (REQ-690)', () => {
+    const phone = [...steps.slice(0, 4), { id: 'p_review', kind: 'accept' }, { id: 'done', kind: 'done' }];
+    const L = multiLineLayout({ lines: [{ id: 'web' }, { id: 'phone', stations: phone }], stations: steps });
+    const ids = (line: string) => L.lines.find((l) => l.id === line)!.stations.map((s) => s.id);
+    expect(ids('web')).toEqual(['intake', 'work', 'pr', 'merge', 'staging', 'gate']);
+    expect(ids('phone')).toContain('p_review');
+    expect(L.lots?.map((l) => l.id)).not.toContain('accept');
+    expect(L.lots?.map((l) => l.id)).not.toContain('site:staging');
+  });
+
+  test('the test site is one unnamed island, outside the gate and off the belts with no test step (REQ-688)', () => {
     const plain = steps.filter((s) => s.kind !== 'deploy');
     // the phone line builds for the store's internal test (a build step) and has no test room
     const phone = [...steps.slice(0, 4), { id: 'p_cloud', kind: 'cloud' }, { id: 'p_internal', kind: 'build' }, { id: 'p_review', kind: 'accept' }, { id: 'p_store', kind: 'launch' }, { id: 'done', kind: 'done' }];
@@ -135,11 +145,7 @@ describe('world layout', () => {
     const L = multiLineLayout({ lines: all, stations: steps });
     const island = L.zones!.find((z) => z.id === 'staging')!;
     const [x0, z0, x1, z1] = island.box;
-    expect([island.label, island.sign !== undefined, L.zones!.some((z) => z.id === 'accept')]).toEqual(['VPS 测试站', true, false]);
-    for (const id of ['site:staging', 'accept']) {
-      const [a, b, c, d] = L.lots!.find((l) => l.id === id)!.box;
-      expect(a >= x0 && c <= x1 && b >= z0 && d <= z1, id).toBe(true);
-    }
+    expect([island.label, island.sign, L.zones!.some((z) => z.id === 'accept')]).toEqual(['', undefined, false]);
     expect(L.release![0]).toBeGreaterThan(x1);
     // every stretch of a belt is axis-parallel: its box must miss the island
     const crosses = (p: number[][]) => p.slice(1).some((b, i) => { const a = p[i]!; return Math.max(a[0]!, b[0]!) > x0 && Math.min(a[0]!, b[0]!) < x1 && Math.max(a[2]!, b[2]!) >= z0 && Math.min(a[2]!, b[2]!) <= z1; });

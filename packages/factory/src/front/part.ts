@@ -218,5 +218,5 @@ export function makeFront(env: Env, d: FrontDeps): Part {
 }
 
 const LABEL: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
-const PHONE_READS = ['stations', 'items','lists', 'goals', 'alerts', 'waits', 'metrics', 'line_station_counts', 'lines', 'step_sources', 'release_journey', 'release', 'quota', 'ci', 'needs_you', 'done_today', 'done_yesterday', 'p0_open', 'lead_time_median_min', 'first_time_right_pct', 'runners', 'tokens'] as const;
+const PHONE_READS = ['stations', 'items','lists', 'goals', 'alerts', 'waits', 'metrics', 'line_station_counts', 'lines', 'step_sources', 'release_journey', 'release_pipeline', 'release', 'quota', 'ci', 'needs_you', 'done_today', 'done_yesterday', 'p0_open', 'lead_time_median_min', 'first_time_right_pct', 'runners', 'tokens'] as const;
 const WRITES_FILES = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'arrived', 'build', 'question', 'answer', 'wait', 'wait_end', 'message', 'alert', 'setting'] as const;

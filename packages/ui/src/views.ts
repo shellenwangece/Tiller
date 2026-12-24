@@ -170,7 +170,7 @@ export type GateBatch = { sha: string; at: string; ok: boolean; held?: string; i
 export type TestDeployDecision = { action: 'deploy'; sha: string; items: string[] } | { action: 'hold'; reason: 'nothing_waiting' | 'verifier_present' | 'run_queued' | 'too_soon' | 'no_head' | 'not_green' | 'failed_before'; retry_at?: string };
 export type ReleaseBlocker = { id: string; cards: string[] };
 export type ReleasePipeline = {
-  test_site: { decision: TestDeployDecision; overdue: { overdue: boolean; oldest_h: number; items: string[] }; waiting: { key: string; title: string; merged_at: string }[]; verifiable: string[]; last_deploy_at?: string };
+  test_site: { decision: TestDeployDecision; overdue: { overdue: boolean; oldest_h: number; items: string[] }; waiting: { key: string; title: string; merged_at: string }[]; verifiable: string[]; last_deploy_at?: string; /** An image of the test site is being built now; a deploy runs now; what waits has passed its checks, so its image is built. */ building?: boolean; deploying?: boolean; built?: boolean };
   merge_held: Record<string, { pr: string; reasons: string[] }>;
   gate?: { pick?: { sha: string; base: string; commits: number; items: string[]; migrations: string[] }; batches: GateBatch[]; checks: { id: 'verified' | 'ci' | 'passphrase' | 'no_run' | 'new_content'; ok: boolean; text?: string }[]; can_start: boolean; /** Everything that stops a release from here now, with the cards behind it. Empty: it can go. */ blockers?: ReleaseBlocker[] };
   runs: ReleaseRun[];
