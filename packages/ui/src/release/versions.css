@@ -44,5 +44,17 @@
 /* the desk's sheet: wide enough to cover the plant's legend whole, and it ends above the control room */
 /* the height is the page's own overlay limit: it stops above the control room */
 #ov.ver-desk{width:944px;box-sizing:border-box}
-.ver-desk h2{margin-bottom:8px}
+.ver-desk h2{margin-bottom:8px;line-height:24px}
+/* Every line of the lists stands on one 24px grid and the box they scroll in is a whole number of grid lines high, snapped,
+   so no line of text is sliced at an edge. 240px is what the sheet holds above them, and its padding. */
+.ver-desk .ver-parts{max-height:round(down,calc(var(--ov-max,590px) - 240px),24px);overflow:auto;scroll-snap-type:y mandatory;gap:0 8px;align-content:start;line-height:24px}
+/* the space between two parts is painted, not laid out: it would move the lines off the grid */
+.ver-desk .ver-part{padding-block:0;border-radius:0;box-shadow:inset 0 3px #161b29,inset 0 -3px #161b29}
+.ver-desk .ver-part :is(h3,li,summary,p,.ver-night button){scroll-snap-align:start}
+.ver-desk .ver .ver-part h3{height:24px;margin:0;align-items:center}
+.ver-desk .ver .ver-part li button{display:block;padding-block:0;line-height:24px}
+.ver-desk .ver-night{padding-block:0}
+.ver-desk .ver-night span{gap:0 6px;margin:0}
+.ver-desk .ver .ver-part .ver-night button{padding:0 8px}
+.ver-desk .ver-part summary{min-height:24px}
 #stage:has(#ov.ver-desk) .tw-labels .legend{visibility:hidden}

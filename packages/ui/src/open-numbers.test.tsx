@@ -108,6 +108,15 @@ test('the folds of the phone page and of the version line', () => {
   expect([num(line), rows(line, 'button')]).toEqual([3, 3]);
 });
 
+test('the version line: a title keeps its brackets, and nothing goes out tonight when the release branch holds nothing new', () => {
+  const titles = ['服务顾问（SA）可以取消已开票的工单', '手机端（Android）扫不出车架号（含旧车）。第二句'];
+  const v = { names: { main: 'main', dev: 'dev' }, tonight: [], ready: titles.map((title, i) => ({ key: `A-${i}`, title })), verifying: [], queued: [] };
+  const box = mount(<Versions v={v as never} t={t} />);
+  expect([...box.querySelectorAll('[data-part="ready"] button')].map((b) => b.textContent)).toEqual(['服务顾问（SA）可以取消已开票的工单', '手机端（Android）扫不出车架号']);
+  expect(box.textContent).not.toContain('今晚要上线');
+  expect(one(box, '.ver-line > .tonight').textContent).toBe('验过，等进 main');
+});
+
 const card = (s: string, h: string, d?: string) => ({ t: 't', l: 'main', s, h, g: 'G-1', ...(d ? { d } : {}) });
 const roGoal = (key: string, cards: string[], over: boolean) => ({ key, title: key, done: over ? cards.length : 2, total: cards.length, pct: 50, ai: 0, you: 0, group: 'm', cards, ...(over ? { over: true } : {}) });
 const view = {

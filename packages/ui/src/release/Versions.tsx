@@ -12,11 +12,19 @@ const SAYS = /^(修复|修|新增|新加)/;
 
 type Open = (key: string) => void;
 
-/** A card's title is its whole description; a row says its first sentence. */
+/** A card's title is its whole description; a row says its first sentence. A bracket inside it stays, one at its end goes. */
 function sentence(title: string): string {
-  const first = ticketTitle(title).split(/[。；（]|\. |\s\(/)[0] as string;
-  const colon = first.indexOf('：');
-  return colon >= 10 ? first.slice(0, colon) : first;
+  const s = ticketTitle(title);
+  let depth = 0;
+  let end = 0;
+  for (; end < s.length; end++) {
+    const c = s[end] as string;
+    if (c === '（' || c === '(') depth++;
+    else if ((c === '）' || c === ')') && depth) depth--;
+    else if (!depth && ('。；'.includes(c) || (c === '.' && s[end + 1] === ' ') || (c === '：' && end >= 10))) break;
+  }
+  const first = s.slice(0, end);
+  return first.replace(/\s*(（[^（）]*）|\([^()]*\))\s*$/, '') || first;
 }
 /** A card the nightly tests made: its title is a test's own name, which says nothing to a reader. */
 const NIGHTLY = /^(Nightly (E2E|test:db)\b|夜间\s*(E2E|test:db))/i;
@@ -93,6 +101,9 @@ function Stop({ id, name, at, note, t }: { id: string; name: string; at: { sha: 
 
 export function Versions({ v, t, open }: { v: View; t: T; open?: Open }) {
   const same = v.main && v.production ? v.main.sha === v.production.sha : undefined;
+  // nothing is said to go out tonight while the release branch holds nothing production lacks
+  const tonight = v.tonight.length > 0;
+  const ready = v.auto ? '验过，自动进 {main}' : '验过，等进 {main}';
   return (
     <div className="ver" data-testid="versions">
       <div className="ver-line">
@@ -100,12 +111,14 @@ export function Versions({ v, t, open }: { v: View; t: T; open?: Open }) {
         <Stop id="main" name={v.names.main} at={v.main} note={same === undefined ? undefined : same ? '和生产一样' : '比生产新'} t={t} />
         <Stop id="test" name={t('测试站')} at={v.test} t={t} />
         <Stop id="dev" name={v.names.dev} at={v.dev} t={t} />
-        <span className="tonight" data-none={v.tonight.length ? undefined : true}>{t('今晚要上线')}</span>
+        <span className="tonight" data-none={tonight || v.ready.length ? undefined : true}>
+          {tonight ? t('今晚要上线') : v.ready.length ? t(ready).replace('{main}', v.names.main) : null}
+        </span>
         <span className="verifying">{t('验收中')}</span>
         <span className="queued">{t('排队中')}</span>
       </div>
       <div className="ver-parts">
-        <Part id="tonight" name="今晚要上线" cards={v.tonight} t={t} open={open} />
+        {tonight ? <Part id="tonight" name="今晚要上线" cards={v.tonight} t={t} open={open} /> : null}
         {v.ready.length ? <Part id="ready" name={v.auto ? '验过了，自动进 main' : '验过了，还没进 main'} cards={v.ready} t={t} open={open} /> : null}
         <Part id="verifying" name="验收中" cards={v.verifying} t={t} open={open} />
         <Part id="queued" name="排队中" cards={v.queued} t={t} open={open} />
