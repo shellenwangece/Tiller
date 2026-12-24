@@ -11,8 +11,9 @@ test('a live heavy call that no slot file names waits; its subshells, gate probe
   const slots = join(root, 'slots');
   const proc = join(root, 'proc');
   mkdirSync(slots);
-  const call = (pid: number, parent: number, args: string[]): void => {
+  const call = (pid: number, parent: number, args: string[], env = [`HEAVY_STATE_DIR=${root}`]): void => {
     mkdirSync(join(proc, String(pid)), { recursive: true });
+    writeFileSync(join(proc, String(pid), 'environ'), `${env.join('\0')}\0`);
     writeFileSync(join(proc, String(pid), 'cmdline'), `${args.join('\0')}\0`);
     writeFileSync(join(proc, String(pid), 'stat'), `${pid} (a) b) S ${parent} ${pid} 0`);
     symlinkSync(root, join(proc, String(pid), 'cwd'));
@@ -51,6 +52,29 @@ test('a live heavy call that no slot file names waits; its subshells, gate probe
   expect(n['heavy_wait:30:build:REQ-9:shop']).toBe(1800000060);
   // its card and repository depend on where the temporary folder lies; its start is not said, its process has none here
   expect(Object.entries(n).flatMap(([k, v]) => (k.startsWith('heavy_wait:20:typecheck:') ? [v] : []))).toEqual([0]);
+});
+
+test('only a call that waits for these slots counts: not one with another state folder, as a test starts it', () => {
+  const home = makeTemp('queue-home-');
+  const state = join(home, '.local/state/heavy');
+  const slots = join(state, 'slots');
+  const proc = join(home, 'proc');
+  mkdirSync(slots, { recursive: true });
+  writeFileSync(join(slots, 'slot.1.lock'), '');
+  const call = (pid: number, env: string[]): void => {
+    mkdirSync(join(proc, String(pid)), { recursive: true });
+    writeFileSync(join(proc, String(pid), 'cmdline'), 'bash\0/usr/bin/heavy\0npm\0test\0');
+    writeFileSync(join(proc, String(pid), 'environ'), `${env.join('\0')}\0`);
+    writeFileSync(join(proc, String(pid), 'stat'), `${pid} (bash) S 1 ${pid} 0`);
+    symlinkSync(home, join(proc, String(pid), 'cwd'));
+  };
+  call(10, [`HOME=${home}`]); // no state folder said: the one under its home
+  call(11, ['HOME=/nowhere', `HEAVY_STATE_DIR=${state}`]);
+  call(12, [`HOME=${home}`, `HEAVY_STATE_DIR=${join(home, 'fake')}`]); // a test's own slots
+  call(13, [`HOME=${join(home, 'other')}`]);
+  const n = heavySlots(slots, proc);
+  expect(n.heavy_queued).toBe(2);
+  expect(Object.keys(n).filter((k) => k.startsWith('heavy_wait:')).map((k) => k.split(':')[1])).toEqual(['10', '11']);
 });
 
 // The script of this repository, run for real on slots of its own.
@@ -100,6 +124,11 @@ test('the real `heavy`: a call waiting for a slot or for a quiet machine is coun
     run({ HEAVY_LOAD_WAIT: '0' });
     run({ HEAVY_LOAD_WAIT: '0' });
     await expect.poll(read, { timeout: 10_000 }).toEqual([1, 2]);
+    // the same calls seen from this machine's slots, which are others: none of them waits there
+    const other = join(root, 'machine', 'slots');
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'slot.1.lock'), '');
+    expect(heavySlots(other, mine()).heavy_queued).toBe(0);
     stop();
     // a slot is free but the machine counts as busy: `heavy` holds the slot's lock and forks while it measures
     run({ HEAVY_CPU_MAX: '0', HEAVY_CPU_GAP: '5' });

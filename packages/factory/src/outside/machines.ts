@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import { cpus, homedir, loadavg } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { EventIn } from '../contract/events.ts';
 import { cardOf, commandKind } from './job-kind.ts';
 import { Refused, Source, type Transport } from './net.ts';
@@ -131,12 +131,26 @@ function heavyArgs(proc: string, pid: string): string[] | undefined {
   const rest = args.slice(at + 1);
   return rest.length && !['--gate', '-h', '--help'].includes(rest[0] as string) ? rest : undefined;
 }
+const real = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+/** The slot folder a `heavy` process uses, by what it was started with, as `scripts/heavy` works it out. */
+function slotsOf(proc: string, pid: string, cwd: string): string {
+  const env = readFileSync(join(proc, pid, 'environ'), 'utf8').split('\0');
+  const value = (name: string): string | undefined => env.find((e) => e.startsWith(`${name}=`))?.slice(name.length + 1);
+  return real(resolve(cwd, value('HEAVY_STATE_DIR') || join(value('HOME') || homedir(), '.local/state/heavy'), 'slots'));
+}
 /**
- * The `heavy` calls that wait: live, and no slot file names them. `heavy` leaves no mark of a waiting call, and it holds a
- * slot's lock already while it looks whether it may start, so only the slot file tells. Its own forks bear its command line.
- * The answer is their process numbers.
+ * The `heavy` calls that wait for a slot of `dir`: live, and no slot file names them. `heavy` leaves no mark of a waiting
+ * call, and it holds a slot's lock already while it looks whether it may start, so only the slot file tells. Its own forks
+ * bear its command line. A call with another state folder (a test's) waits for other slots. The answer is their process numbers.
  */
-function heavyWaiting(proc: string, holders: Set<string>): string[] | undefined {
+function heavyWaiting(dir: string, proc: string, holders: Set<string>): string[] | undefined {
+  const here = real(dir);
   let pids: string[];
   try {
     pids = readdirSync(proc).filter((n) => /^\d+$/.test(n));
@@ -147,7 +161,8 @@ function heavyWaiting(proc: string, holders: Set<string>): string[] | undefined 
   for (const pid of pids) {
     try {
       if (!heavyArgs(proc, pid)) continue;
-      readlinkSync(join(proc, pid, 'cwd')); // fails for another user's call, which waits for slots of its own
+      const cwd = readlinkSync(join(proc, pid, 'cwd')); // fails for another user's call, which waits for slots of its own
+      if (slotsOf(proc, pid, cwd) !== here) continue;
       const stat = readFileSync(join(proc, pid, 'stat'), 'utf8');
       parents.set(pid, stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1] as string);
     } catch {
@@ -271,7 +286,7 @@ export function heavySlots(dir: string, proc = '/proc', config?: string): Number
     // nothing was ever sent away
   }
   const holders = new Set([...used.map((n) => join(dir, n)), ...elsewhere].map(pidOf));
-  const queued = heavyWaiting(proc, holders);
+  const queued = heavyWaiting(dir, proc, holders);
   return Object.assign(heavyFar(config, away, proc), { heavy_used: used.length, heavy_total: total, ...(queued === undefined ? {} : { heavy_queued: queued.length }) }, ...used.map((n) => heavyJob(dir, n, proc)), ...(queued ?? []).map((pid) => heavyWait(proc, pid)));
 }
 
