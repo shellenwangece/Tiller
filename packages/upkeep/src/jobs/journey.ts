@@ -1,8 +1,8 @@
 // Where the version on its way to production stands, for the drawing and the phone: the accepted cards at the gate, the release
 // branch, the build, the launch, production. A step nobody can tell is `unknown`, and only a build seen in production is a
 // launch, never a merge.
-import type { Log, Settings } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
+import type { Log, Settings } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
 import type { History } from './release-git.ts';
 import { titleOf, type Target } from './release-gate.ts';
 import { runsOf } from './release-road.ts';

@@ -5,7 +5,7 @@ import type { Env } from '../../../packages/factory/src/contract/ports.ts';
 import { EMPTY } from '../../../packages/factory/src/front/empty.ts';
 import { roView } from '../../../packages/factory/src/front/phone.ts';
 import { Asked, questionPart } from '../../../packages/factory/src/front/questions.ts';
-import { journeyOf } from '../../../packages/factory/src/jobs/journey.ts';
+import { journeyOf } from '../../../packages/upkeep/src/jobs/journey.ts';
 import { at, events, factory, more, settings, T0, type At } from '../../../packages/factory/src/testing/words-factory.ts';
 import { agentsView, type ViewDeps } from '../../../packages/factory/src/work/views.ts';
 import { CARD_WORD } from '../../../packages/protocol/src/index.ts';

@@ -1,5 +1,5 @@
 // What git says about the commits of a release. A commit never changes, so each answer is asked for once.
-import { git, type Run } from '../effects/run.ts';
+import { git, type Run } from '../../../factory/src/effects/run.ts';
 
 /** `side`: the commits that came in by this merge. `empty`: a merge that changes nothing. */
 export type Commit = { sha: string; title: string; items: string[]; empty: boolean; side: string[] };

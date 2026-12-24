@@ -2,12 +2,12 @@
 // the test site. By itself starts only what the settings ask for: the test site where they name its workflow, a release
 // where `release.auto` is set (release-auto.ts).
 import { join } from 'node:path';
-import type { Answer, Caller, Command, Doer, Env, Observed, Observer } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
-import { GithubWrites } from '../effects/github.ts';
-import type { Run as Exec } from '../effects/run.ts';
+import type { Answer, Caller, Command, Doer, Env, Observed, Observer } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
+import { GithubWrites } from '../../../factory/src/effects/github.ts';
+import type { Run as Exec } from '../../../factory/src/effects/run.ts';
+import { mergeBlocks } from '../../../factory/src/jobs/merge.ts';
 import { journeyOf, prepare } from './journey.ts';
-import { mergeBlocks } from './merge.ts';
 import { Passphrase } from './passphrase.ts';
 import { autoRound, daysOf, takenBack, waitsForClick } from './release-auto.ts';
 import { blockersOf, buildsOf, gateOf, propose, recordOf, targetOf, type Change, type Proposal, type Target } from './release-gate.ts';

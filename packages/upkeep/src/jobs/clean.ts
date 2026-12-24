@@ -3,9 +3,9 @@
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import type { Clock, Doer, Effects, Log, Observed, Observer, RepoSettings } from '../contract/ports.ts';
+import type { Clock, Doer, Effects, Log, Observed, Observer, RepoSettings } from '../../../factory/src/contract/ports.ts';
 import { dropBranch, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
-import { git, type Run } from '../effects/run.ts';
+import { git, type Run } from '../../../factory/src/effects/run.ts';
 import { Leftovers } from './clean-left.ts';
 import { heldNow, PROC, RepoRead, sessionFolder, sessionFolders, sessionsNow, tempFolder, tempFolders, type BranchRow, type Held, type TreeRow } from './clean-read.ts';
 import { branchVerdict, LIMITS, PLAIN, sessionVerdict, sizeGb, tempVerdict, treeVerdict, under, type Limits, type TempFolder, type Verdict } from './clean-rules.ts';

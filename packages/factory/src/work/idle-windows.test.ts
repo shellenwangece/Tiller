@@ -8,6 +8,7 @@ import type { EventIn } from '../contract/events.ts';
 import type { Effects } from '../contract/ports.ts';
 import { run } from '../effects/run.ts';
 import { start, type Makers } from '../main.ts';
+import { upkeep } from '../../../upkeep/src/index.ts';
 import { partOf } from '../outside/index.ts';
 import { Reader } from '../outside/outside.ts';
 import { idleNow } from '../state/decide.ts';
@@ -46,7 +47,7 @@ test('nothing holds the first dispatch round: a ready card is taken at the start
   log.close();
   const makers: Makers = { work: (o) => makeWork(o), state: (env) => makeState(env), outside: (env) => {
     const reader = new Reader({ log: env.log, clock: env.clock, settings: env.settings, home: env.home, fault: env.fault, machine: 'here' });
-    return { outside: reader, part: partOf(env, reader) };
+    return { outside: reader, part: partOf(env, reader, upkeep) };
   } };
   // not live: what it would start is stored, and nothing runs
   const running = await start({ home, factory: { id: 'f1', name: 'f', dir }, port: 0, version: 'test', makers });

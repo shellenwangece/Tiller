@@ -1,9 +1,9 @@
 // The version line (REQ-651): where the four versions stand, and the cards between them, on real git with a stand-in GitHub.
 import { expect, test } from 'vitest';
 import { roView } from '../../../packages/factory/src/front/phone.ts';
-import { stand } from '../../../packages/factory/src/jobs/testing/release.ts';
-import { versionsOf } from '../../../packages/factory/src/jobs/versions.ts';
 import { desk, phone } from '../../../packages/ui/src/testing/pages.tsx';
+import { stand } from '../../../packages/upkeep/src/jobs/testing/release.ts';
+import { versionsOf } from '../../../packages/upkeep/src/jobs/versions.ts';
 import { SPAWN_TIMEOUT } from '../../test-setup/timeouts.ts';
 
 test('accepted cards not in main are ready, not tonight; those on the test site are being accepted, the merged rest is queued; both pages count the rows they show', { timeout: SPAWN_TIMEOUT }, async () => {

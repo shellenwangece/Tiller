@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../tools/test-setup/temp-root.ts';
 import type { Run } from './effects/run.ts';
 import { start, type Makers } from './main.ts';
+import { upkeep } from '../../upkeep/src/index.ts';
 import { partOf } from './outside/index.ts';
 import { Reader } from './outside/outside.ts';
 import { EventLog } from './state/log.ts';
@@ -65,7 +66,7 @@ test('a round of a copy of a live home stops no process, runs no command that ch
   // the reading process is not started: it only reads
   const makers: Makers = { work: (o) => makeWork(o), state: (env) => makeState(env), outside: (env) => {
     const reader = new Reader({ log: env.log, clock: env.clock, settings: env.settings, home: env.home, fault: env.fault, machine: 'here' });
-    return { outside: reader, part: partOf(env, reader) };
+    return { outside: reader, part: partOf(env, reader, upkeep) };
   } };
   const running = await start({ home, factory: { id: 'f1', name: 'f', dir: join(home, 'factories/f1') }, port: 0, version: 'test', makers, live: true, restart: () => undefined });
   try {

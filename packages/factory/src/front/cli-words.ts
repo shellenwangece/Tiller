@@ -108,10 +108,3 @@ export function helpText(version: string, one?: string): string {
   const lines = (name: string): string[] => (HELP[name] ?? []).flatMap(([words, what]) => [`  ${name} ${words}`.trimEnd(), `      ${what}`]);
   return one ? `usage: tiller ${one}\n${lines(one).join('\n')}` : `tiller ${version}\n\nusage: tiller <command> [options]   (--factory F when the home has several)\n\n${Object.keys(HELP).flatMap(lines).join('\n')}`;
 }
-/** Commands of the Tiller before this one, and what does their work now. */
-export const GONE: Record<string, string> = {
-  coordinator: 'Tiller starts no model to decide anything: `tiller inbox wait` shows what waits for a person',
-  rebuild: 'every state is read from the log at once: there is no cache to rebuild', replay: 'every state is derived from the log',
-  claude: 'Tiller starts the sessions itself and needs no hooks in others', route: 'the lines of the page are one data file', e2e: 'the nightly runs are read by themselves', node: 'the machines are asked over ssh, nothing runs on them', observe: 'the readers run all the time', github: 'the readers run all the time',
-  token: 'nothing sends facts from outside any more', 'main-check': 'the landing tool checks main (pnpm land)', 'run-attempt': 'workers are systemd units', takeover: 'the Tiller before this one is gone, and there is no way back to it', accuracy: 'one source per state; the daily comparison is on the page', legacy: 'the old board is read only', shadow: 'the old board is read only',
-};

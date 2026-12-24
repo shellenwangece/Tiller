@@ -5,9 +5,9 @@ import { existsSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import { waitFor } from '../../../../tools/test-setup/wait.ts';
-import { alarms } from '../alerts/alarms.ts';
-import { Unsure, type Env } from '../contract/ports.ts';
-import { GithubWrites } from '../effects/github.ts';
+import { alarms } from '../../../factory/src/alerts/alarms.ts';
+import { Unsure, type Env } from '../../../factory/src/contract/ports.ts';
+import { GithubWrites } from '../../../factory/src/effects/github.ts';
 import{ liveRoad, runsOf } from './release-road.ts';
 import { PASS, stand } from './testing/release.ts';
 
@@ -408,7 +408,7 @@ function killedInTheMiddle(log: Awaited<ReturnType<typeof stand>>['log'], kind: 
   const file = (f: string): string => new URL(f, import.meta.url).href;
   const mark = `${db}.sent`;
   const script = `import { writeFileSync } from 'node:fs';
-    const { EventLog } = await import('${file('../state/log.ts')}'); const { EffectPort } = await import('${file('../effects/port.ts')}');
+    const { EventLog } = await import('${file('../../../factory/src/state/log.ts')}'); const { EffectPort } = await import('${file('../../../factory/src/effects/port.ts')}');
     const port = new EffectPort(new EventLog(${JSON.stringify(db)}, { now: () => '${at}' }), 'live');
     port.register({ '${kind}': () => { ${sent ? `writeFileSync(${JSON.stringify(mark)}, 'x'); ` : ''}process.kill(process.pid, 'SIGKILL'); return new Promise(() => {}); } });
     setInterval(() => 0, 1000);

@@ -3,9 +3,9 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Observed } from '../contract/ports.ts';
+import type { Observed } from '../../../factory/src/contract/ports.ts';
 import { signal, stopContainer } from '../effects/clean.ts';
-import { loop } from '../outside/loop.ts';
+import { loop } from '../../../factory/src/outside/loop.ts';
 import type { CleanDeps } from './clean.ts';
 import { alive, got, openFiles, PROC, quiet, sessionsNow, uid, type Got } from './clean-read.ts';
 import { under } from './clean-rules.ts';

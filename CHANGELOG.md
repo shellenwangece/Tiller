@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Release, nightly tests and cleaning are a package of their own, `packages/upkeep`, and behave as before (REQ-712). The server's code shrank by 2,968 lines (19,914 to 16,946, tests not counted). A command of the Tiller before this one is now an unknown command, without a note on what replaced it.
 - Tiller's scheduled tasks run from one timer (REQ-710): each when something it reads changes or a time of its own is due, and at the latest after a slow repair run, so a lost notice stops nothing for good. An idle Tiller wakes for them far less often.
 - Tiller starts no model to decide anything (REQ-699): the turns of the coordinator it started, their panel and `tiller coordinator` are gone, and what waits stands in the inbox. `card ask --then 'go|drop'` says beforehand what a choice does. A model starts for a builder, a verifier or a review only, refused from anywhere else while Tiller runs; the cost view counts review and control apart from the work of cards.
 

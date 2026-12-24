@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import type { Env, Outside, Part } from '../contract/ports.ts';
 import { memberOf, projectFinder } from '../contract/projects.ts';
 import type { Shapes } from '../contract/shapes.ts';
-import { makeJobs } from '../jobs/index.ts';
+import { makeJobs, type Addon } from '../jobs/index.ts';
 import { CostViews } from './cost.ts';
 import { Reader } from './outside.ts';
+import { startReader } from './read.ts';
 import { OutsideSettings } from './settings.ts';
 import { outsideViews } from './views.ts';
 import { cardsOfSessions } from './whose.ts';
@@ -16,13 +17,14 @@ const COST = ['cost', 'cockpit.tokens', 'cockpit.overhead_pct', 'cockpit.overhea
 
 type Inside = Omit<Env, 'outside'>;
 
-export function makeOutside(env: Inside): { outside: Outside; part: Part; close(): Promise<void> } {
-  const reader = new Reader({ log: env.log, clock: env.clock, settings: env.settings, home: env.home, fault: env.fault, machine: hostname(), withheld: env.effects?.mode === 'withheld' });
+export function makeOutside(env: Inside, addon?: Addon): { outside: Outside; part: Part; close(): Promise<void> } {
+  const script = addon?.reader;
+  const reader = new Reader({ log: env.log, clock: env.clock, settings: env.settings, home: env.home, fault: env.fault, machine: hostname(), withheld: env.effects?.mode === 'withheld', ...(script ? { start: () => startReader(script) } : {}) });
   reader.open();
-  return { outside: reader, part: partOf(env, reader), close: async () => reader.close() };
+  return { outside: reader, part: partOf(env, reader, addon), close: async () => reader.close() };
 }
 
-export function partOf(env: Inside, reader: Reader): Part {
+export function partOf(env: Inside, reader: Reader, addon?: Addon): Part {
   const base = { log: env.log, reader, now: () => Date.parse(env.clock.now()) };
   /** `settings.outside` is a new object when the file changed. */
   let made: { from: unknown; front: unknown; views: Pick<Shapes, (typeof OUTSIDE)[number]> extends infer S ? { [K in keyof S]: () => S[K] } : never; cost: CostViews } | undefined;
@@ -36,6 +38,7 @@ export function partOf(env: Inside, reader: Reader): Part {
   };
   const views = [...OUTSIDE.map((k) => [k, () => now().views[k]()]), ...COST.map((k) => [k, () => now().cost.views()[k]])];
   const jobs = makeJobs(env, reader);
+  const more = addon?.jobs(env, reader);
   /** The same views with only what belongs to one project. */
   const of = (project: string): Part['views'] => {
     const view = <K extends (typeof OUTSIDE)[number]>(k: K) => () => {
@@ -44,7 +47,7 @@ export function partOf(env: Inside, reader: Reader): Part {
     };
     return {
       ...(Object.fromEntries(OUTSIDE.map((k) => [k, view(k)])) as Part['views']),
-      ...jobs.of(project),
+      ...more?.of(project),
       // the history of the live sessions agrees with their number
       'cockpit.trend30': () => {
         const find = projectFinder(env.log, env.settings);
@@ -54,5 +57,11 @@ export function partOf(env: Inside, reader: Reader): Part {
       },
     };
   };
-  return { name: 'outside', ...jobs, of, views: { ...(Object.fromEntries(views) as Part['views']), ...jobs.views }, rounds: [...jobs.rounds, { name: 'arrivals', every_ms: 5 * 60_000,limit_ms: 30 * 60_000,on: ['build', 'pull'], run: () => reader.arrivals() }] };
+  return {
+    name: 'outside', ...more, of,
+    views: { ...(Object.fromEntries(views) as Part['views']), ...more?.views },
+    doers: { ...more?.doers, ...jobs.doers },
+    observers: { ...more?.observers, ...jobs.observers },
+    rounds: [...(more?.rounds ?? []), ...jobs.rounds, { name: 'arrivals', every_ms: 5 * 60_000, limit_ms: 30 * 60_000, on: ['build', 'pull'], run: () => reader.arrivals() }],
+  };
 }

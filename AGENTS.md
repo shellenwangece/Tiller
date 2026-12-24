@@ -7,7 +7,7 @@
 
 ## Boundaries (`pnpm lint:boundaries` enforces them)
 
-- The server is `packages/factory`. Outbound calls only from `src/outside/` and `src/effects/`; only `src/effects/` changes anything outside.
+- The server is `packages/factory`. Outbound calls only from `src/outside/` and `src/effects/`; only `src/effects/` changes anything outside. Release, nightly tests and cleaning are `packages/upkeep`; the server imports it in `makers.ts` and `cli.ts` only.
 - `packages/protocol` is pure: no `Date.now()`.
 - `packages/ui` formats readouts; it never computes a number.
 - The log is append-only. Never write code that updates or deletes an event.

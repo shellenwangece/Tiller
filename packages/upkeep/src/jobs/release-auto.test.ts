@@ -2,10 +2,10 @@
 import { describe, expect, test } from 'vitest';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import { waitFor } from '../../../../tools/test-setup/wait.ts';
-import { alarms } from '../alerts/alarms.ts';
-import type { Env } from '../contract/ports.ts';
-import { run } from '../effects/run.ts';
-import { releaseIsYours } from '../front/questions.ts';
+import { alarms } from '../../../factory/src/alerts/alarms.ts';
+import type { Env } from '../../../factory/src/contract/ports.ts';
+import { run } from '../../../factory/src/effects/run.ts';
+import { releaseIsYours } from '../../../factory/src/front/questions.ts';
 import { nightlyPassed } from './release-auto.ts';
 import { History } from './release-git.ts';
 import { stand } from './testing/release.ts';

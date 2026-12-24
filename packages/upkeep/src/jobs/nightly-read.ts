@@ -2,9 +2,9 @@
 // reports it left. A test is its file and its full title.
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DataIn, EventIn } from '../contract/events.ts';
-import { NoAnswer, Refused } from '../outside/net.ts';
-import { run as realRun } from '../outside/read.ts';
+import type { DataIn, EventIn } from '../../../factory/src/contract/events.ts';
+import { NoAnswer, Refused } from '../../../factory/src/outside/net.ts';
+import { run as realRun } from '../../../factory/src/outside/read.ts';
 
 const API = 'https://api.github.com';
 const JOBS = { e2e: 'E2E suite', db: 'DB tests' };

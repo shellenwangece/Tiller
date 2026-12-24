@@ -1,8 +1,8 @@
 // The gate of a release: which build of the test site goes to production, what it carries and whose that is, and what is
 // proven about it. Everything in the range ships: there is no way to leave a commit out.
 import { matchesGlob } from 'node:path';
-import type { Log, Settings } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
+import type { Log, Settings } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
 import type { Commit, History, Range } from './release-git.ts';
 import type { JobSettings } from './settings.ts';
 

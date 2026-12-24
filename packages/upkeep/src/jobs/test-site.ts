@@ -1,7 +1,7 @@
 // The next deploy of the test site: the newest merge with green checks, when nobody verifies there, not sooner than 15 minutes
 // after the last one, and never a commit whose deploy failed.
-import type { Log } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
+import type { Log } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
 import { buildsOf, checksOn, titleOf, type Target } from './release-gate.ts';
 
 type Site = NonNullable<Shapes['cockpit.release_pipeline']>['test_site'];

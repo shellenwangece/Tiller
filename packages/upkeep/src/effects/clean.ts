@@ -2,7 +2,7 @@
 // and a branch that is checked out. Whether a thing may go is asked right before, in jobs/clean.ts.
 import { chmod, lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { git, must, type Run } from './run.ts';
+import { git, must, type Run } from '../../../factory/src/effects/run.ts';
 
 /** Never by force. `unlock`: the process that locked it is gone. */
 export async function dropTree(run: Run, o: { repo: string; path: string; unlock: boolean }): Promise<void> {

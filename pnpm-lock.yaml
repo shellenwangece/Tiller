@@ -255,6 +255,12 @@ importers:
         specifier: ^8.4.4
         version: 8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
 
+  packages/upkeep:
+    dependencies:
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
+
   packages/world: {}
 
   tools/design-check: {}

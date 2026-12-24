@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../tools/test-setup/temp-root.ts';
 import { waitFor } from '../../../tools/test-setup/wait.ts';
+import { upkeep } from '../../upkeep/src/index.ts';
 import { refused } from './effects/model-gate.ts';
 import { run } from './effects/run.ts';
 import { systemd } from './effects/units.ts';
@@ -34,7 +35,7 @@ const real: Makers = {
   // the reading process is not started: it is a program of its own
   outside: (env) => {
     const reader = new Reader({ log: env.log, clock: env.clock, settings: env.settings, home: env.home, fault: env.fault, machine: 'here' });
-    return { outside: reader, part: partOf(env, reader) };
+    return { outside: reader, part: partOf(env, reader, upkeep) };
   },
 };
 

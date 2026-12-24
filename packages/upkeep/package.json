@@ -1,0 +1,16 @@
+{
+  "name": "@tiller/upkeep",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "build": "echo no build for @tiller/upkeep"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  }
+}

@@ -11,6 +11,8 @@ describe('boundaries', () => {
   });
   test('packages import only downwards', () => {
     expect(rules('packages/protocol/src/x.ts', "import { a } from '@tiller/ui';")).toContain('package-direction');
+    expect(rules('packages/factory/src/jobs/x.ts', "import { a } from '../../../upkeep/src/index.ts';")).toContain('package-direction');
+    expect(rules('packages/factory/src/makers.ts', "import { a } from '../../upkeep/src/index.ts';")).toEqual([]);
     expect(rules('packages/world/src/x.ts', "import { a } from '@tiller/protocol';")).toContain('package-direction');
     expect(rules('packages/ui/src/x.ts', "import { a } from '@tiller/protocol';")).toEqual([]);
   });

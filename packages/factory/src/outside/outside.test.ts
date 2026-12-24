@@ -12,6 +12,7 @@ import { waitFor } from '../../../../tools/test-setup/wait.ts';
 import type { DataIn, EventIn } from '../contract/events.ts';
 import type { Env, Reading, Settings } from '../contract/ports.ts';
 import { EventLog } from '../state/log.ts';
+import { upkeep } from '../../../upkeep/src/index.ts';
 import { makeOutside, partOf } from './index.ts';
 import { branches, Builds } from './local.ts';
 import { Reader } from './outside.ts';
@@ -57,7 +58,7 @@ function setup() {
   const reader = new Reader(options);
   open.push(reader, log);
   const take = (events: EventIn[], s = now, more: Partial<Reading> = {}): void => ((now = Math.max(now, s)), reader.take({ source: 's', asked_at: time(s), answered_at: time(s), late_ms: 0, ok: true, events, ...more }));
-  const part = partOf({ log, clock: options.clock, home: options.home, settings: options.settings } as unknown as Env, reader);
+  const part = partOf({ log, clock: options.clock, home: options.home, settings: options.settings } as unknown as Env, reader, upkeep);
   return { log, reader, take, children, faults, options, part, at: (s: number) => (now = s) };
 }
 const pull = (more: Partial<DataIn<'pull'>> = {}, at?: string, ref = 'acme/web#1'): EventIn => ({ kind: 'pull', ref, ...(at ? { at } : {}), data: { repo: ref.split(/[#:]/)[0] as string, state: 'open', head: sha('a'), base: 'main', branch: 'a-1-1', cards: [], ...more } });
@@ -298,7 +299,7 @@ describe('the process', () => {
   test('the real one starts, reads this machine and ends with us',{ timeout: SPAWN_TIMEOUT }, async () => {
     const { log, options, faults } = setup();
     const settings = { ...SETTINGS, repos: [], outside: { agents: { claude_code: false, codex: false } } } as unknown as Settings;
-    const { outside: reader, close } = makeOutside({ ...options, settings, home: makeTemp('reader') } as unknown as Env);
+    const { outside: reader, close } = makeOutside({ ...options, settings, home: makeTemp('reader') } as unknown as Env, upkeep);
     open.unshift({ close: () => void close() });
     await waitFor(() => log.all(`SELECT ref FROM event WHERE ref LIKE 'machine:%'`).length > 0);
     expect(await reader.ask('nothing', 30_000)).toMatchObject({ ok: false, error: 'no such source: nothing' });
@@ -469,7 +470,7 @@ describe('what the pages get', () => {
   });
   test('steering and reviewing are accounts of their own: a turn of the coordinator that starts nobody is no session without a card', () => {
     const { log, take, at, options, reader } = setup();
-    const part = partOf({ log, clock: options.clock, home: '/none', settings: { ...options.settings, front: { coordinator: { cwd: '/w' } } } } as unknown as Env, reader);
+    const part = partOf({ log, clock: options.clock, home: '/none', settings: { ...options.settings, front: { coordinator: { cwd: '/w' } } } } as unknown as Env, reader, upkeep);
     const use = (ref: string, s: number, cwd = '/w'): EventIn[] => [{ kind: 'session', ref: `claude-code:${ref}`, at: time(s), data: { tool: 'claude-code', cwd } }, { kind: 'usage', ref: `claude-code:${ref}`, at: time(s), src: ref, data: { tool: 'claude-code', input: 1, output: 1, cache_read: 0, cache_create: 0, calls: 1, usd: 1 } }];
     at(1200);
     for (const [phase, s] of [['started', 100], ['ended', 200]] as const) log.append({ kind: 'turn', ref: 'turn-1', at: time(s), data: { phase } });

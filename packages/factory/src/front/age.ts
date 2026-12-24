@@ -7,7 +7,7 @@ import { join, relative, resolve } from 'node:path';
 import type { Age } from './wire.ts';
 
 export const UI_INPUTS = ['packages/ui/src', 'packages/ui/index.html', 'packages/ui/vite.config.ts', 'packages/ui/phone-app.ts', 'packages/world/src', 'packages/world/assets', 'packages/protocol/src'];
-const CODE_INPUTS = ['packages/factory/src', 'packages/protocol/src'];
+const CODE_INPUTS = ['packages/factory/src', 'packages/upkeep/src', 'packages/protocol/src'];
 
 export class SourceHash {
   private mark = '';

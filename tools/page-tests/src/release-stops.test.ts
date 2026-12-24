@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { roView } from '../../../packages/factory/src/front/phone.ts';
 import { questionPart, releaseIsYours } from '../../../packages/factory/src/front/questions.ts';
-import { PASS, stand } from '../../../packages/factory/src/jobs/testing/release.ts';
+import { PASS, stand } from '../../../packages/upkeep/src/jobs/testing/release.ts';
 import { phone } from '../../../packages/ui/src/testing/pages.tsx';
 import { SPAWN_TIMEOUT } from '../../test-setup/timeouts.ts';
 import { waitFor } from '../../test-setup/wait.ts';

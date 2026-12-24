@@ -27,7 +27,11 @@ const ALLOWED_DEPS: Record<string, string[]> = {
   world: [],
   ui: ['protocol', 'world'],
   factory: ['protocol'],
+  upkeep: ['protocol', 'factory'],
 };
+
+/** The files of the core that put a part of its own in (REQ-712); the rest of it knows none. */
+const COMPOSITION_ROOTS = ['packages/factory/src/makers.ts', 'packages/factory/src/cli.ts'];
 
 /** The server is one package: its folders have the limits. */
 const FACTORY_MAY: Record<string, RegExp> = {
@@ -75,6 +79,7 @@ export function checkFile(rel: string, text: string): Violation[] {
   const info = classify(rel);
   if (!info) return v;
   const { pkg, isTest } = info;
+  const isServer = pkg === 'factory' || pkg === 'upkeep';
   const add = (line: number, rule: string, message: string) => v.push({ file: rel, line, rule, message });
   const code = stripComments(text);
   const lines = code.split('\n');
@@ -93,10 +98,13 @@ export function checkFile(rel: string, text: string): Violation[] {
     if (pkg === 'factory' && b.startsWith('.') && posix.join(posix.dirname(rel), b).startsWith('packages/ui/')) {
       add(line, 'package-direction', `\`factory\` imports nothing of \`ui\`: "${spec}"; shapes both read are in \`protocol\``);
     }
+    if (pkg === 'factory' && !isTest && !COMPOSITION_ROOTS.includes(rel) && b.startsWith('.') && posix.join(posix.dirname(rel), b).startsWith('packages/upkeep/')) {
+      add(line, 'package-direction', `the core imports nothing of \`upkeep\` outside ${COMPOSITION_ROOTS.join(' and ')}: "${spec}"`);
+    }
 
     const isNetwork = NETWORK_MODULES.includes(b);
     const isHttpImport = b === 'http';
-    if (!factoryMay('network', rel) && !(pkg === 'factory' && isTest) && (isNetwork || (isHttpImport && !factoryMay('serve', rel)))) {
+    if (!factoryMay('network', rel) && !(isServer && isTest) && (isNetwork || (isHttpImport && !factoryMay('serve', rel)))) {
       add(line, 'network-outside-only', `only \`factory/src/outside\` and \`effects\` make outbound calls; "${spec}" is a network module`);
     }
 
@@ -111,7 +119,7 @@ export function checkFile(rel: string, text: string): Violation[] {
   // only browser connections. The page on the phone's address (REQ-537) is a file without a server behind it: its
   // script asks for that same file again.
   const uiStream = rel === 'packages/ui/src/stream.ts' || rel === 'packages/ui/src/readonly/phone-client.js';
-  if (!factoryMay('network', rel) && !(pkg === 'factory' && isTest)) {
+  if (!factoryMay('network', rel) && !(isServer && isTest)) {
     lines.forEach((l, i) => {
       for (const re of NETWORK_GLOBALS) {
         if (factoryMay('own', rel) && re.source.includes('fetch')) continue;

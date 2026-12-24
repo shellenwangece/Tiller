@@ -54,7 +54,6 @@ describe('tiller', { timeout: SPAWN_TIMEOUT }, () => {
     expect((await tiller(home, ['status', '--lang', 'en'])).out).toMatch(/^daemon runs · data of .*\nAgent working 0\nNeeds you 0\n/);
     expect((await tiller(home, ['status', 'REQ-1'])).out).toContain('待开工');
     expect((await tiller(home, ['drive'])).out).toContain('dispatch on (shadow), ceiling 3');
-    expect((await tiller(home, ['coordinator'])).out).toContain('Tiller starts no model');
   });
 
   test('over a restart a command waits, and is done once', async () => {
@@ -87,11 +86,11 @@ describe('tiller', { timeout: SPAWN_TIMEOUT }, () => {
     expect(await tiller(home, ['login', 'end'])).toEqual({ code: 0, out: 'signed out 1 browser(s)\n' });
   });
 
-  test('a live home refuses what writes without the flag; what is no more says what does its work', async () => {
+  test('a live home refuses what writes without the flag; a command of the Tiller before this one is unknown', async () => {
     takeLive(home);
     expect(await tiller(home, ['card', 'drop', 'REQ-1', '--reason', 'x'])).toMatchObject({ code: 2, out: expect.stringContaining('--i-know-this-is-live') as string });
     expect((await tiller(home, ['status', 'REQ-1'])).code).toBe(1);
-    expect(await tiller(home, ['takeover', 'status'])).toMatchObject({ code: 2, out: expect.stringContaining('no way back') as string });
+    expect(await tiller(home, ['takeover', 'status'])).toMatchObject({ code: 2, out: expect.stringContaining('unknown command: takeover') as string });
     expect((await tiller(home, ['up', '--help'])).out).toContain('usage: tiller up');
     expect((await tiller(home, ['nonsense'])).code).toBe(2);
     expect(await tiller(home, ['card', 'new'])).toMatchObject({ code: 2 });

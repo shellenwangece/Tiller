@@ -1,8 +1,8 @@
 // The road of a release: pull request, its checks, the merge, the start of the deploy, the build, and the version seen in
 // production. Each stage is an event, so the page shows where it stands and a second try knows what is done.
-import { Unsure, type Log, type Outside } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
-import type { GithubWrites } from '../effects/github.ts';
+import { Unsure, type Log, type Outside } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
+import type { GithubWrites } from '../../../factory/src/effects/github.ts';
 
 export const STAGES = ['pr', 'pr_ci', 'merge', 'trigger', 'build', 'rocket'] as const;
 export type Stage = (typeof STAGES)[number];

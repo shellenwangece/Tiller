@@ -6,8 +6,6 @@ import { createInterface } from 'node:readline';
 import type { EventIn } from '../contract/events.ts';
 import type { Reading } from '../contract/ports.ts';
 import { guardModelStarts } from '../effects/model-gate.ts';
-import { readNightly } from '../jobs/nightly-read.ts';
-import { JobSettings } from '../jobs/settings.ts';
 import { Github } from './github.ts';
 import { branches, Builds, inOrigin, localJobs, ownHeads, serverHeads } from './local.ts';
 import { machineJobs } from './machines.ts';
@@ -70,7 +68,10 @@ export function keep(j: Job, out: (l: Line) => void, limit_ms = JOB_LIMIT_MS): (
   };
 }
 
-export function readings(s: Start): { jobs: Job[]; one: (q: Question) => Promise<EventIn[]> } {
+/** A question a part beside the core answers in this process; undefined: not one of its own. */
+export type Ask = (q: Question, o: { settings: Start['settings']; home: string; json: <T>(url: string) => Promise<T> }) => Promise<EventIn[]> | undefined;
+
+export function readings(s: Start, asks: Ask[] = []): { jobs: Job[]; one: (q: Question) => Promise<EventIn[]> } {
   const o = s.settings;
   const token = ghToken();
   const auth = async (): Promise<Record<string, string>> => ({ authorization: `Bearer ${await token()}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' });
@@ -99,8 +100,10 @@ export function readings(s: Start): { jobs: Job[]; one: (q: Question) => Promise
   } });
   const one = async (q: Question): Promise<EventIn[]> => {
     if (q.build) return builds.arrived(q.source.slice(8), q.repo ?? '', q.build, q.merges ?? []);
-    const night = o.github.nightly && q.source === `nightly:${String(o.github.nightly.repo)}` ? JobSettings.parse(o).github.nightly : undefined;
-    if (night) return readNightly({ ...night, tests: q.tests ?? [], runs: q.runs ?? [] }, { json: (url) => api.json({ url }), dir: join(s.home, 'nightly-reports') });
+    for (const ask of asks) {
+      const answer = ask(q, { settings: o, home: s.home, json: (url) => api.json({ url }) });
+      if (answer) return answer;
+    }
     const pull = /^pull:([\w.-]+\/[\w.-]+)([#:].+)$/.exec(q.source);
     const repo = repos.find((r) => r.repo === pull?.[1]);
     const local = pull && s.repos.find((r) => r.local && r.id === pull[1]);
@@ -113,12 +116,12 @@ export function readings(s: Start): { jobs: Job[]; one: (q: Question) => Promise
   return { jobs, one };
 }
 
-function main(): void {
+export function main(asks: Ask[] = []): void {
   guardModelStarts();
   const out = (l: Line): void => void process.stdout.write(`${JSON.stringify(l)}\n`);
   let one: ReturnType<typeof readings>['one'] | undefined;
   const begin = (s: Start): void => {
-    const made = readings(s);
+    const made = readings(s, asks);
     one = made.one;
     // not all at the same moment
     made.jobs.forEach((j, i) => setTimeout(() => keep(j, out), i * 150));

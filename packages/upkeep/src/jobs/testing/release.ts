@@ -3,12 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTemp } from '../../../../../tools/test-setup/temp-root.ts';
-import type { EventIn } from '../../contract/events.ts';
-import type { Caller, Outside, Settings } from '../../contract/ports.ts';
-import { EffectPort } from '../../effects/port.ts';
-import { run } from '../../effects/run.ts';
-import { Asked } from '../../front/questions.ts';
-import { EventLog } from '../../state/log.ts';
+import type { EventIn } from '../../../../factory/src/contract/events.ts';
+import type { Caller, Outside, Settings } from '../../../../factory/src/contract/ports.ts';
+import { EffectPort } from '../../../../factory/src/effects/port.ts';
+import { run } from '../../../../factory/src/effects/run.ts';
+import { Asked } from '../../../../factory/src/front/questions.ts';
+import { EventLog } from '../../../../factory/src/state/log.ts';
 import { Releases } from '../release.ts';
 import { JobSettings } from '../settings.ts';
 

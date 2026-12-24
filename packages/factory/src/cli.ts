@@ -9,7 +9,7 @@ import { sharedRepo, shownName, type Project } from './contract/projects.ts';
 import type { Shapes } from './contract/shapes.ts';
 import { cmdCard, cmdGoal, textOf } from './front/cli-card.ts';
 import { cmdDecision } from './front/cli-decision.ts';
-import { command, factory, flags, GONE, helpText, NoAnswer, only, Refused, send, Usage, type Call } from './front/cli-words.ts';
+import { command, factory, flags, helpText, NoAnswer, only, Refused, send, Usage, type Call } from './front/cli-words.ts';
 import { alive, factoriesOf, factoryOf, isLive, LIVE_FLAG, pageLang, readJson, readServing, tillerHome, tillerLine, UI_DIR, writeWhole, type Factory } from './front/home.ts';
 import { INBOX_FILE, rowLines, type InboxFile } from './front/rows.ts';
 import { SNAPSHOT_FILE, STATUS_FILE, statusText, stopGate, type GateFile, type StatusFile } from './front/snapshots.ts';
@@ -104,7 +104,7 @@ const COMMANDS: Record<string, { /** Refused on the live home without the flag. 
   factory: { writes: (pos) => pos[0] === 'create' || pos[0] === 'rename', run: async (c) => factories(c) },
   // `add` and `remove` refuse the live home themselves: their dry run changes nothing
   project: { writes: false, run: projects },
-  'release-passphrase': { writes: true, run: async (c) => (await import('./jobs/passphrase.ts')).cmdReleasePassphrase(c.home, c) },
+  'release-passphrase': { writes: true, run: async (c) => (await import('../../upkeep/src/jobs/passphrase.ts')).cmdReleasePassphrase(c.home, c) },
 };
 
 async function inbox(c: Call): Promise<number> {
@@ -337,7 +337,6 @@ async function main(argv: string[]): Promise<number> {
   const c: Call = { home: tillerHome(), pos, opt, log: (s) => console.log(s), err: (s) => console.error(s) };
   if (name === '--version' || name === '-v') return (c.log(VERSION), 0);
   if (name === undefined || ['help', '--help', '-h'].includes(name)) return (c.log(helpText(VERSION, pos[0])), 0);
-  if (Object.hasOwn(GONE, name)) return (c.err(`tiller ${name} is no more: ${GONE[name]}`), 2);
   const cmd = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (!cmd) return (c.err(`unknown command: ${name}\n\n${helpText(VERSION)}`), 2);
   // before anything is read, opened or started

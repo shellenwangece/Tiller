@@ -1,7 +1,7 @@
 // The four versions of the version line on the home pages (REQ-651): production, the release branch, the test site and the
 // test branch, and the cards on the way between them. The cards are the journey's own, so the line and the release agree.
-import type { Log } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
+import type { Log } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
 import { changesOf, newest } from './journey.ts';
 import type { Target } from './release-gate.ts';
 

@@ -70,7 +70,7 @@ A change of money is reviewed once its `blank-shop: PASS` line is there.
 ## The test site
 
 The newest merge on `base` with green checks, not while somebody verifies there, not within 15 minutes of the last deploy,
-never a commit whose deploy failed (`jobs/test-site.ts`). Unlike the old timer it takes only the newest commit: while its
+never a commit whose deploy failed (`packages/upkeep/src/jobs/test-site.ts`). Unlike the old timer it takes only the newest commit: while its
 checks run, it waits and takes no older green one.
 
 ## Switching over

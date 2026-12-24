@@ -6,6 +6,7 @@ import { WAIT_TIMEOUT } from '../../../tools/test-setup/timeouts.ts';
 import type { Settings } from './contract/ports.ts';
 import { newHome } from './front/testing/stand.ts';
 import { start, type Makers } from './main.ts';
+import { upkeep } from '../../upkeep/src/index.ts';
 import { partOf } from './outside/index.ts';
 import { Reader } from './outside/outside.ts';
 import { keep, type Line } from './outside/reader.ts';
@@ -53,7 +54,7 @@ test('every round that never returns once is alerted after its limit, and the ne
   // the reading process is not started
   const makers: Makers = { work: (o) => makeWork(o), state: (env) => makeState(env), outside: (env) => {
     const reader = new Reader({ log: env.log, clock: env.clock, settings: env.settings, home: env.home, fault: env.fault, machine: 'here' });
-    return { outside: reader, part: partOf(env, reader) };
+    return { outside: reader, part: partOf(env, reader, upkeep) };
   } };
   const calls = new Map<string, number>();
   const running = await start({

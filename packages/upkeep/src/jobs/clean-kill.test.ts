@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
-import { EffectPort } from '../effects/port.ts';
-import { run, type Run } from '../effects/run.ts';
-import { EventLog } from '../state/log.ts';
+import { EffectPort } from '../../../factory/src/effects/port.ts';
+import { run, type Run } from '../../../factory/src/effects/run.ts';
+import { EventLog } from '../../../factory/src/state/log.ts';
 import { procStart } from './clean-left.ts';
 import { Cleaner } from './clean.ts';
 import type { CleanSettings } from './settings.ts';
@@ -36,8 +36,8 @@ type Stand = ReturnType<typeof stand>;
  */
 async function killed(s: Stand, args: Record<string, unknown>, after: string): Promise<void> {
   const script = `import { appendFileSync, rmSync } from 'node:fs';
-    const { EventLog } = await import('${file('../state/log.ts')}'); const { EffectPort } = await import('${file('../effects/port.ts')}');
-    const { Cleaner } = await import('${file('./clean.ts')}'); const { run } = await import('${file('../effects/run.ts')}');
+    const { EventLog } = await import('${file('../../../factory/src/state/log.ts')}'); const { EffectPort } = await import('${file('../../../factory/src/effects/port.ts')}');
+    const { Cleaner } = await import('${file('./clean.ts')}'); const { run } = await import('${file('../../../factory/src/effects/run.ts')}');
     const clock = { now: () => new Date().toISOString() };
     const log = new EventLog(${JSON.stringify(s.at('home', 'log.db'))}, clock);
     const effects = new EffectPort(log, 'live');

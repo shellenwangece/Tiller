@@ -1,9 +1,9 @@
 // The results of the nightly tests as cards: one per failing test, kept as long as it fails and closed when the test passes; a
 // flaky test gets one after three flaky nights and loses it after seven clean ones; a suite that went down gets one too.
-import type { EventIn, Stored } from '../contract/events.ts';
-import type { Env } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
-import type { Reader } from '../outside/outside.ts';
+import type { EventIn, Stored } from '../../../factory/src/contract/events.ts';
+import type { Env } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
+import type { Reader } from '../../../factory/src/outside/outside.ts';
 import { plain } from './nightly-read.ts';
 import type { JobSettings } from './settings.ts';
 

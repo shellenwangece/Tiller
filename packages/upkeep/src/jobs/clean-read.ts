@@ -3,8 +3,8 @@
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import type { Log, RepoSettings } from '../contract/ports.ts';
-import type { Ran, Run } from '../effects/run.ts';
+import type { Log, RepoSettings } from '../../../factory/src/contract/ports.ts';
+import type { Ran, Run } from '../../../factory/src/effects/run.ts';
 import { isSession, ruleOf, treeVerdict, under, type Branch, type Done, type Known, type Limits, type SessionFolder, type TempFolder, type TempName, type Tree } from './clean-rules.ts';
 import { roleOf } from './left-rules.ts';
 import type { CleanSettings } from './settings.ts';

@@ -2,10 +2,10 @@
 // the newest build that has nothing unaccepted in it and that the nightly tests passed. A person's no and a release that
 // failed hold it until a person acts. Where `release.rollback` names a workflow, what went out is watched and taken back
 // when it breaks (REQ-582). Each day has one line: what went out, or why nothing did.
-import type { Data, Stored } from '../contract/events.ts';
-import type { Env, Log } from '../contract/ports.ts';
-import type { Shapes } from '../contract/shapes.ts';
-import { buildsOf, checksOn, fits, recordOf,type Proposal, type Target } from './release-gate.ts';
+import type { Data, Stored } from '../../../factory/src/contract/events.ts';
+import type { Env, Log } from '../../../factory/src/contract/ports.ts';
+import type { Shapes } from '../../../factory/src/contract/shapes.ts';
+import { buildsOf, checksOn, fits, recordOf, type Proposal, type Target } from './release-gate.ts';
 import type { History } from './release-git.ts';
 import { runsOf, type Run } from './release-road.ts';
 import type { JobSettings } from './settings.ts';
