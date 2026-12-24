@@ -1,5 +1,5 @@
 // One card, as its page shows it: who is at work, what happened, what it cost and what can be done now.
-import type { AcceptanceRow, TicketEvent, TicketView } from '@tiller/ui/views';
+import type { AcceptanceRow, TicketEvent, TicketView } from '@tiller/protocol/views';
 import { CARD_WORD } from '@tiller/protocol';
 import { STATES, STEP_NAMES, type State } from '../contract/states.ts';
 import { rulingsOf } from '../state/rulings.ts';

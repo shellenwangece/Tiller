@@ -72,8 +72,10 @@ describe('the folders of the server have the limits', () => {
     expect(rules('packages/factory/src/effects/x.ts', "import { spawn } from 'node:child_process';")).toEqual([]);
     expect(rules('packages/factory/src/work/x.ts', "import { spawn } from 'node:child_process';")).toContain('effects-port-only');
   });
-  test('from the pages it takes shapes, never code', () => {
-    expect(rules('packages/factory/src/contract/x.ts', "import type * as V from '@tiller/ui/views';")).toEqual([]);
-    expect(rules('packages/factory/src/contract/x.ts', "import { VIEWS } from '@tiller/ui/views';")).toContain('package-direction');
+  test('the server imports nothing of the pages: no type, not in a test, not by a path', () => {
+    expect(rules('packages/factory/src/contract/x.ts', "import type * as V from '@tiller/ui/views';")).toContain('package-direction');
+    expect(rules('packages/factory/src/front/x.test.ts', "import { phone } from '@tiller/ui/testing';")).toContain('package-direction');
+    expect(rules('packages/factory/src/front/x.ts', "import type { V } from '../../../ui/src/views.ts';")).toContain('package-direction');
+    expect(rules('packages/factory/src/front/x.ts', "import type * as V from '@tiller/protocol/views';")).toEqual([]);
   });
 });

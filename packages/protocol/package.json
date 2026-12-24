@@ -3,6 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts", "./views": "./src/views.ts", "./phone-view": "./src/phone-view.ts" },
   "scripts": { "test": "vitest run --passWithNoTests", "build": "echo no build for @tiller/protocol" }
 }

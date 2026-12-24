@@ -1,7 +1,7 @@
 // The efficiency page: every number with its target, a week of days against the week before, what moves it, and its five worst
 // cases; the hours the agents worked, from their leases; the report of a day. A number nobody could take is not known, never 0.
 import type { Shapes } from '../contract/shapes.ts';
-import type { DailyReport } from '@tiller/ui/views';
+import type { DailyReport } from '@tiller/protocol/views';
 import { ceilingOf } from './idle.ts';
 import { diskFloor } from './disk-floor.ts';
 import { median, r1, type Day } from './days.ts';

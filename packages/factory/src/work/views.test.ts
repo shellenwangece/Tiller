@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import type { AgentsView, TicketView } from '@tiller/ui/views';
+import type { AgentsView, TicketView } from '@tiller/protocol/views';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';

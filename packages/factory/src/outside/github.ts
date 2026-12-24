@@ -2,7 +2,7 @@
 // Pull requests, workflow runs and runners as GitHub has them. One GraphQL question gives every open pull request with its
 // checks, conflicts, labels and comments, so nothing is put together from answers of different moments. GraphQL has a
 // limit of its own; runs and runners are read with ETags, where an unchanged answer is free.
-import type { JobKind } from '@tiller/ui/views';
+import type { JobKind } from '@tiller/protocol/views';
 import type { DataIn, EventIn } from '../contract/events.ts';
 import { cardOf, ciKind } from './job-kind.ts';
 import type { Heads } from './local.ts';

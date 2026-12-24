@@ -1,4 +1,4 @@
-import { VIEWS } from '@tiller/ui/views';
+import { VIEWS } from '@tiller/protocol/views';
 import { expect, test } from 'vitest';
 import { cardsIn, COMMANDS, EFFECT_OWNER, EFFECTS, FILLED_BY, PARTS } from './index.ts';
 

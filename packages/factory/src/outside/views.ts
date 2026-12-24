@@ -1,6 +1,6 @@
 // What the pages show of the world outside: sites, services, machines, GitHub, runners and runs. A reading that did not come,
 // or is too old, is unknown with its reason; the last number is never shown as if it were now.
-import type * as V from '@tiller/ui/views';
+import type * as V from '@tiller/protocol/views';
 import type { Data } from '../contract/events.ts';
 import type { Log, RepoSettings } from '../contract/ports.ts';
 import type { Membership } from '../contract/projects.ts';

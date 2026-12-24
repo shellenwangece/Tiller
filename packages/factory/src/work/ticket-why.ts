@@ -1,5 +1,5 @@
 // The line of a card's page that says why it stands where it stands: the word and the wait of the list it stands in.
-import type { TicketView } from '@tiller/ui/views';
+import type { TicketView } from '@tiller/protocol/views';
 import type { Attempts, Log, Settings } from '../contract/ports.ts';
 import { bucketOf } from '../state/buckets.ts';
 import { placesOf } from '../state/places.ts';

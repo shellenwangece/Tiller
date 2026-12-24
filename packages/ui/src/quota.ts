@@ -1,9 +1,9 @@
 // The quota readouts in words, the same for the control room, the rail and the phone page.
 import type { Readout } from '@tiller/protocol';
+import type { QuotaLeft } from '@tiller/protocol/views';
 import { since } from './format.ts';
 
 type T = (zh: string) => string;
-export type QuotaLeft = { remaining_pct: number; resets_at?: string; model?: string; unused_since?: string };
 
 const LABEL: Record<string, string> = { claude_5h: 'Claude 5h', claude_week: 'Claude 周', codex_5h: 'Codex 5h', codex_week: 'Codex 周' };
 export const quotaLabel = (key: string, model: string | undefined, t: T): string => (LABEL[key] ? t(LABEL[key]) : `${model ?? key.replace(/^claude_week_/, '')} ${t('周')}`);

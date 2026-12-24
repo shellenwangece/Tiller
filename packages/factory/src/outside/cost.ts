@@ -1,5 +1,5 @@
 // Tokens and money of today, the month and the last days, and how much of each plan is left.
-import type * as V from '@tiller/ui/views';
+import type * as V from '@tiller/protocol/views';
 import type { Data } from '../contract/events.ts';
 import type { Log, QuotaValue } from '../contract/ports.ts';
 import type { Readout, Shapes } from '../contract/shapes.ts';

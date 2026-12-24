@@ -1,11 +1,11 @@
 // What stops a release: it waits for the person only when a start would go through, and says why when it does not.
-import { phone } from '@tiller/ui/testing';
 import { describe, expect, test } from 'vitest';
-import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
-import { waitFor } from '../../../../tools/test-setup/wait.ts';
-import { roView } from '../front/phone.ts';
-import { questionPart, releaseIsYours } from '../front/questions.ts';
-import { PASS, stand } from './testing/release.ts';
+import { roView } from '../../../packages/factory/src/front/phone.ts';
+import { questionPart, releaseIsYours } from '../../../packages/factory/src/front/questions.ts';
+import { PASS, stand } from '../../../packages/factory/src/jobs/testing/release.ts';
+import { phone } from '../../../packages/ui/src/testing/pages.tsx';
+import { SPAWN_TIMEOUT } from '../../test-setup/timeouts.ts';
+import { waitFor } from '../../test-setup/wait.ts';
 
 const page = (s: Awaited<ReturnType<typeof stand>>) => questionPart({ log: s.log, clock: { now: () => new Date().toISOString() }, effects: s.effects, asked: s.asked, factory: () => 'f1', releasable: () => releaseIsYours(s.r.pipeline(), s.r.journey()) });
 /** The queue as the page has it, over the gate of this stand. */

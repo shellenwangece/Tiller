@@ -1,15 +1,15 @@
 // Every number that opens something is the number of rows that show (REQ-646): the pages are drawn of a factory's own
 // views, and each number is read from the markup and held against the rows of what it opens.
-import { CARD_WORD } from '@tiller/protocol';
-import { accepted, desk, finished, goalRows, holderRows, layoutOf, phone, sceneOf, stationRows } from '@tiller/ui/testing';
 import { expect, test } from 'vitest';
-import type { Env } from '../contract/ports.ts';
-import { journeyOf } from '../jobs/journey.ts';
-import { at, events, factory, more, settings, T0, type At } from '../testing/words-factory.ts';
-import { agentsView, type ViewDeps } from '../work/views.ts';
-import { EMPTY } from './empty.ts';
-import { roView } from './phone.ts';
-import { Asked, questionPart } from './questions.ts';
+import type { Env } from '../../../packages/factory/src/contract/ports.ts';
+import { EMPTY } from '../../../packages/factory/src/front/empty.ts';
+import { roView } from '../../../packages/factory/src/front/phone.ts';
+import { Asked, questionPart } from '../../../packages/factory/src/front/questions.ts';
+import { journeyOf } from '../../../packages/factory/src/jobs/journey.ts';
+import { at, events, factory, more, settings, T0, type At } from '../../../packages/factory/src/testing/words-factory.ts';
+import { agentsView, type ViewDeps } from '../../../packages/factory/src/work/views.ts';
+import { CARD_WORD } from '../../../packages/protocol/src/index.ts';
+import { accepted, desk, finished, goalRows, holderRows, layoutOf, phone, sceneOf, stationRows } from '../../../packages/ui/src/testing/pages.tsx';
 
 const alert = (id: string, data: Record<string, unknown> = {}, min = -30): At => [min, { kind: 'alert', ref: `card-stuck@${id}`, data: { code: 'card-stuck', on: id, phase: 'lit', text: `stuck ${id}`, evidence: [], ...data } } as At[1]];
 /** Lit, then taken by somebody until a time. */

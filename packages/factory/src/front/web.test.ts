@@ -161,6 +161,26 @@ test('an open page gets every change as a patch, and one that comes back only wh
   other.end();
 });
 
+test('only what a page listens to is made again; another view is made when somebody reads it', async () => {
+  let made = 0;
+  const t = await go({ stand: { views: { patterns: () => (made++, { rows: [] }) } } });
+  const cookie = await t.signIn();
+  const atStart = made;
+  let text = '';
+  const r = request({ host: '127.0.0.1', port: t.port, path: '/api/stream?views=talk', headers: { host: `127.0.0.1:${t.port}`, cookie } }, (res) => {
+    res.setEncoding('utf8').on('data', (c: string) => (text += c)).on('error', () => undefined);
+  });
+  r.on('error', () => undefined);
+  r.end();
+  await waitFor(() => text.includes('event: snapshot'), 'the snapshot');
+  await t.api('/api/talk/post', { cookie, body: { kind: 'message', text: 'a word', request: 'r1' } });
+  await waitFor(() => text.includes('a word'), 'the patch');
+  expect(made).toBe(atStart);
+  expect((await t.cli('views/patterns')).body).toEqual({ rows: [] });
+  expect(made).toBe(atStart + 1);
+  r.destroy();
+});
+
 test('a view that fails keeps what it showed, and the others go on', async () => {
   let broken = false;
   const t = await go({ stand: { views: { patterns: () => { if (broken) throw new Error('no'); return { rows: [] }; }, 'cockpit.lines': () => [{ id: 'web', cards: ['A-1'] }] } } });

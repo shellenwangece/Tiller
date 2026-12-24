@@ -36,10 +36,10 @@ export type Age = 'current' | 'stale' | 'unknown';
 export type ToMain =
   | { t: 'ready'; port: number; phone?: number }
   | { t: 'failed'; code: string | undefined; message: string }
-  /** Somebody reads: make what is behind and send it. */
-  | { t: 'sync'; n: number }
-  /** Open streams: push changes while there are any. */
-  | { t: 'open'; streams: number }
+  /** Somebody reads these views: make those that are behind and send them. */
+  | { t: 'sync'; n: number; views: string[] }
+  /** Open streams, and the views they listen to: changes of those are pushed. */
+  | { t: 'open'; streams: number; want: string[] }
   /** `flag`: WAITS, then exactly one of TAKEN (the main thread runs it) and WITHDRAWN (the caller was told "not taken"). */
   | { t: 'command'; n: number; name: string; body: Record<string, unknown>; who: Caller; flag: Int32Array }
   | { t: 'age'; ui: Age; code: Age; started?: string }

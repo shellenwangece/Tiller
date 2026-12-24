@@ -4,10 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./views": "./src/views.ts",
-    "./phone-view": "./src/readonly/view.ts",
-    "./testing": "./src/testing/pages.tsx"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

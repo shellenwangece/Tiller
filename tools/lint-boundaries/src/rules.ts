@@ -1,4 +1,6 @@
 // Boundary rules of the repository. Pure: takes file text, returns violations.
+import { posix } from 'node:path';
+
 export type Violation = { file: string; line: number; rule: string; message: string };
 
 const NETWORK_MODULES = ['https', 'http2', 'net', 'tls', 'dns', 'dgram', 'undici', 'axios', 'node-fetch', 'got', 'ws', 'cross-fetch', 'superagent'];
@@ -24,7 +26,7 @@ const ALLOWED_DEPS: Record<string, string[]> = {
   protocol: [],
   world: [],
   ui: ['protocol', 'world'],
-  factory: ['protocol', 'ui'],
+  factory: ['protocol'],
 };
 
 /** The server is one package: its folders have the limits. */
@@ -86,7 +88,10 @@ export function checkFile(rel: string, text: string): Violation[] {
       if (target !== pkg && !allowed.includes(target)) {
         add(line, 'package-direction', `package "${pkg}" may not import "@tiller/${target}" (allowed: ${allowed.join(', ') || 'none'})`);
       }
-      if (pkg === 'factory' && target === 'ui' && !isTest && !/^\s*import type /.test(lines[line - 1] ?? '')) add(line, 'package-direction', '`factory` takes only the shapes from `ui`: import type');
+    }
+    // nor by a path around the package name, types and tests included
+    if (pkg === 'factory' && b.startsWith('.') && posix.join(posix.dirname(rel), b).startsWith('packages/ui/')) {
+      add(line, 'package-direction', `\`factory\` imports nothing of \`ui\`: "${spec}"; shapes both read are in \`protocol\``);
     }
 
     const isNetwork = NETWORK_MODULES.includes(b);

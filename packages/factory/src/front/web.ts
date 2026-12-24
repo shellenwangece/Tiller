@@ -94,9 +94,11 @@ export class Web {
   private readonly behind = new Set<string>(VIEWS);
   private readonly pushed = new Map<string, number>();
   private streams = 0;
+  /** The views the open streams listen to. */
+  private wanted = new Set<string>();
   private walking = false;
   private readonly early: Extract<ToMain, { t: 'command' }>[] = [];
-  private readonly syncs: number[] = [];
+  private readonly syncs: Extract<ToMain, { t: 'sync' }>[] = [];
   private readonly running = new Set<Promise<void>>();
   private thread: Worker | undefined;
   private gone: Promise<void> = Promise.resolve();
@@ -136,6 +138,7 @@ export class Web {
         // the page and the health check live there: another one at once, on the same port
         this.o.fault('http thread', new Error('it ended; a new one starts'));
         this.streams = 0;
+        this.wanted.clear();
         setTimeout(() => void (this.stopping || this.listen().catch((e: unknown) => this.o.fault('http thread', e))), 200).unref();
       });
     });
@@ -158,8 +161,10 @@ export class Web {
   }
 
   private hear(m: ToMain): void {
-    if (m.t === 'open') this.streams = m.streams;
-    else if (m.t === 'sync') this.syncs.push(m.n);
+    if (m.t === 'open') {
+      this.streams = m.streams;
+      this.wanted = new Set(m.want);
+    } else if (m.t === 'sync') this.syncs.push(m);
     else if (m.t === 'command') return this.open || this.stopping ? this.take(m) : void this.early.push(m);
     else if (m.t === 'age') {
       this.started ??= m.started;
@@ -178,7 +183,7 @@ export class Web {
 
   // ---- the views ----
 
-  /** Something these views read changed. They are made again soon, one per turn, each at most once in `gapMs`. */
+  /** Something these views read changed. Those somebody listens to are made again soon, one per turn, each at most once in `gapMs`; the others when somebody reads them. */
   changed(views: string[]): void {
     this.forget();
     for (const v of this.o.board.names(views)) this.behind.add(v);
@@ -198,14 +203,20 @@ export class Web {
   }
   /** Does an open page still have to be told something? */
   get waiting(): boolean {
-    return this.walking || !this.open || (this.streams > 0 && this.behind.size > 0);
+    return this.walking || !this.open || (this.streams > 0 && this.due().length > 0);
   }
 
-  /** Makes one view that is behind; false when there is none. `now`: somebody waits for it, so the gap does not count. */
+  /** The views behind that are to be made now: read, listened to, or never made (a new one has to be there to be named). */
+  private due(): string[] {
+    const read = new Set(this.syncs.flatMap((s) => s.views));
+    return [...this.behind].filter((v) => !this.values.has(v) || read.has(v) || (this.streams > 0 && this.wanted.has(v)));
+  }
+
+  /** Makes one view that is due; false when there is none. `now`: somebody waits for it, so the gap does not count. */
   private refreshOne(now: boolean): boolean {
     if (this.o.disk && this.o.disk() !== 'saved') return false;
     const t = Date.now();
-    const v = [...this.behind].find((x) => now || t >= (this.pushed.get(x) ?? 0) + (this.o.gapMs ?? 1000));
+    const v = this.due().find((x) => now || t >= (this.pushed.get(x) ?? 0) + (this.o.gapMs ?? 1000));
     if (v === undefined) return false;
     this.behind.delete(v);
     const text = JSON.stringify(this.o.board.view(v)) ?? 'null';
@@ -226,11 +237,11 @@ export class Web {
     const step = (): void => {
       if (this.stopping) return void (this.walking = false);
       const asked = this.syncs.length;
-      if ((asked > 0 || (this.streams > 0 && this.behind.size > 0)) && this.o.disk?.() === 'writing') return void setTimeout(step, 5);
+      if ((asked > 0 || (this.streams > 0 && this.due().length > 0)) && this.o.disk?.() === 'writing') return void setTimeout(step, 5);
       if ((asked > 0 || this.streams > 0) && this.refreshOne(asked > 0)) return void setImmediate(step);
-      for (const n of this.syncs.splice(0, asked)) this.tell({ t: 'synced', n });
+      for (const { n } of this.syncs.splice(0, asked)) this.tell({ t: 'synced', n });
       this.walking = false;
-      if (this.streams > 0 && this.behind.size > 0) setTimeout(() => this.walk(), 100).unref();
+      if (this.streams > 0 && this.due().length > 0) setTimeout(() => this.walk(), 100).unref();
     };
     setImmediate(step);
   }

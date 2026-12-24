@@ -221,9 +221,6 @@ importers:
       '@tiller/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@tiller/ui':
-        specifier: workspace:*
-        version: link:../ui
       zod:
         specifier: ^4.0.0
         version: 4.6.7
@@ -269,6 +266,8 @@ importers:
   tools/land: {}
 
   tools/lint-boundaries: {}
+
+  tools/page-tests: {}
 
   tools/size: {}
 

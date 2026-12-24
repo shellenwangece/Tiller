@@ -1,6 +1,6 @@
 // What a running job does, from its command (a `heavy` call) or its names (a CI job), and which card it works on. Only
 // the kind and the card's number leave here, never the command.
-import type { JobKind } from '@tiller/ui/views';
+import type { JobKind } from '@tiller/protocol/views';
 
 const COMMAND: [JobKind, RegExp][] = [
   ['typecheck', /(?:^|[\s/])(?:vue-)?tsc(?:\s|$)|run\s+typecheck|\stypecheck(?:\s|$)/],

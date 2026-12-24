@@ -1,5 +1,5 @@
 // What the pages show of the agents and of the dispatch, in the shapes they read today.
-import type { AgentRow, AgentsView, BenchCause, CockpitView, DoneAgentRow, ModelCount, PatternsView, SessionsView, WhyNotMore } from '@tiller/ui/views';
+import type { AgentRow, AgentsView, BenchCause, CockpitView, DoneAgentRow, ModelCount, PatternsView, SessionsView, WhyNotMore } from '@tiller/protocol/views';
 import { ROOM_REF, type Clock, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
 import { projectFinder, shownName } from '../contract/projects.ts';
 import { CARD_WORD, type Shown } from '@tiller/protocol';

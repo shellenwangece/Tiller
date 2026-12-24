@@ -1,7 +1,7 @@
-// What the pages read today, by name. The shapes themselves are in packages/ui/src/views.ts and packages/ui/src/readonly/view.ts
+// What the pages read today, by name. The shapes themselves are in packages/protocol/src/views.ts and phone-view.ts
 // and are frozen for the rework: today's pages run on the new parts unchanged. Here stands who fills each one.
-import type * as V from '@tiller/ui/views';
-import type { RoView } from '@tiller/ui/phone-view';
+import type * as V from '@tiller/protocol/views';
+import type { RoView } from '@tiller/protocol/phone-view';
 import type { PartName } from './ports.ts';
 
 export { isUnknown, type Readout } from '@tiller/protocol';

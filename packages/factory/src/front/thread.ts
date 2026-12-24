@@ -69,20 +69,21 @@ const until = (done: () => boolean, ms: number): Promise<boolean> =>
 
 let syncs = 0;
 let synced = 0;
-/** The newest views, or the ones that are there when the main thread is busy. False: nobody waits for them any more. */
-async function fresh(res: ServerResponse): Promise<boolean> {
+/** The newest of the views `names` gives, or what is there when the main thread is busy. False: nobody waits any more. */
+async function fresh(res: ServerResponse, names: () => string[]): Promise<boolean> {
   // while Tiller starts, the first views are on their way
   while (!ready && !res.destroyed && !closing) await until(() => ready || closing, 1000);
   if (!ready || res.destroyed) return false;
   const n = ++syncs;
-  tell({ t: 'sync', n });
+  tell({ t: 'sync', n, views: names() });
   await until(() => synced >= n, FRESH_MS);
   return !res.destroyed;
 }
 
 const frame = (id: number, event: string, text: string): string => `id: ${epoch}.${id}\nevent: ${event}\ndata: ${text}\n\n`;
+const tellOpen = (): void => tell({ t: 'open', streams: streams.size, want: [...new Set([...streams].flatMap((s) => [...s.want]))] });
 function stream(req: IncomingMessage, res: ServerResponse, url: URL, asked: string[], forPhone = false): void {
-  const want = new Set(asked.map((v) => named(url, v)).filter((v) => texts.has(v)));
+  const want = new Set(asked.filter((v) => texts.has(v)));
   res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
   res.write('retry: 2000\n\n');
   const last = /^([0-9a-f]+)\.(\d+)$/.exec(String(req.headers['last-event-id'] ?? url.searchParams.get('last') ?? '').trim());
@@ -95,12 +96,12 @@ function stream(req: IncomingMessage, res: ServerResponse, url: URL, asked: stri
   } else res.write(frame(rev, 'snapshot', `{"epoch":${JSON.stringify(epoch)},"rev":${rev},"views":{${[...want].map((v) => `${JSON.stringify(v)}:${texts.get(v)}`).join(',')}}}`));
   const me = { res, want, phone: forPhone };
   streams.add(me);
-  tell({ t: 'open', streams: streams.size });
+  tellOpen();
   const alive = setInterval(() => res.write(':\n\n'), data.heartbeatMs ?? 25_000);
   res.on('close', () => {
     clearInterval(alive);
     streams.delete(me);
-    tell({ t: 'open', streams: streams.size });
+    tellOpen();
   });
 }
 
@@ -212,7 +213,7 @@ async function command(req: IncomingMessage, res: ServerResponse, url: URL, name
   tell({ t: 'command', n, name: `${req.method === 'GET' ? 'GET ' : ''}${name}`, body, who, flag });
 }
 async function view(res: ServerResponse, url: URL, name: string): Promise<void> {
-  if (!(await fresh(res))) return;
+  if (!(await fresh(res, () => [named(url, name)]))) return;
   const text = texts.get(named(url, name));
   if (text === undefined) throw new Refused(404, 'no such view');
   send(res, 200, 'application/json', text);
@@ -272,7 +273,8 @@ async function answer(req: IncomingMessage, res: ServerResponse): Promise<void> 
     forFactory(url);
     if (path !== '/api/stream') return view(res, url, path.slice('/api/views/'.length));
     const asked = (url.searchParams.get('views') ?? '').split(',').filter(Boolean);
-    if (await fresh(res)) stream(req, res, url, asked.length ? asked : [...texts.keys()].filter((v) => v !== 'ro' && !v.includes('@')));
+    const these = (): string[] => (asked.length ? asked : [...texts.keys()].filter((v) => v !== 'ro' && !v.includes('@'))).map((v) => named(url, v));
+    if (await fresh(res, these)) stream(req, res, url, these());
     return;
   } else if (path.startsWith('/api/') && (get || req.method === 'POST')) return command(req, res, url, path.slice('/api/'.length), { by: 'person', from: 'browser' });
   throw new Refused(404, 'not found');
@@ -322,8 +324,8 @@ async function phone(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return say(302, '', { location: `${path === '/ro/view' || path === '/ro/stream' ? path : '/'}${rest ? `?${rest}` : ''}`, 'set-cookie': `${COOKIE}=${o.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
   }
   if (path === '/ro/view' || path === '/ro/stream') {
-    if (!(await fresh(res))) return;
-    return path === '/ro/view' ? say(200, texts.get(named(url, 'ro')) as string, {}, 'application/json') : stream(req, res, url, ['ro'], true);
+    if (!(await fresh(res, () => [named(url, 'ro')]))) return;
+    return path === '/ro/view' ? say(200, texts.get(named(url, 'ro')) as string, {}, 'application/json') : stream(req, res, url, [named(url, 'ro')], true);
   }
   const f = path === '/' || path.startsWith('/assets/') ? await uiFile(path) : undefined;
   if (!f) return say(404, path === '/' ? 'not built' : 'not found');
