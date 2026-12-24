@@ -4,7 +4,7 @@
 .ls-why{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:10px;color:var(--ink2);font-size:11.5px}.ls-why b{color:var(--ink)}
 .ls-f{display:flex;gap:6px;align-items:center;margin-bottom:8px;color:var(--ink3);font-size:11.5px}.ls-f button{height:24px;padding:0 9px;border-radius:7px;color:var(--ink2)}
 .ls-f button.on{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}.ls-f em{font-style:normal;margin-left:8px}.ls-rows{display:grid;gap:2px}
-.ls-rows button{display:grid;grid-template-columns:34px 82px minmax(0,1fr) 74px 152px;gap:10px;align-items:center;text-align:left;height:32px;padding:0 8px;border-radius:8px}
+.ls-rows button{display:grid;grid-template-columns:34px 82px minmax(0,1fr) 74px 200px;gap:10px;align-items:center;text-align:left;min-height:32px;padding:0 8px;border-radius:8px}
 .ls-rows button:hover{background:var(--fill)}.ls-rows b{font-weight:700}.ls-rows span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
 .ls-rows small{color:var(--ink3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ls-rows u{color:var(--ink3);font-style:normal;text-decoration:none;font-weight:700;font-size:11px}.ls-rows u.P0{color:var(--red)}.ls-rows u.P1{color:var(--orange)}
@@ -14,7 +14,9 @@
 .ls-rows .tg{font-style:normal;font-weight:600;font-size:10.5px;padding:1px 7px;border-radius:6px;background:rgba(255,255,255,.07);color:var(--ink2);text-transform:capitalize}
 .ls-fold{display:grid;gap:2px}.ls-fold>button{grid-template-columns:34px 82px minmax(0,1fr) 150px 16px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px var(--line)}
 .ls-fold>button b{color:var(--ink);font-variant-numeric:tabular-nums}.ls-fold>button i{font-style:normal;color:var(--ink3);text-align:center}.ls-fold>button.on{background:var(--fill)}
-.ls-fold>button~button{margin-left:18px;grid-template-columns:34px 82px minmax(0,1fr) 74px 152px}
+.ls-fold>button~button{margin-left:18px;grid-template-columns:34px 82px minmax(0,1fr) 74px 200px}
+/* why it waits is read whole: a long reason takes a second line, never an ellipsis */
+.ls-rows small.wt{white-space:normal;line-height:1.3;padding:3px 0}
 .ln{position:absolute;left:0;top:50%;transform:translateY(-50%);z-index:400;display:grid;gap:2px;padding:7px 5px;width:var(--ln-w);border-radius:0 14px 14px 0;background:linear-gradient(180deg,rgba(27,33,50,.94),rgba(18,22,35,.96));border:1px solid rgba(255,255,255,.1);border-left:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 30px rgba(8,12,26,.4)}
 .ln button{justify-items:center;position:relative;display:grid;grid-template-columns:3px minmax(0,1fr) auto;align-items:center;gap:5px;height:30px;padding:0 5px 0 3px;border-radius:9px;color:var(--ink2);text-align:left}
 .ln button:hover{background:rgba(255,255,255,.08)}.ln button.on{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line)}.ln button.z b{color:var(--ink2);font-weight:600}

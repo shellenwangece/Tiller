@@ -85,6 +85,8 @@
 /* larger names where a dial has the room; on a full console the long ones ("按 API 价折算") would be cut */
 #console .gauge{container-type:inline-size}
 @container (min-width:76px){#console .gauge:not(.unk) .g-label{font-size:11px}}
+/* English names are longer ("Active agents"): the larger size only where they fit on one line */
+@container (min-width:76px) and (max-width:85px){:root:lang(en) #console .gauge:not(.unk) .g-label{font-size:10px}}
 
 /* narrow stages: the dial row wraps instead of squeezing the captions */
 body.narrow #console .grow{flex-wrap:wrap;row-gap:4px}body.narrow #console .grp{flex:1 1 auto}body.narrow #console .gauge{flex:1 0 64px;min-width:64px}

@@ -47,7 +47,7 @@ const EN: Record<string, string> = {
   '项没达标': 'missed',
   '都达标': 'all met',
   '卡': 'Cards',
-  '等人': 'waiting on people',
+  '等人': 'Waiting on external',
   '已完成的目标': 'Finished goals',
   '做完了': 'Done',
   '修错': 'Bug',
@@ -428,6 +428,7 @@ const EN: Record<string, string> = {
   "自动选": "Auto",
   "空位": "free",
   "预计": "Estimate",
+  "预计日期": "ETA",
   "按同类工单估": "from similar items",
   "还差一步": "One more step",
   "做完是什么样": "What done looks like",
@@ -1198,6 +1199,7 @@ const EN: Record<string, string> = {
 /** English words that data or code put on screen; the Chinese UI shows these instead (brand names stay). */
 const ZH: Record<string, string> = {
   目标列表: '目标',
+  预计日期: '预计',
   目标值: '目标',
   告警未确认: '未确认告警',
   'heavy 槽': '重任务位',

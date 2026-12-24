@@ -10,7 +10,7 @@ function Group({ g, live, t }: { g: RoGroup; live: number; t: T }) {
       <span>
         <b>{g.name}</b>
         <small>
-          {`${t('目标')} ${live}`}
+          {`${t('目标列表')} ${live}`}
           <em>{`${t('卡')} ${g.done}/${g.total}`}</em>
           {g.working ? <em className="ai">{`${t('在做')} ${g.working}`}</em> : null}
           {g.waiting ? <em className="you">{`${t('等人')} ${g.waiting}`}</em> : null}
@@ -35,7 +35,7 @@ function Goal({ g, t }: { g: RoGoal; t: T }) {
         </span>
         {g.ai ? <span className="ai">{`${t('AI 在做')} ${g.ai}`}</span> : null}
         {g.you ? <span className="you">{`${t('等你')} ${g.you}`}</span> : null}
-        {g.pct === 100 ? <span className="end">{t('一直开着')}</span> : g.eta ? <span className="end">{`${t('预计')} ${g.eta.slice(5)}`}</span> : null}
+        {g.pct === 100 ? <span className="end">{t('一直开着')}</span> : g.eta ? <span className="end">{`${t('预计日期')} ${g.eta.slice(5)}`}</span> : null}
       </small>
     </button>
   );

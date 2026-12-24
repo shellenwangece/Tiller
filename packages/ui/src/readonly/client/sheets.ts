@@ -192,7 +192,7 @@ export class Sheets {
     return h('div', 'ro-meter', h('i', 'lvl ok', bar), h('small', '', h('span', '', `${done}/${total}${pct === null ? '' : ` · ${pct}%`}`), extra ? h('span', 'end', extra) : null));
   }
   private goalRow(g: RoGoal): HTMLElement {
-    const el = h('button', 'ro-goal', h('p', '', h('b', '', g.key), g.title), this.meter(g.done, g.total, g.pct, g.over ? (g.on ? `${this.t('达成')} ${dayOf(g.on).slice(5)}` : this.t('达成')) : g.eta ? `${this.t('预计')} ${g.eta.slice(5)}` : ''));
+    const el = h('button', 'ro-goal', h('p', '', h('b', '', g.key), g.title), this.meter(g.done, g.total, g.pct, g.over ? (g.on ? `${this.t('达成')} ${dayOf(g.on).slice(5)}` : this.t('达成')) : g.eta ? `${this.t('预计日期')} ${g.eta.slice(5)}` : ''));
     return opens(el, `goal:${g.key}`);
   }
 
@@ -204,7 +204,7 @@ export class Sheets {
       title: g.title,
       mark: g.key,
       body: [
-        this.meter(g.done, g.total, g.pct, g.eta && !g.over ? `${t('预计')} ${g.eta.slice(5)}` : g.on ? `${t('达成')} ${dayOf(g.on).slice(5)}` : ''),
+        this.meter(g.done, g.total, g.pct, g.eta && !g.over ? `${t('预计日期')} ${g.eta.slice(5)}` : g.on ? `${t('达成')} ${dayOf(g.on).slice(5)}` : ''),
         g.when ? h('dl', 'ro-facts', h('div', '', h('dt', '', t('怎样算完成')), h('dd', '', g.when))) : null,
         part(t('还没做完'), open.length, h('div', '', ...open.map((k) => this.openRow(v, k)))),
         part(t('做完了'), done.length, this.long(done.map((k) => () => this.doneRow(v, k)))),
