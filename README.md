@@ -137,7 +137,7 @@ Outside actions (starting agents, merging, deploying) run only in a home that ha
 | --- | --- |
 | Landing and merging | [landing](docs/landing.md), [merging](docs/merging.md) |
 | What a worker may do | [worker permissions](docs/worker-permissions.md) |
-| Waking the coordinator | [coordinator](docs/coordinator.md) |
+| What needs the coordinator | [coordinator](docs/coordinator.md) |
 | Builders on other computers | [machines](docs/machines.md) |
 | Projects | [projects](docs/projects.md) |
 | Measuring overhead | [overhead](docs/overhead.md) |

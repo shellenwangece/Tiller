@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import type { Doer, Env, Observer, RepoSettings, Settings } from '../contract/ports.ts';
 import type { GithubWrites } from '../effects/github.ts';
+import { asWork } from '../effects/model-gate.ts';
 import { must, type Run } from '../effects/run.ts';
 import { dropReviewTree, reviewTree } from '../effects/tree.ts';
 import { endOf, pathOf, type Units } from '../effects/units.ts';
@@ -167,7 +168,7 @@ export class Reviews {
         if (repo.prepare) await must(this.d.run, 'bash', ['-c', repo.prepare], { cwd: files.path, env: { ...(process.env as Record<string, string>), ...env }, limit_ms: PREPARE_MS });
         writeFileSync(files.file('in'), brief(p), { mode: 0o600 });
         const argv = [review.command, 'exec', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...(review.model ? ['-m', review.model] : []), '-C', files.path, '-o', files.file('md'), '-'];
-        await this.d.units.start({ unit: files.unit, cwd: files.path, argv, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') });
+        await asWork(() => this.d.units.start({ unit: files.unit, cwd: files.path, argv, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') }));
       } catch (e) {
         await this.clear(name, files.path);
         throw e;

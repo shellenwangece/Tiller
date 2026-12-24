@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { EventIn } from '../contract/events.ts';
 import type { Reading } from '../contract/ports.ts';
+import { guardModelStarts } from '../effects/model-gate.ts';
 import { readNightly } from '../jobs/nightly-read.ts';
 import { JobSettings } from '../jobs/settings.ts';
 import { Github } from './github.ts';
@@ -113,6 +114,7 @@ export function readings(s: Start): { jobs: Job[]; one: (q: Question) => Promise
 }
 
 function main(): void {
+  guardModelStarts();
   const out = (l: Line): void => void process.stdout.write(`${JSON.stringify(l)}\n`);
   let one: ReturnType<typeof readings>['one'] | undefined;
   const begin = (s: Start): void => {

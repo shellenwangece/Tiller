@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { NEVER_STARTED, type Attempts, type Clock, type Doer, type Effects, type End, type Log, type Observed, type Observer, type Outside, type RepoSettings, type Settings } from '../contract/ports.ts';
 import { browserProblem } from '../effects/browser-check.ts';
+import { asWork } from '../effects/model-gate.ts';
 import type { Host, RemoteTree } from '../effects/remote.ts';
 import type { Run } from '../effects/run.ts';
 import { makeTree, removeTree, type TreeOrder } from '../effects/tree.ts';
@@ -553,7 +554,7 @@ export class Workers implements Attempts {
         await this.fleet.remotes.write(host, s.stdin, readFileSync(this.files(l.attempt, n).brief, 'utf8'));
       }
       else link(this.files(l.attempt, n).temp);
-      await (this.unitsOf(l.machine) as Units).start(s);
+      await asWork(() => (this.unitsOf(l.machine) as Units).start(s));
       return { unit: s.unit };
     };
     return {

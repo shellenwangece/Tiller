@@ -42,7 +42,7 @@ test('a task with its own clock that never ends once is told and runs again', as
 });
 
 const ROUNDS = [
-  'front/files', 'front/cards.json', 'front/waits', 'front/coordinator', 'front/heartbeat', 'front/update',
+  'front/files', 'front/cards.json', 'front/waits', 'front/answers', 'front/heartbeat', 'front/update',
   'state/alerts', 'state/idle', 'state/states', 'state/check',
   'work/dispatch', 'work/effects',
   'outside/nightly', 'outside/release', 'outside/merge', 'outside/land', 'outside/review', 'outside/clean', 'outside/idle', 'outside/arrivals',

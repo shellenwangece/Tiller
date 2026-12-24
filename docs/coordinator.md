@@ -1,6 +1,6 @@
-# Waking the coordinator (REQ-480)
+# What needs the coordinator (REQ-480)
 
-A script decides when the coordinator is needed. No model is called to find out.
+A script decides what needs somebody. No model is called to find out.
 
 ## What needs the coordinator
 
@@ -117,89 +117,26 @@ scripts/tiller card ask REQ-12 --question 'Keep the old invoices?' --options 'Ye
 - One question in plain words; choices are optional. It is a decision in the user's one queue. Nothing starts on the
   card until it is answered and the coordinator settled the answer, or it is withdrawn; also while the user put it off.
   In between the page shows the card as waiting for the coordinator.
+- `--then 'go|drop'`, one for each choice (`-`: no rule), says beforehand what a choice does. A click on that choice is
+  carried out at once: `go` settles the answer, so the card goes on; `drop` gives the card up. Words of the user's own, a
+  choice without a rule, `go` on a card without a Verify line and a `drop` that is refused stay in the inbox.
 - A card without a Verify line does not start after the answer either; its inbox row says so.
 - The next worker's brief carries every question and answer of its card.
 - `ask` again while it is open rewords it. `card withdraw ITEM` takes it back. `card answer ITEM --text ..` stores what the
   user said in chat, in their words and marked `via: chat`; `--go-on` settles it in the same call: only when the answer
   lets the card go on.
 
-## Fresh turns started by the daemon
+## The daemon wakes no model (REQ-699)
 
-Off by default. With `coordinator.enabled: true` in the factory's `sources.json`, a daemon of a **live** factory looks at
-the same rows every 15 seconds, without a model, and starts one headless Claude Code turn when it is time. It replaces
-the waiting session: do not run `tiller inbox wait` for the same factory beside it, both would answer the same rows. The
-user's own session is not touched: a turn is always a new session (never `--resume`) in a process of its own.
+Tiller starts no turn of the coordinator. What no rule decides stays a row for a person, or for a session that a person
+started and that runs `tiller inbox wait`. A `coordinator` section in the settings starts nothing; its `cwd` is still read,
+so that the cost of earlier turns stays apart from the work of cards.
 
-- **Input.** A summary made from the facts: the rows with the command that answers each, their cards, the state of the
-  factory, the paths of the rule files. At most `max_tokens` minus 25,000 for what the tool puts in front (its system
-  prompt, tools, the folder's instructions). What the first call really read is stored in `coordinator.turn.ended`
-  (`first_input`, cache included); more than `max_tokens` lights an alert. Later calls of the same turn read more, as in
-  any session (`peak_input`).
-- **When (REQ-512).** Every wake reads its context anew, so what can wait is collected: a turn starts when the oldest row
-  has waited `batch_minutes` (default 25), or 10 minutes before an alert goes to the user. Urgent rows start one at the
-  next look: a message of the user or their answer to a card's question, production that is down, everything about a P0 card. Whatever starts a turn, it gets
-  every open row. What goes away meanwhile wakes nobody.
-- **One at a time**, except that something urgent, or an alert at its limit, starts a turn beside the one that runs, six
-  at most. The turn's file lock says whether it runs, so a restart of the daemon neither ends nor doubles it.
-- **Never two for one row.** A row is given to one turn. What that turn leaves open is named in the alert
-  `coordinator-turn-failed`; an open alert goes to the user by itself after its 30 minutes. An alert whose ETA passed is a
-  new row. Only a turn that never began, or whose model gave no answer (a wrong name, no quota), gives its rows back: after 10
-  minutes, at once when another model was chosen.
-- **Caps.** `max_per_hour` (default 6) and `max_per_day` (default 40, the factory's local day). At a cap with rows due, or
-  over it: the alert `coordinator-held`, and what can wait waits; its alerts still go to the user after their 30 minutes.
-  Urgent rows pass both, up to twice `max_per_hour`; past that only a message or an answer of the user starts a turn.
-- **Model.** `model` holds until another one is chosen: one click on the talk panel, or
-  `scripts/tiller coordinator model fable` (on a live home with `--i-know-this-is-live`, like every command that writes). No restart: the next turn has it, a turn that runs ends with its own. The
-  choice is a fact (`coordinator.model.set`) and stays above `sources.json`. To choose from: `model` and `models`, by
-  default `fable`, `opus`, `sonnet`, `haiku` (the CLI's names for the newest of each).
-- **Seen.** The talk panel and `scripts/tiller coordinator` show today's wakes and the cap, how many were urgent, what they
-  were for, the tokens read (and from the cache) and written, and each wake.
-- **Too long.** After `max_minutes` (default 30) its process group gets SIGTERM.
-- These two alerts never start a turn. They follow the normal way: 3 minutes, the coordinator, then the user.
-- Output of each turn: `coordinator/turn-*.out.jsonl` in the factory folder, kept 14 days.
+A model is started for a work task only: a builder, a verifier, the write-time review. `effects/model-gate.ts` refuses
+while Tiller runs every unit, and every start of a model's program, from anywhere else, and every call of a model over the
+network. `control.test.ts` walks a live Tiller through a question, alerts, a retry and the inbox and counts none. Not
+covered: a script with another name that starts a model itself, as a plain process. The reading process runs
+`claude -p "/usage"` for the quota, which calls no model.
 
-`command`, `model`, `cwd` and `permissions.allow` have no default: they are the owner's decision. While one is missing or
-wrong no turn starts and `coordinator-held` names it. The turn runs with `--permission-mode dontAsk`: what the list does not
-name is refused. What is always refused for workers is refused here too (`docs/worker-permissions.md`): merging, forced
-pushes, pushes to a base branch.
-
-Proposal; it holds only once the owner approved it and it stands in `sources.json`:
-
-```json
-{
-  "coordinator": {
-    "enabled": false,
-    "command": "claude",
-    "model": "<the owner's choice>",
-    "cwd": "/home/you/work",
-    "subscription": true,
-    "rules": ["/home/you/work/AGENTS.md", "/home/you/work/webapp/docs/agents/COLLABORATION.md"],
-    "batch_minutes": 25,
-    "max_per_hour": 6,
-    "max_per_day": 40,
-    "max_minutes": 30,
-    "permissions": {
-      "allow": [
-        "Read",
-        "Glob",
-        "Grep",
-        "Bash(/home/you/tiller/scripts/tiller ack *)",
-        "Bash(/home/you/tiller/scripts/tiller inbox done *)",
-        "Bash(/home/you/tiller/scripts/tiller inbox reply *)",
-        "Bash(/home/you/tiller/scripts/tiller wait *)",
-        "Bash(/home/you/tiller/scripts/tiller verify check *)",
-        "Bash(git status *)",
-        "Bash(git log *)",
-        "Bash(git diff *)",
-        "Bash(git show *)",
-        "Bash(ghc --caller *)"
-      ],
-      "deny": []
-    }
-  }
-}
-```
-
-The list must cover the four answering commands (`scripts/tiller ack`, `inbox done`, `inbox reply`, `wait clear`), else it is refused.
-`command` is looked up on the daemon's PATH: name the full path when the service does not have it. A change of
-`sources.json` needs a restart of the daemon; the model does not.
+The cost view keeps three accounts apart: `items` (the work of cards), `review`, and `control` (turns that only steered;
+zero from this version on).

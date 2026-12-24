@@ -56,7 +56,7 @@ export class CostViews {
   private whose: { said: number; card: Map<string, string>; out: Set<string>; boss: Set<string> } | undefined;
   private readonly day: (t: string | number) => string;
 
-  constructor(private readonly o: { log: Log; reader: Reader; now: () => number; timezone: string; cap?: number; /** The folder of its turns. */ coordinator?: string }) {
+  constructor(private readonly o: { log: Log; reader: Reader; now: () => number; timezone: string; cap?: number; /** The folder of its turns. */ coordinator?: string; /** The folder of the reviews. */ reviews?: string }) {
     this.day = dayIn(o.timezone);
   }
 
@@ -154,20 +154,29 @@ export class CostViews {
     return (this.whose = { said, card, out, boss: turnsOf(log, this.o.coordinator) });
   }
 
-  /** The money of a day by whose it is. What the coordinator used itself is no card's and nobody has to look for its card. */
+  /** The sessions that began in the folder of a review Tiller started (jobs/review.ts). */
+  private reviewSessions(): Set<string> {
+    if (!this.o.reviews) return new Set();
+    return new Set(this.o.log.all(`SELECT ref FROM event WHERE kind = 'session' AND instr(data ->> 'cwd', ?) = 1`, `${this.o.reviews}/`).map((s) => String(s.ref)));
+  }
+
+  /** The money of a day by whose it is. What steering and reviewing used is no card's and nobody has to look for its card. */
   private summary(day: string, live: Map<string, Map<string, Use>>, said: number): V.CostSummary & { calls: number } {
     const { card, out, boss } = this.owners(said);
     const used = new Map<string, Use>();
     for (const map of [this.days, live]) for (const [ref, u] of map.get(day) ?? []) used.set(ref, plus(used.get(ref) ?? none(), u));
     const items = new Map<string, number>();
-    const r = { total: { usd: 0 }, calls: 0, unattributed: { sessions: 0, usd: 0 }, excluded: { sessions: 0, usd: 0 } };
+    const r = { total: { usd: 0 }, calls: 0, unattributed: { sessions: 0, usd: 0 }, excluded: { sessions: 0, usd: 0 }, review: { sessions: 0, usd: 0 }, control: { sessions: 0, usd: 0 } };
+    const reviewing = this.reviewSessions();
     for (const [ref, u] of used) {
       const its = card.get(ref);
-      const loose = out.has(ref) ? r.excluded : its || this.parents.has(ref) || boss.has(ref) ? undefined : r.unattributed;
-      if (loose) [loose.sessions, loose.usd] = [loose.sessions + 1, loose.usd + u.usd];
-      if (loose === r.excluded) continue;
+      // reviewing and steering are accounts of their own, never a card's work; an agent is of the account that launched it
+      const own = [ref, parentOf(ref) ?? ref];
+      const account = out.has(ref) ? r.excluded : own.some((x) => boss.has(x)) ? r.control : own.some((x) => reviewing.has(x)) ? r.review : its || this.parents.has(ref) ? undefined : r.unattributed;
+      if (account) [account.sessions, account.usd] = [account.sessions + 1, account.usd + u.usd];
+      if (account === r.excluded) continue;
       [r.total.usd, r.calls] = [r.total.usd + u.usd, r.calls + u.calls];
-      if (its) items.set(its, (items.get(its) ?? 0) + u.usd);
+      if (its && account !== r.control && account !== r.review) items.set(its, (items.get(its) ?? 0) + u.usd);
     }
     return { ...r, items: [...items].map(([item, usd]) => ({ item, usd })).sort((a, b) => b.usd - a.usd || (a.item < b.item ? -1 : 1)) };
   }

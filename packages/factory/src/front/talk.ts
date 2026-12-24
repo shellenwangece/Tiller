@@ -14,7 +14,7 @@ const SHOWN = 100;
 const TEXT_MAX = 4000;
 const PAGE = 'page';
 
-export function talkView(log: Log, wakes: Talk['wakes']): Talk {
+export function talkView(log: Log): Talk {
   const seen = log.latest('message_seen', { ref: PAGE })?.at ?? '';
   const posts = new Map<string, Post>();
   const all = log.events('message');
@@ -29,7 +29,7 @@ export function talkView(log: Log, wakes: Talk['wakes']): Talk {
   }
   const list = [...posts.values()];
   // nothing of the coordinator reports in by itself: the page says so, as before
-  return { posts: list.filter((p, i) => p.open || i >= list.length - SHOWN), unread: list.reduce((n, p) => n + p.unread, 0), listener: { state: 'never' }, banner: true, next_changes: [], ...(wakes ? { wakes } : {}) };
+  return { posts: list.filter((p, i) => p.open || i >= list.length - SHOWN), unread: list.reduce((n, p) => n + p.unread, 0), listener: { state: 'never' }, banner: true, next_changes: [] };
 }
 
 export function talkCommands(log: Log, now: () => string) {

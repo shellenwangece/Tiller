@@ -1,5 +1,6 @@
 // The outside part as main.ts takes it: the reading process, which the other parts ask, and what the pages get from it.
 import { hostname } from 'node:os';
+import { join } from 'node:path';
 import type { Env, Outside, Part } from '../contract/ports.ts';
 import { memberOf, projectFinder } from '../contract/projects.ts';
 import type { Shapes } from '../contract/shapes.ts';
@@ -30,7 +31,7 @@ export function partOf(env: Inside, reader: Reader): Part {
     if (made?.from === outside && made.front === env.settings.front) return made;
     const settings = OutsideSettings.parse(outside);
     const { cwd } = (front.coordinator ?? {}) as { cwd?: string };
-    const cost = new CostViews({ ...base, timezone, ...(cwd ? { coordinator: cwd } : {}), ...(settings.monthly_cap_usd ? { cap: settings.monthly_cap_usd } : {}) });
+    const cost = new CostViews({ ...base, timezone, reviews: join(env.home, 'reviews'),...(cwd ? { coordinator: cwd } : {}), ...(settings.monthly_cap_usd ? { cap: settings.monthly_cap_usd } : {}) });
     return (made = { from: outside, front: env.settings.front, views: outsideViews({ ...base, settings, repos, machine: reader.machine, timezone }), cost });
   };
   const views = [...OUTSIDE.map((k) => [k, () => now().views[k]()]), ...COST.map((k) => [k, () => now().cost.views()[k]])];

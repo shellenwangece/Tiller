@@ -11,7 +11,7 @@ const LAUNCHER = join(__dirname, '../../../scripts/tiller');
 // each with arguments that get as far as the verb's own module, on a home that no Tiller serves
 const CALLS: Record<string, string[][]> = {
   up: [['--probe']], card: [[]], goal: [[]], status: [[]], 'stop-gate': [[]], inbox: [['bad']], decision: [[]], ack: [[]], wait: [[]], link: [[]],
-  verify: [['check', 'REQ-1'], ['pass', 'REQ-1'], ['script']], drive: [['bad']], coordinator: [['bad']], grant: [[]], revoke: [[]],
+  verify: [['check', 'REQ-1'], ['pass', 'REQ-1'], ['script']], drive: [['bad']], grant: [[]], revoke: [[]],
   login: [['list'], ['end']], readonly: [['token']], doctor: [[]], factory: [['list']], project: [['list']],'release-passphrase': [[]],
 };
 

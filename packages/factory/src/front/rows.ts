@@ -24,9 +24,6 @@ export type InboxRow = {
   or?: string[];
 };
 export type InboxFile = { v: 1; seq: number; at: string; factory: string; rows: InboxRow[] };
-/** The person's own words: read in full, and no limit holds them back. */
-export const fromUser = (r: InboxRow): boolean => r.kind === 'message' || r.kind === 'answer';
-
 /** The rows as text: id, reason, and the command that answers each. */
 export const rowLines = (rows: InboxRow[], line: (args: string[]) => string): string[] =>
   rows.flatMap((r, i) => [`${i + 1}. ${r.id}`, `   ${r.reason} since ${r.since}`, `   ${r.text}`, `   answer: ${line(r.answer)}${r.stdin ? " <<'REPLY'" : ''}`, ...(r.stdin ? ['   (your text on the next lines, REPLY alone on the last; or --file PATH instead of the <<)'] : []), ...(r.or ? [`   ${r.kind === 'message' ? 'no answer needed' : 'or'}: ${line(r.or)}`] : [])]);

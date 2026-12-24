@@ -54,7 +54,7 @@ describe('tiller', { timeout: SPAWN_TIMEOUT }, () => {
     expect((await tiller(home, ['status', '--lang', 'en'])).out).toMatch(/^daemon runs · data of .*\nAgent working 0\nNeeds you 0\n/);
     expect((await tiller(home, ['status', 'REQ-1'])).out).toContain('待开工');
     expect((await tiller(home, ['drive'])).out).toContain('dispatch on (shadow), ceiling 3');
-    expect((await tiller(home, ['coordinator'])).out).toContain('no coordinator section');
+    expect((await tiller(home, ['coordinator'])).out).toContain('Tiller starts no model');
   });
 
   test('over a restart a command waits, and is done once', async () => {

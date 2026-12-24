@@ -85,7 +85,7 @@ const HELP: Record<string, [string, string][]> = {
   card: [
     ["new --text T --verify V [--priority P1] [--goal G] [--labels a,b] [--depends-on K,K] [--deploy none] [--repo web] | card change ITEM ... | card drop|reopen ITEM --reason R | card retry ITEM", 'a card from a terminal, by the page\'s own rules; --text-file, --verify-file, --reason-file F read a file, - reads stdin'],
     ["change ITEM --hold 'WHY' | card change ITEM --hold none", 'put a card on hold: no builder starts on it, whatever is answered or merged; or release it'],
-    ["ask ITEM --question Q [--options 'A|B'] | card answer ITEM --text T [--go-on] | card withdraw ITEM", 'put one question to the user (again: reword it), write down what they answered in chat, or take it back; an answer on the page comes to the inbox'],
+    ["ask ITEM --question Q [--options 'A|B' [--then 'go|drop']] | card answer ITEM --text T [--go-on] | card withdraw ITEM", 'put one question to the user (again: reword it), write down what they answered in chat, or take it back; --then says what each choice does (go, drop, - for none), every other answer on the page comes to the inbox'],
     ['tell ITEM --text T', 'words for the worker of a card, given to it when its turn ends'],
   ],
   decision: [
@@ -100,7 +100,6 @@ const HELP: Record<string, [string, string][]> = {
   inbox: [['wait', 'block until something needs the coordinator, print it with the command that answers each row, exit (no model call)'], ['[--reader NAME] [--read]', 'the alerts a reader has not seen'], ['done ROW --note TEXT | inbox reply ROW [--file PATH]', 'settle a row; or reply (from stdin or the file) under the user\'s message on the page']],
   ack: [['ALERT --note TEXT --eta 30m', 'an alert is being dealt with, until then']],
   drive: [['[on|off] | drive ceiling N | drive stop ITEM | drive login on|off [--tool T]', 'may workers start, how many, who runs; stop ends the worker of one card; login: may workers use the subscription']],
-  coordinator: [['[model NAME]', 'today\'s wakes of the resident coordinator, why, their tokens and its model; or choose the model of the next wake']],
   'stop-gate': [['[--ceiling N]', 'one JSON line, exit 0: allow=false while work is left that needs the coordinator; reads the last state Tiller wrote; fails open, saying why on stderr']],
   grant: [['--user U --right R | revoke --user U --right R', 'give or take one of the eight rights (never your own)']],
   'release-passphrase': [['', 'set the passphrase that confirms a release (salted hash, kept in this home only)']],
@@ -111,6 +110,7 @@ export function helpText(version: string, one?: string): string {
 }
 /** Commands of the Tiller before this one, and what does their work now. */
 export const GONE: Record<string, string> = {
+  coordinator: 'Tiller starts no model to decide anything: `tiller inbox wait` shows what waits for a person',
   rebuild: 'every state is read from the log at once: there is no cache to rebuild', replay: 'every state is derived from the log',
   claude: 'Tiller starts the sessions itself and needs no hooks in others', route: 'the lines of the page are one data file', e2e: 'the nightly runs are read by themselves', node: 'the machines are asked over ssh, nothing runs on them', observe: 'the readers run all the time', github: 'the readers run all the time',
   token: 'nothing sends facts from outside any more', 'main-check': 'the landing tool checks main (pnpm land)', 'run-attempt': 'workers are systemd units', takeover: 'the Tiller before this one is gone, and there is no way back to it', accuracy: 'one source per state; the daily comparison is on the page', legacy: 'the old board is read only', shadow: 'the old board is read only',

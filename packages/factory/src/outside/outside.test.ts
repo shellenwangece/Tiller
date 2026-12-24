@@ -467,14 +467,14 @@ describe('what the pages get', () => {
     take([...seen('hand', 'a-2-1'), ...seen('named', 'A-2')], 30);
     expect(log.events('link').filter((l) => l.data.by === 'tiller').map((l) => [l.ref, l.card])).toEqual([['codex:hand', 'A-1'], ['codex:wip', 'A-2'], ['codex:named', 'A-2']]);
   });
-  test('a turn of the coordinator that starts nobody is no session without a card', () => {
+  test('steering and reviewing are accounts of their own: a turn of the coordinator that starts nobody is no session without a card', () => {
     const { log, take, at, options, reader } = setup();
     const part = partOf({ log, clock: options.clock, home: '/none', settings: { ...options.settings, front: { coordinator: { cwd: '/w' } } } } as unknown as Env, reader);
     const use = (ref: string, s: number, cwd = '/w'): EventIn[] => [{ kind: 'session', ref: `claude-code:${ref}`, at: time(s), data: { tool: 'claude-code', cwd } }, { kind: 'usage', ref: `claude-code:${ref}`, at: time(s), src: ref, data: { tool: 'claude-code', input: 1, output: 1, cache_read: 0, cache_create: 0, calls: 1, usd: 1 } }];
     at(1200);
     for (const [phase, s] of [['started', 100], ['ended', 200]] as const) log.append({ kind: 'turn', ref: 'turn-1', at: time(s), data: { phase } });
-    take([...use('before', 50), ...use('elsewhere', 105, '/x'), ...use('turn', 110), ...use('mine', 150), ...use('after', 300)]);
-    expect(part.views.cost?.()).toMatchObject({ total: { usd: 5 }, unattributed: { sessions: 4, usd: 4 } });
+    take([...use('before', 50), ...use('elsewhere', 105, '/x'), ...use('turn', 110), ...use('mine', 150), ...use('after', 300), ...use('reviewer', 120, '/none/reviews/1a2b-7')]);
+    expect(part.views.cost?.()).toMatchObject({ total: { usd: 6 }, unattributed: { sessions: 4, usd: 4 }, control: { sessions: 1, usd: 1 }, review: { sessions: 1, usd: 1 }, items: [] });
   });
   test('quota: Claude past its reset is unknown, Codex keeps its last number, marked', () => {
     const { take, part, at } = setup();

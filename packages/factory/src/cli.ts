@@ -96,7 +96,6 @@ const COMMANDS: Record<string, { /** Refused on the live home without the flag. 
   },
   verify: { writes: (pos) => pos[0] !== 'check', run: verify },
   drive: { writes: (pos) => pos.length > 0, run: drive },
-  coordinator: { writes: (pos) => pos.length > 1, run: coordinator },
   grant: { writes: true, run: (c) => grant(c, 'grant') },
   revoke: { writes: true, run: (c) => grant(c, 'revoke') },
   login: { writes: (pos) => pos[0] === 'end', run: login },
@@ -181,26 +180,6 @@ async function drive(c: Call): Promise<number> {
   c.log(`dispatch ${meta.mode === 'drive' ? 'on' : 'off'} (${meta.effects}), ceiling ${meta.drive?.ceiling ?? '?'}, running ${d?.running ?? '?'}, free ${d?.free_benches ?? meta.drive?.free_slots ?? '?'}`);
   for (const w of d?.why?.causes ?? []) c.log(`nothing starts: ${w.code}${w.items.length ? ` (${w.items.slice(0, 10).join(', ')})` : ''}${w.setting ? `, ${w.setting}` : ''}`);
   for (const b of d?.blocks ?? []) c.log(`held: ${b.kind}${b.reading === undefined ? '' : ` ${b.reading} (limit ${b.limit})`}`);
-  return 0;
-}
-
-async function coordinator(c: Call): Promise<number> {
-  const [what, name] = c.pos;
-  if (what !== undefined && what !== 'model') throw new Usage('usage: tiller coordinator   |   tiller coordinator model NAME');
-  if (name) {
-    const r = await command(c, 'drive/coordinator_model', { model: name });
-    return (c.log(`the next wake uses ${String(r.model)}; a turn that runs ends with the model it began with`), 0);
-  }
-  const w = ((await view(c, 'talk')) as Shapes['talk']).wakes;
-  if (!w) return (c.log('no coordinator section in settings.json (docs/coordinator.md)'), 0);
-  const { today: t } = w;
-  const n = (x: number): string => x.toLocaleString('en-US');
-  c.log(`coordinator: ${w.state}, model of the next wake: ${w.model ?? 'not set'} (${w.models.join(', ')})`);
-  for (const r of w.running) c.log(`runs now: ${r.id} on ${r.model}`);
-  c.log(`woken today: ${t.n} of ${t.cap}, ${t.urgent} urgent${t.reasons.length ? `; ${t.reasons.map((r) => `${r.reason} ${r.n}`).join(', ')}` : ''}`);
-  c.log(`tokens today: ${n(t.tokens.read)} read (${n(t.tokens.cached)} from the cache), ${n(t.tokens.written)} written${t.tokens.missing ? `; ${t.tokens.missing} turn(s) not known` : ''}`);
-  c.log(`waiting: ${w.waiting.n}${w.waiting.at ? `, next wake ${w.waiting.at} at the latest` : ''}`);
-  if (w.held) c.log(`held back: ${w.held.detail}`);
   return 0;
 }
 

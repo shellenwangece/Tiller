@@ -6,7 +6,7 @@ import { command, only, Usage, type Call, type Opt } from './cli-words.ts';
 const FIELDS = ['verify', 'verify-file', 'priority', 'goal', 'labels', 'depends-on', 'deploy', 'repo', 'hold'];
 const ACTIONS: Record<string, { name: string; opts: string[] }> = {
   retry: { name: 'retry_item', opts: [] }, new: { name: 'new_item', opts: ['text', 'text-file', ...FIELDS] }, change: { name: 'edit_item', opts: FIELDS }, drop: { name: 'drop_item', opts: ['reason', 'reason-file'] }, reopen: { name: 'reopen_item', opts: ['reason', 'reason-file'] },
-  ask: { name: 'ask_user', opts: ['question', 'question-file', 'options', 'kind', 'not-decided'] }, answer: { name: 'record_answer', opts: ['text', 'text-file', 'go-on'] }, withdraw: { name: 'withdraw_question', opts: [] }, tell: { name: 'follow_up', opts: ['text', 'text-file'] },
+  ask: { name: 'ask_user', opts: ['question', 'question-file', 'options', 'then', 'kind', 'not-decided'] }, answer: { name: 'record_answer', opts: ['text', 'text-file', 'go-on'] }, withdraw: { name: 'withdraw_question', opts: [] }, tell: { name: 'follow_up', opts: ['text', 'text-file'] },
 };
 export type Stdin = () => Uint8Array;
 
@@ -39,7 +39,7 @@ function bodyOf(action: string, item: string | undefined, opt: Opt, stdin: Stdin
     return t;
   };
   const word = (name: string): string | undefined => {
-    if (opt[name] === true) throw new Usage(`--${name} needs a value${{ priority: ': P0, P1, P2 or P3', options: ": 'A|B'", repo: ': a repository name of settings.json', hold: ": 'why no builder may start', or none to release it" }[name] ?? `; '' empties it`}`);
+    if (opt[name] === true) throw new Usage(`--${name} needs a value${{ priority: ': P0, P1, P2 or P3', options: ": 'A|B'", then: ": 'go|drop', one for each choice", repo: ': a repository name of settings.json', hold: ": 'why no builder may start', or none to release it" }[name] ?? `; '' empties it`}`);
     return opt[name] as string | undefined;
   };
   const list = (name: string): string[] | undefined => word(name)?.split(/[,，\s]+/).filter(Boolean);
@@ -58,7 +58,8 @@ function bodyOf(action: string, item: string | undefined, opt: Opt, stdin: Stdin
     case 'ask': {
       const options = word('options')?.split(/[|\n]/).map((s) => s.trim()).filter(Boolean);
       const why = word('not-decided');
-      return { item, question: need('question', "card ask needs --question 'one question, in plain words'"), ...(options ? { options } : {}), ...(word('kind') === 'accept' ? { kind: 'accept' } : {}), ...(why ? { not_decided: why } : {}) };
+      const then = word('then')?.split(/[|\n]/).map((s) => s.trim());
+      return { item, question: need('question', "card ask needs --question 'one question, in plain words'"), ...(options ? { options } : {}), ...(then ? { then } : {}),...(word('kind') === 'accept' ? { kind: 'accept' } : {}), ...(why ? { not_decided: why } : {}) };
     }
   }
   const verify = textOf(opt, 'verify', stdin);

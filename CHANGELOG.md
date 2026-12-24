@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Tiller starts no model to decide anything (REQ-699): the turns of the coordinator it started, their panel and `tiller coordinator` are gone, and what waits stands in the inbox. `card ask --then 'go|drop'` says beforehand what a choice does. A model starts for a builder, a verifier or a review only, refused from anywhere else while Tiller runs; the cost view counts review and control apart from the work of cards.
+
 - A start that finds the disk full costs the card no try and no ten-minute wait, a worktree disk without file entries counts as full, and a card whose worker never began because Tiller restarted does not rest (REQ-332).
 
 - A verifier runs any command; only what does harm outside its copy is refused: push, commit, merge, deploy, SSH, `sudo`, services, the factory's records, reading keys or private folders, and what `repos[].deny` adds. It no longer stops because a command is not on its list, and `work.verify_strict` does nothing any more. Workers that build keep their list (REQ-673).

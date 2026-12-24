@@ -17,6 +17,7 @@ export const ROLES = ['build', 'verify', 'person'] as const;
 /** How a lease ended. `interrupted`: the machine, a limit or a person stopped it, so it is not a failed try. */
 export const ENDS = ['handed_over', 'nothing', 'interrupted'] as const;
 export const ALERTS = ['production-down', 'line-stuck', 'base-red', 'card-stuck', 'your-word-waiting', 'backup-stale', 'disk-low', 'machine-offline', 'cert-expiring', 'tiller-sick'] as const;
+/** `coordinator.wake` stands only in old logs: nobody does it any more (REQ-699). */
 export const EFFECTS = ['worktree.make', 'worktree.remove', 'agent.start', 'agent.stop', 'agent.tell', 'deploy.test', 'pr.merge', 'branch.land', 'pr.review', 'pr.comment', 'release.production', 'run.repeat', 'clean', 'phone.push', 'phone.page', 'coordinator.wake', 'self.update'] as const;
 
 /** `seen`, how the verifier knows: `ran` a command, `looked` at a page or a log (its `file`), or the clause is about the `text` of a file. Old verdicts and a person's have none. */

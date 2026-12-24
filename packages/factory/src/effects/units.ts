@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLI_CREDENTIAL_ENV } from '../work/claude.ts';
+import { workOnly } from './model-gate.ts';
 import type { Run } from './run.ts';
 
 export type UnitSpec = { unit: string; cwd: string; argv: string[]; env: Record<string, string>; /** Files: `env`, what it reads, writes, and how it ended. */ env_file: string; stdin: string; out: string; err: string; exit: string };
@@ -21,6 +22,7 @@ const writeHere = async (file: string, text: string): Promise<void> => writeFile
 /** `write`: puts a file on the machine that `run` runs on. */
 export const systemd = (run: Run, write = writeHere): Units => ({
   async start(s) {
+    workOnly(s.unit);
     await write(s.env_file, Object.entries(s.env).map(([k, v]) => `${k}=${quoted(v)}\n`).join(''));
     const properties = [
       `EnvironmentFile=${s.env_file}`, `UnsetEnvironment=${CLI_CREDENTIAL_ENV.join(' ')}`, `StandardInput=file:${s.stdin}`, `StandardOutput=append:${s.out}`, `StandardError=append:${s.err}`,

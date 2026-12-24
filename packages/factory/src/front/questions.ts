@@ -8,6 +8,7 @@ import { beforeAsking } from '../state/rulings.ts';
 import type { Data, Stored } from '../contract/events.ts';
 import type { Answer, Caller, Clock, Effects, Log, Questions } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
+import { THEN } from './answers.ts';
 import { cardOf, field, isText, no, noCard, ok, shownBy, type Body } from './cards.ts';
 import { ANSWER_ROW } from './rows.ts';
 
@@ -162,12 +163,15 @@ export function questionPart({ log, clock, effects, asked, factory, releasable }
     if (options.length === 1 || options.length > 6 || new Set(options).size !== options.length) return no(422, 'invalid', 'the choices are 2 to 6 different texts, or none');
     if (options.some((o) => o.length > 200)) return no(422, 'invalid', 'a choice has at most 200 characters');
     if (c.state === 'done' || c.state === 'dropped') return no(409, 'closed', `${c.card} is ${c.state}: nothing on it waits for an answer`);
+    // what each choice leads to, said before the user chooses (answers.ts)
+    const then = Array.isArray(b.then) ? b.then.map((t) => String(t).trim()) : undefined;
+    if (then && (b.kind === 'accept' || then.length !== options.length || then.some((t) => !(THEN as readonly string[]).includes(t)))) return no(422, 'invalid', `then has one of ${THEN.join(', ')} for each choice, and none for a card to be judged`);
     // asked as a plain question, the person's 通过 would accept nothing and the card would wait for somebody to say it again
     if (b.kind !== 'accept' && PASSES.test(options[0] ?? '')) return no(422, 'invalid', `a choice "${options[0]}" asks the user to pass the card: ask it with --kind accept, so that their click is the verdict`);
     const src = `question:${c.card}:${b.request}`;
     const open = asked.ofCard(c.card);
     // 'accept': the person judges the card; 通过 is its verdict, 打回 sends it back
-    const data = { kind: b.kind === 'accept' ? ('accept' as const) : ('answer' as const), by: who.by, text, options, about: {} };
+    const data = { kind: b.kind === 'accept' ? ('accept' as const) : ('answer' as const), by: who.by, text, options, about: then ? { then } : {} };
     if (log.one('SELECT 1 AS x FROM event WHERE src = ?', src) || (open && open.hash === hashOf(data))) return ok({ item: c.card, asked: 'same' });
     // what the user decided before is read first: a question one of these answers is not asked. A card to be judged is no such question
     const before = data.kind === 'accept' || isText(b.not_decided) ? [] : beforeAsking(log, c.card, [field(log, c.card, 'title'), text, ...options].join('\n'));
