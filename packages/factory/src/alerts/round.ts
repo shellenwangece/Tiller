@@ -20,6 +20,12 @@ const ASK_AGAIN_MS = 60_000;
 const PHONE_MS = 4 * 60 * 60_000;
 /** A push that did not get through is sent again after so long. */
 const PUSH_AGAIN_MS = 30 * 60_000;
+/** The push of an alert does not wait that long: something is broken now. */
+const ALERT_AGAIN_MS = 5 * 60_000;
+/** A witness that could not say for this long is told to the phone. */
+const BLIND_MS = 5 * 60_000;
+/** A reading for each thing that no witness can speak about: `ok` false from when that began. */
+const BLIND = 'blind:';
 /** Without a round for so long the page says that nobody looks. */
 const STOPPED_MS = 10 * 60_000;
 const later = (iso: string, by: number): string => new Date(Date.parse(iso) + by).toISOString();
@@ -77,7 +83,8 @@ export class Alerts {
         this.heard.set(ref, { e, w });
         if (w.says !== 'yes') return;
         log.append({ kind: 'alert', ref, data: { code: a.code, on: e.on, phase: 'lit', text: e.text, evidence: [e.since, ...e.facts], witness: w } });
-        if (a.phone) await this.env.effects.ask('phone.push', `push:${ref}:${clock.now()}`, { title: `Tiller: ${a.code}`, text: e.text });
+        const l = a.phone && this.lit().find((x) => x.ref === ref);
+        if (l) await this.ringAlert(l);
       }));
     }
     for (const ref of [...this.heard.keys()]) if (!seen.has(ref)) this.heard.delete(ref);
@@ -85,6 +92,9 @@ export class Alerts {
     const worked = agentHeld(log);
     const owed = new Set(coordinatorWaits(log).filter((w) => !worked.has(w.card)).map((w) => `card-stuck@item:${w.card}`));
     for (const l of lit.values()) if (!seen.has(l.ref) && !owed.has(l.ref)) this.clear(l);
+    // lit and not delivered: sent again, whoever has taken it
+    for (const l of this.lit()) if (this.all.find((a) => a.code === l.code)?.phone) await this.ringAlert(l);
+    await this.ringForBlind();
     await this.handOn();
     this.last = clock.now();
   }
@@ -100,12 +110,37 @@ export class Alerts {
     }
   }
 
+  private ringAlert(l: Lit): Promise<void> {
+    return this.ringOnce(`push:${l.ref}:${l.lit_at}`, `Tiller: ${l.code}`, l.text, undefined, ALERT_AGAIN_MS);
+  }
+
+  /**
+   * An alert that rings the phone, and its witness cannot say: whether it is so is not known, and the page alone would tell
+   * nobody. One push for each such time, when it has lasted.
+   */
+  private async ringForBlind(): Promise<void> {
+    const { log, clock } = this.env;
+    const open = new Map(log.all(`SELECT ref, data, max(pos) AS pos FROM event WHERE kind = 'reading' AND ref LIKE ? || '%' GROUP BY ref`, BLIND).flatMap((r) => {
+      const d = JSON.parse(String(r.data)) as { ok: boolean; value: { since: string } };
+      return d.ok ? [] : [[String(r.ref).slice(BLIND.length), d.value.since] as const];
+    }));
+    const lit = new Set(this.lit().map((l) => l.ref));
+    for (const [ref, { e, w }] of this.heard) {
+      const a = this.all.find((x) => ref.startsWith(`${x.code}@`));
+      if (!a?.phone || w.says !== 'unknown' || lit.has(ref)) continue;
+      const since = open.get(ref) ?? clock.now();
+      if (!open.delete(ref)) log.append({ kind: 'reading', ref: `${BLIND}${ref}`, data: { ok: false, value: { since } } });
+      if (later(since, BLIND_MS) <= clock.now()) await this.ringOnce(`push:blind:${ref}:${since}`, `Tiller: cannot tell ${a.code}`, `not known: ${e.text}. ${w.from} cannot say whether it is so.`, undefined, ALERT_AGAIN_MS);
+    }
+    for (const ref of open.keys()) log.append({ kind: 'reading', ref: `${BLIND}${ref}`, data: { ok: true, value: {} } });
+  }
+
   /** One push for this `id`; one that did not get through is sent again later. */
-  private async ringOnce(id: string, title: string, text: string, card?: string): Promise<void> {
+  private async ringOnce(id: string, title: string, text: string, card?: string, again = PUSH_AGAIN_MS): Promise<void> {
     const { log, clock, effects } = this.env;
     const sent = log.all(`SELECT at, data ->> 'phase' AS phase FROM event WHERE kind = 'effect' AND ref LIKE ? || ':%' AND data ->> 'phase' <> 'asked' ORDER BY pos`, id);
     const last = sent.at(-1);
-    if (last && (last.phase !== 'failed' || later(String(last.at), PUSH_AGAIN_MS) > clock.now())) return;
+    if (last && (last.phase !== 'failed' || later(String(last.at), again) > clock.now())) return;
     await effects.ask('phone.push', `${id}:${sent.length}`, { title, text }, card);
   }
 
@@ -124,13 +159,16 @@ export class Alerts {
   private async handOn(): Promise<void> {
     const now = this.env.clock.now();
     for (const l of this.lit()) {
-      if (now < later(l.phase === 'given' && l.until ? l.until : l.lit_at, TURN_MS)) continue;
-      const id = this.question(l);
       const alarm = this.all.find((a) => a.code === l.code);
-      if (!this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'question' AND ref = ?`, id)) {
+      const push = `push:nobody:${l.ref}:${l.lit_at}`;
+      const due = now >= later(l.phase === 'given' && l.until ? l.until : l.lit_at, TURN_MS);
+      // a push that was tried and did not get through is still owed, also when somebody has taken the alert since
+      const tried = !!this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'effect' AND ref LIKE ? || ':%'`, push);
+      const id = this.question(l);
+      if (due && !this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'question' AND ref = ?`, id)) {
         this.env.questions.ask({ kind: 'only_you', by: 'tiller', text: alarm?.fix ?? '', options: [], about: { subject: `alert:${l.ref}`, title: l.text } }, id);
       }
-      if (!alarm?.phone) await this.ringOnce(`push:nobody:${l.ref}:${l.lit_at}`, `Tiller: nobody took ${l.code}`, l.text);
+      if (!alarm?.phone && (due || tried)) await this.ringOnce(push, `Tiller: nobody took ${l.code}`, l.text);
     }
   }
 

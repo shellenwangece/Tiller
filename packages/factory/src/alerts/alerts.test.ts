@@ -44,7 +44,8 @@ function factory(witness: Record<string, EventIn[]> = {}, more: { alive?: 'yes' 
   } as unknown as Settings;
   const env: Env = {
     home: '/nowhere', clock, log, outside, questions, settings, fault: (where, e) => { throw new Error(`${where}: ${String(e)}`); },
-    effects: { mode: more.mode ?? 'live', ask: async (kind, id, args) => (effects.push({ kind, id, args }), { id, phase: 'done', result: {} }) } satisfies Effects,
+    // as the real port does, it writes down how it went: what rings again is read from there
+    effects: { mode: more.mode ?? 'live', ask: async (kind, id, args) => (effects.push({ kind, id, args }), log.append({ kind: 'effect', ref: id, data: { kind, phase: 'done', args: {}, result: {} } }), { id, phase: 'done', result: {} }) } satisfies Effects,
     attempts: { alive: async () => more.alive ?? 'no' } as unknown as Attempts,
   };
   log.append({ kind: 'setting', ref: `repo:${WEB}`, at: at(-9999), data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging' } } });
@@ -684,6 +685,88 @@ describe('who gets a lit one', () => {
     expect(f.alerts.view()).toMatchObject({ unacked: 1, oldest_unacked: { id, min: 5 } });
     await f.go(80);
     expect(f.alerts.view()).toMatchObject({ asked: 1 });
+  });
+});
+
+describe('the phone hears of it, also when the first push does not get through', () => {
+  /** A real effect port in front of a channel that can be down. */
+  const channel = (f: F) => {
+    const c = { down: true, tries: 0, got: [] as { title: string; text: string }[] };
+    const port = new EffectPort(f.log, 'live');
+    port.register({ 'phone.push': async (a) => {
+      c.tries++;
+      if (c.down) throw new Error('ntfy answered 500');
+      c.got.push(a as { title: string; text: string });
+      return {};
+    } });
+    f.env.effects = port;
+    return c;
+  };
+  const broken = (witness: Record<string, EventIn[]>): F => {
+    const f = factory(witness);
+    CASES[0]?.set(f);
+    return f;
+  };
+  const rounds = async (f: F, from: number, to: number): Promise<void> => {
+    for (let min = from; min <= to; min++) await f.go(min);
+  };
+
+  test.each(['nobody takes it', 'somebody has taken it'] as const)('a fault that lasts an hour is pushed once the channel is back: %s', async (who) => {
+    const f = broken({ monitors: says(false) });
+    const c = channel(f);
+    await f.go(0);
+    if (who === 'somebody has taken it') f.alerts.ack({ id: 'production-down@env:production', note: 'looking', eta: '5h' }, { by: 'coordinator', from: 'cli' });
+    await rounds(f, 1, 60);
+    expect([c.got, c.tries > 1, c.tries <= 13, f.codes()]).toEqual([[], true, true, ['production-down@env:production']]);
+    c.down = false;
+    await rounds(f, 61, 180);
+    expect(c.got.map((g) => g.title)).toEqual(['Tiller: production-down']);
+  });
+
+  test('a push that nobody took goes on being sent after somebody takes the alert', async () => {
+    const f = factory({ [`pull:${WEB}#1`]: [] });
+    const c = channel(f);
+    f.card('A-1');
+    f.put(-90, pull('open'));
+    await f.go(0);
+    await f.go(30);
+    expect(c.tries).toBe(1);
+    f.alerts.ack({ id: `line-stuck@pr:${WEB}#1`, note: 'looking', eta: '5h' }, { by: 'coordinator', from: 'cli' });
+    c.down = false;
+    await rounds(f, 31, 120);
+    expect(c.got.map((g) => g.title)).toEqual(['Tiller: nobody took line-stuck']);
+  });
+
+  test.each(['does not answer', 'is not set up'] as const)('the second source %s: one push that says nobody can tell, also after a new start', async (how) => {
+    const f = broken({});
+    if (how === 'is not set up') (f.env.settings.outside as { probes: unknown[] }).probes = [];
+    const c = channel(f);
+    await rounds(f, 0, 20);
+    c.down = false;
+    await rounds(f, 21, 60);
+    f.clock(61);
+    await new Alerts(f.env).round();
+    expect([c.got.map((g) => g.title), f.codes()]).toEqual([['Tiller: cannot tell production-down'], []]);
+    expect(c.got[0]?.text).toContain('UptimeRobot');
+    // it is over, and a new one is told again
+    f.put(62, reading('site:production', {}));
+    f.seen('site:production', 62, true, 0, 62);
+    await f.go(62);
+    f.put(70, reading('site:production', { status: 503 }, false));
+    f.seen('site:production', 72, true, 0, 72);
+    await rounds(f, 72, 90);
+    expect(c.got).toHaveLength(2);
+  });
+
+  test('a second source that is back within minutes rings nothing', async () => {
+    const answers: Record<string, EventIn[]> = {};
+    const f = broken(answers);
+    const c = channel(f);
+    c.down = false;
+    await rounds(f, 0, 3);
+    answers.monitors = says(true);
+    await rounds(f, 4, 30);
+    expect(c.got).toEqual([]);
   });
 });
 
