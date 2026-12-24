@@ -15,7 +15,7 @@ export type Host = {
 export type RemoteTree = { repo: string; base: string; branch: string; path: string; prepare?: string; env: Record<string, string>; /** Here: what `prepare` wrote. */ log: string };
 
 /** ssh's own exit when the other side could not be reached. */
-export const UNREACHED = 255;
+const UNREACHED = 255;
 const DOWN_MS = 30_000;
 const PART = 512 * 1024;
 const PREPARE_MS = 10 * 60_000;

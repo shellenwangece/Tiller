@@ -21,7 +21,7 @@ function pullsOf(log: Log, ref?: string): Pull[] {
 }
 
 /** Undefined: this repository has its own road (`automerge`, the release), and nothing here touches it. */
-export function ruleOf(jobs: JobSettings, p: { repo: string; fork: boolean }): 'auto' | 'ask' | undefined {
+function ruleOf(jobs: JobSettings, p: { repo: string; fork: boolean }): 'auto' | 'ask' | undefined {
   if (p.repo === jobs.github.automerge?.repo || p.repo === jobs.release.repo) return undefined;
   return p.fork ? 'ask' : (jobs.github.merge_rules[p.repo] ?? 'ask');
 }

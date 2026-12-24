@@ -32,7 +32,7 @@ async function argsFrom(pid: string): Promise<string[]> {
 
 /** The process that holds the client end of a connection from this machine to our port. Undefined: not seen (another
  *  system, another user, the relay of Windows into WSL), or this process itself. */
-export async function peerOf(clientPort: number, serverPort: number): Promise<Peer | undefined> {
+async function peerOf(clientPort: number, serverPort: number): Promise<Peer | undefined> {
   const hex = (p: number): string => `:${p.toString(16).toUpperCase().padStart(4, '0')}`;
   let inode: string | undefined;
   for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {

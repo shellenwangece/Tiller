@@ -123,7 +123,7 @@ export function badge(c: CanvasRenderingContext2D, kind: FxKind, x: number, y: n
 }
 
 /** Turns a second of a machine's fan by its CPU load; 0: it stands (idle or not known). */
-export const fanSpeed = (cpu: number | null): number => (cpu === null || cpu < 10 ? 0 : 0.4 + (3.6 * Math.min(100, cpu)) / 100);
+const fanSpeed = (cpu: number | null): number => (cpu === null || cpu < 10 ? 0 : 0.4 + (3.6 * Math.min(100, cpu)) / 100);
 
 /** A machine's fan seen from above (squashed to the floor's plane); grey when the load is not known. */
 export function fan(c: CanvasRenderingContext2D, x: number, y: number, r: number, cpu: number | null, t: number): void {

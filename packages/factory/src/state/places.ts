@@ -12,7 +12,7 @@ export type LineDef = Omit<NonNullable<Shapes['flow']['line']>, 'stations'> & {
 };
 type Row = Shapes['cockpit.lists']['all'][number];
 /** Who has it, before the lists sort it: what the pages show is the list it stands in (buckets.ts). */
-export type Holder = 'ai' | 'machine' | 'queued' | 'parked' | 'you' | 'outside' | 'none';
+type Holder = 'ai' | 'machine' | 'queued' | 'parked' | 'you' | 'outside' | 'none';
 /**
  * Every reason a card can wait for. A new one is added here, and then the build asks who watches it: alerts/alarms.ts.
  * A refusal to start is no reason of its own: it is the `why` of a wait.

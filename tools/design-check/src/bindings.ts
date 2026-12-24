@@ -14,7 +14,7 @@ export const overlayVars: Record<string, string> = { line: '--line', fill: '--fi
 
 /** Colour tokens read from a rule: the first colour literal of the value (alpha ignored unless the token has one). */
 export const colorRules: Record<string, Ref> = {
-  primary: ['.brand i', 'background'],
+  primary: ['.st b', 'color'],
   'mint-deep': ['.st.l2 b', 'color'],
   'ink-dark': ['#labels', 'color'],
   'on-mint': ['.btn.ok', 'color'],

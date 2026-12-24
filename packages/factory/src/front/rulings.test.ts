@@ -142,7 +142,7 @@ describe('decisions', () => {
   });
 
   // Sparse: 600 MB, more than one text of Node holds, of which a few pages are on disk.
-  test('the words are found in a chat too large to read at once', { timeout: SPAWN_TIMEOUT }, () => {
+  test('the words are found in a chat too large to read at once', () => {
     const root = makeTemp('tiller-chats-');
     mkdirSync(join(root, 'p'));
     const fd = openSync(join(root, 'p', 's1.jsonl'), 'w');
