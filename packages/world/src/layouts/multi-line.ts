@@ -42,9 +42,7 @@ const BAY_DX = 19;
 const ROW_GAP = 5.6;
 /** Floor in front of a platform for the AIs that wait for CI. */
 const WAIT_DEEP = 6;
-/** Inside the machine room the belts run this close together, as one trunk: the floor on both sides of it is the machines' own. */
-const BUNDLE = 3.6;
-/** A belt takes this long (x) to move into the bundle, and out of it again. */
+/** A belt takes this long (x) to join the machine room's one trunk, and to leave it again: the floor on both sides of the trunk is the machines' own. */
 const RAMP = 9;
 /** Floor between two machine platforms, and between a platform and the trunk. */
 const AISLE = 9;
@@ -122,9 +120,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // one platform (the heavy slots' machine, else the first) has the waiting plot along its front and stands north of the trunk
   const waits = all.find((m) => slotsOf(m)) ?? all[0];
   const deepOf = (m: (typeof all)[number]) => 8 + 3.8 * (Math.max(1, Math.ceil(m.runners / 4)) - 1) + (slotsOf(m) ? 9.5 + ROW_GAP * (Math.ceil(slotsOf(m) / 4) - 1) : 0) + (m === waits ? WAIT_DEEP : 0);
-  const spread = ((n - 1) * BUNDLE) / 2;
-  const trunkZ = Math.max((zOf(0) + zOf(n - 1)) / 2, waits ? z0 - 6 + deepOf(waits) + AISLE + spread : 0);
-  const bendOf = (li: number) => (room ? trunkZ - spread + li * BUNDLE - zOf(li) : 0);
+  const trunkZ = Math.max((zOf(0) + zOf(n - 1)) / 2, waits ? z0 - 6 + deepOf(waits) + AISLE : 0);
+  const bendOf = (li: number) => (room ? trunkZ - zOf(li) : 0);
   const beltZ = (li: number) => zOf(li) + bendOf(li);
   // the release gate: an amber barrier across the belts that run through it (after the gate step, else just past the belts' end)
   const gateX = gateCol >= 0 ? xOf(gateCol) + STEP / 2 : end + 3;
@@ -207,26 +204,25 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const westDeep = Math.max(benchZ0 + benchRows * BENCH_DZ - 2, z0 - 1 + meets * MEET_DZ);
 
   // machine room: one walled platform per machine with floor between them; no belt crosses one. Feeder belts
-  // leave the trunk and run along both sides of the platforms
+  // leave the trunk and run along one side of the platforms
   const bays: NonNullable<Layout['bays']> = [];
   const heavySlots: Vec3[] = [];
   const branches: Vec3[][] = [];
-  let roomBottom = trunkZ + spread;
+  let roomBottom = trunkZ;
   let waitBay: Layout['waitBay'];
   if (room) {
     const x0 = room.x0 + 5.6;
     const x1 = x0 + BAY_DX - 1.2;
-    const rails = [x0 - 2.4, x1 + 2.4];
-    const join = [trunkZ - spread, trunkZ + spread];
+    const rail = x0 - 2.4;
     for (const m of all) {
       const d = deepOf(m);
       const north = m === waits;
-      const zTop = north ? trunkZ - spread - AISLE - d : roomBottom + AISLE;
+      const zTop = north ? trunkZ - AISLE - d : roomBottom + AISLE;
       if (!north) roomBottom = zTop + d;
       const racks = Array.from({ length: m.runners }, (_, r) => [x0 + 6.4 + (r % 4) * 3.4, 0, zTop + 4.4 + Math.floor(r / 4) * 3.8] as Vec3);
       bays.push({ id: m.id, box: [x0, zTop, x1, zTop + d], machine: [x0 + 2.4, 0, zTop + 4.4], racks });
       const mid = zTop + d / 2;
-      rails.forEach((x, i) => branches.push([[x, 0, join[north ? 0 : 1] as number], [x, 0, mid], [i ? x1 : x0, 0, mid]]));
+      branches.push([[rail, 0, trunkZ], [rail, 0, mid], [x0, 0, mid]]);
       // four bays to a row, so each one's picture stands clear of the next
       const rows = Math.ceil(slotsOf(m) / 4);
       const plot = north ? WAIT_DEEP : 0;

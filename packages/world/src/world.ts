@@ -367,7 +367,10 @@ export class World {
     const s = this.scale();
     const x = (ev.clientX - r.left) / s;
     const y = (ev.clientY - r.top) / s;
-    const text = this.drag || (ev.target as HTMLElement).closest('.tw-labels > *') ? undefined : this.room.tipAt(x, y);
+    // a person says who it is and what it does, over the figure as over its tag
+    const under = (ev.target as HTMLElement).closest<HTMLElement>('.tw-labels > *');
+    const who = under ? this.figures.get(under.dataset.worker ?? '') : this.figureAt(ev.clientX, ev.clientY);
+    const text = this.drag ? undefined : (who?.w.title ?? (under ? undefined : this.room.tipAt(x, y)));
     this.tip.hidden = !text;
     if (!text) return;
     this.tip.textContent = text;
@@ -2552,7 +2555,6 @@ export class World {
         delete f.desk;
       }
       f.pin.d.className = `wk ${w.state}${w.kind === 'lead' ? ' lead' : w.card ? '' : ' nocard'}`;
-      f.pin.d.title = w.title;
       f.pin.d.setAttribute('aria-label', w.title);
       f.pin.d.dataset.worker = w.id;
       this.setPin(f.pin, this.tagOf(w));
@@ -2574,7 +2576,6 @@ export class World {
   private adopt(s: FigureSnapshot): void {
     const f = this.figure(s.w, [s.x, 0, s.z]);
     this.setPin(f.pin, this.tagOf(s.w));
-    f.pin.d.title = s.w.title;
     f.pin.d.setAttribute('aria-label', s.w.title);
     f.carry = s.carry;
     const card = cardOf(s.w);

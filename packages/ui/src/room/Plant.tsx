@@ -6,7 +6,8 @@ import { BEACON, keyOf } from '../decisions/words.ts';
 import { numbered } from '../decisions/Decisions.tsx';
 import type { DemoState } from '../demo/Demo.tsx';
 import { HOLDERS, HOLDER_WORD } from '../factory/Drawer.tsx';
-import { ago, known, pct, since } from '../format.ts';
+import { ago, known, pct, since, ticketTitle } from '../format.ts';
+import { stepText } from '../agents/Agents.tsx';
 import { shortNames } from '../readonly/words.ts';
 import { waitedFor } from '../release/Journey.tsx';
 import { bayIds } from './bays.ts';
@@ -104,7 +105,7 @@ export function useLayout({ flow, ck, meta, lines: defs, live, health, services,
 
 /** Everything that stands in the plant right now. */
 export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined): WorldInput {
-  const { flow, ck, live, lines: defs, machines, health, services, decisions, local, t, now, sh } = room;
+  const { flow, ck, live, agents, lines: defs, machines, health, services, decisions, local, t, now, sh } = room;
   const multi = !isSolo(layout);
   const main = flow?.line;
   const at = (line: string, station: string) => (multi ? `${line}/${station}` : station);
@@ -271,6 +272,9 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     workers: live.map((r) => {
       const role = t(ROLE[r.role] ?? r.role);
       const tool = toolOf(r.tool);
+      // the same AI as the list of who does what knows it: with its card's title and the step it is on
+      const row = agents?.rows.find((a) => (a.session ?? a.attempt) === r.id);
+      const head = r.item ? [r.item, row?.title ? ticketTitle(row.title).slice(0, 48) : ''].filter(Boolean).join(' ') : t('没挂卡');
       return {
         id: r.id,
         role,
@@ -283,7 +287,8 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
         ...(r.testing ? { testing: t('跑测试') } : {}),
         ...(r.state === 'waiting_machine' ? { waiting: t('等机器') } : {}),
         nocard: t('没挂卡'),
-        title: [role, r.tool, r.model, r.item ?? t('没挂卡')].filter(Boolean).join(' · '),
+        // under the pointer: who it is, which card, and the step it is on
+        title: [[role, r.tool, r.model].filter(Boolean).join(' · '), head, row ? stepText(t, row) : ''].filter((x) => x && x !== '—').join('\n'),
       };
     }),
     lineSigns: Object.fromEntries((ck?.lines ?? []).map((l) => [l.id, { label: lineLabel(l.id, room), sub: `${l.cards.length}` }])),
