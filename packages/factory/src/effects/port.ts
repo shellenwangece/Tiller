@@ -3,6 +3,10 @@ import type { Stored } from '../contract/events.ts';
 import { loop } from '../outside/loop.ts';
 
 const LOOK_LIMIT_MS = 10 * 60_000;
+/** An effect at work so long is told, and again each time as long. A landing alone may take four hours (land.ts). */
+const AT_WORK_MS = 60 * 60_000;
+const LONG = new Set<EffectKind>(['branch.land', 'release.production', 'clean']);
+const LONG_MS = 5 * 60 * 60_000;
 /** So long not known; then the coordinator hears of it, once. */
 const TELL_AFTER_MS = 30 * 60_000;
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 2000);
@@ -13,7 +17,7 @@ export class EffectPort implements Effects {
   private readonly doers = new Map<EffectKind, Doer>();
   private readonly observers = new Map<EffectKind, Observer>();
 
-  constructor(private readonly log: Log, readonly mode: 'live' | 'withheld', private readonly now: () => string = () => new Date().toISOString(), private readonly lookMs = LOOK_LIMIT_MS) {}
+  constructor(private readonly log: Log, readonly mode: 'live' | 'withheld', private readonly now: () => string = () => new Date().toISOString(), private readonly lookMs = LOOK_LIMIT_MS, private readonly atWorkMs?: number) {}
 
   register(doers: Partial<Record<EffectKind, Doer>>, observers: Partial<Record<EffectKind, Observer>> = {}): void {
     for (const [kind, doer] of Object.entries(doers)) this.doers.set(kind as EffectKind, doer);
@@ -35,9 +39,9 @@ export class EffectPort implements Effects {
       return Promise.resolve(open ? { id, phase: 'unsure', result: {} } : ended('withheld', {}));
     }
     // asked by a Tiller that ended before it saw the result, or sent without an answer: how far it came is looked up
-    if (open && !REPEATABLE.has(kind)) return this.keep(id, this.lookUp(kind, id, card, args));
+    if (open && !REPEATABLE.has(kind)) return this.keep(kind, id, this.lookUp(kind, id, card, args));
     if (!open) this.store(kind, id, card, 'asked', args);
-    return this.keep(id, this.perform(kind, id, card, () => this.doing(kind, args)));
+    return this.keep(kind, id, this.perform(kind, id, card, () => this.doing(kind, args)));
   }
 
   /** Every effect that has no end and is not at work here: looked up, or done when that does no harm. */
@@ -52,8 +56,24 @@ export class EffectPort implements Effects {
     }));
   }
 
-  private keep(id: string, work: Promise<EffectResult>): Promise<EffectResult> {
-    const kept = work.finally(() => this.running.delete(id));
+  /**
+   * One at work over its limit is told, not let go: beside the one that hangs a second would do it twice. It holds up no
+   * other (`settle` passes it by); how far it came is looked up after the next start.
+   */
+  private keep(kind: EffectKind, id: string, work: Promise<EffectResult>): Promise<EffectResult> {
+    const ms = this.atWorkMs ?? (LONG.has(kind) ? LONG_MS : AT_WORK_MS);
+    let off = (): void => undefined;
+    const watch = (n: number): void => {
+      off = loop.limit(ms, () => {
+        this.log.append({ kind: 'self', ref: 'stuck', data: { text: `effects/${kind}: ${id} is at work over ${(n * ms) / 1000} s; it is not done a second time` } });
+        watch(n + 1);
+      });
+    };
+    watch(1);
+    const kept = work.finally(() => {
+      off();
+      this.running.delete(id);
+    });
     this.running.set(id, kept);
     return kept;
   }

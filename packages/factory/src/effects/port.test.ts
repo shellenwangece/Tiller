@@ -94,6 +94,23 @@ test('a lookup that never returns is let go and told, and the next one looks aga
   log.close();
 });
 
+// REQ-701: the round `effects` does not wait for what it carries, so the port tells of one that never returns
+test('a doer that never returns is told and told again, is not done twice, and the next round carries the others', async () => {
+  const log = open();
+  log.append({ kind: 'effect', ref: 'hung', data: { kind: 'phone.push', phase: 'asked' } });
+  const port = new EffectPort(log, 'live', clock.now, undefined, 100);
+  let n = 0;
+  port.register({ 'phone.push': () => (n++, new Promise<never>(() => undefined)), clean: async () => ({}) });
+  void port.settle();
+  await waitFor(() => log.events('self', { ref: 'stuck' }).length >= 2, 'told twice');
+  expect(log.events('self', { ref: 'stuck' })[0]?.data.text).toBe('effects/phone.push: hung is at work over 0.1 s; it is not done a second time');
+  log.append({ kind: 'effect', ref: 'next', data: { kind: 'clean', phase: 'asked' } });
+  void port.settle();
+  await waitFor(() => log.latest('effect', { ref: 'next' })?.data.phase !== 'asked', 'the other one is carried');
+  expect(n).toBe(1);
+  log.close();
+});
+
 test('what a copy holds of the live one is neither looked up nor done', async () => {
   const log = open();
   log.append({ kind: 'effect', ref: 'u', data: { kind: 'worktree.remove', phase: 'asked' } });

@@ -3,12 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
-import { SPAWN_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
+import { SPAWN_TIMEOUT, WAIT_TIMEOUT } from '../../../../tools/test-setup/timeouts.ts';
 import { waitFor } from '../../../../tools/test-setup/wait.ts';
 import { EffectPort } from '../effects/port.ts';
 import type { Run } from '../effects/run.ts';
+import { every } from '../rounds.ts';
 import { EventLog } from '../state/log.ts';
 import { Leftovers, ownPids, procStart } from './clean-left.ts';
 import { heldNow, PROC } from './clean-read.ts';
@@ -74,6 +75,28 @@ function world(o: { keep?: string[]; docker?: Run; files?: Partial<Files> } = {}
 }
 const lives = async (p: { pid: number }): Promise<boolean> => (await procStart(p.pid)) !== undefined;
 const LOOP = 'exec sleep 600';
+
+// REQ-701: the round `idle` with its real task, under rounds.ts
+test('a look that never returns is told, and the next round looks again', async () => {
+  const root = makeTemp('tiller-left-');
+  const log = new EventLog(join(root, 'log.db'), { now: () => new Date().toISOString() });
+  let n = 0;
+  let wake: ((pids: number[]) => void) | undefined;
+  const pids = (): Promise<number[]> => (++n === 1 ? new Promise((r) => (wake = r)) : Promise.resolve([]));
+  const left = new Leftovers({ log, clock: { now: () => new Date().toISOString() }, effects: new EffectPort(log, 'live'), run: async () => ({ exit: 1, out: '', err: '' }), home: root, settings: () => undefined, repos: () => [], fault: () => undefined, pids, look_ms: 100 });
+  const stuck: string[] = [];
+  const stop = every('outside/idle', 50, { limit_ms: 200, run: () => left.sample() }, (key) => stuck.push(key));
+  try {
+    await vi.waitFor(() => expect([stuck, n > 1]).toEqual([['outside/idle'], true]), { timeout: WAIT_TIMEOUT });
+    // the one that was let go wakes after all: it ends, and the next ones go on
+    wake?.([]);
+    const had = n;
+    await vi.waitFor(() => expect(n).toBeGreaterThan(had + 1), { timeout: WAIT_TIMEOUT });
+  } finally {
+    stop();
+    log.close();
+  }
+});
 
 describe('processes', { timeout: SPAWN_TIMEOUT }, () => {
   test('one whose folder was removed ends after a while, also when it ignores TERM and Tiller started again meanwhile', async () => {

@@ -4,6 +4,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { signal, stopContainer } from '../effects/clean.ts';
+import { loop } from '../outside/loop.ts';
 import type { CleanDeps } from './clean.ts';
 import { alive, got, openFiles, PROC, quiet, sessionsNow, uid, type Got } from './clean-read.ts';
 import { under } from './clean-rules.ts';
@@ -89,6 +90,8 @@ type Memory = { boot: string; at: number; gone: Record<string, number>; over?: R
 /** A longer hole than this between two looks may have hidden a connection: nothing is known to be idle. */
 const HOLE_MS = 10 * 60_000;
 const SAVE_MS = 5 * 60_000;
+/** Under the limit of the round `idle`, so that the round after the one that was let go looks anew. */
+const LOOK_LIMIT_MS = 5 * 60_000;
 const USED = "select coalesce(sum(sessions),0)::bigint||' '||(select count(*) from pg_stat_activity where backend_type='client backend' and pid<>pg_backend_pid()) from pg_stat_database";
 type Use = { sessions: number; connected: number };
 type Box = Omit<Container, 'idle_min'> & { key: string; user: string };
@@ -100,10 +103,12 @@ export class Leftovers {
   private readonly file: string;
   private saved = 0;
   private looking: Promise<void> | undefined;
+  /** Which look is the newest. */
+  private turn = 0;
   /** The closed connections of the last look. */
   private closed = new Set<string>();
 
-  constructor(private readonly d: Omit<CleanDeps, 'files'> & { /** Stand-ins of a test. */ pids?: () => Promise<number[]>; files?: Partial<Files>; grace_ms?: number }) {
+  constructor(private readonly d: Omit<CleanDeps, 'files'> & { /** Stand-ins of a test. */ pids?: () => Promise<number[]>; files?: Partial<Files>; grace_ms?: number; look_ms?: number }) {
     this.file = join(d.home, 'clean-idle.json');
     let boot = '';
     let old: Memory | undefined;
@@ -125,13 +130,24 @@ export class Leftovers {
     return (this.d.pids ?? ownPids)();
   }
 
-  /** One look, every 30 s: the kernel remembers a closed connection for a minute, so none is missed. */
+  /**
+   * One look, every 30 s: the kernel remembers a closed connection for a minute, so none is missed. Who asks while one is
+   * under way waits for that one, but not for ever: after its limit the next one looks anew. Telling is the round's (rounds.ts).
+   */
   sample(): Promise<void> {
-    return (this.looking ??= this.look().finally(() => (this.looking = undefined)));
+    if (this.looking) return this.looking;
+    const turn = ++this.turn;
+    const off = loop.limit(this.d.look_ms ?? LOOK_LIMIT_MS, () => (this.looking = undefined));
+    return (this.looking = this.look(turn).finally(() => {
+      off();
+      if (turn === this.turn) this.looking = undefined;
+    }));
   }
-  private async look(): Promise<void> {
+  /** One that was let go and wakes after all writes nothing: what it read is older than what a later one did. */
+  private async look(turn: number): Promise<void> {
     const { m, now } = this;
     const s = await sockets(this.files, this.closed);
+    if (turn !== this.turn) return;
     if (s) this.closed = s.closed;
     const hole = now - m.at > HOLE_MS || now < m.at;
     m.used = Object.fromEntries([...(s?.listening ?? [])].map(([inode, port]) => [inode, hole || s?.busy.has(port) ? now : (m.used[inode] ?? now)]));
@@ -142,6 +158,7 @@ export class Leftovers {
       // not read: it counts from the next look on
       if (typeof st !== 'string') gone[`${pid}:${st.v.start}`] = m.gone[`${pid}:${st.v.start}`] ?? now;
     }
+    if (turn !== this.turn) return;
     const news = Object.keys(gone).some((k) => m.gone[k] === undefined);
     m.gone = gone;
     if (s) m.at = now;
