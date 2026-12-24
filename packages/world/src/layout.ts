@@ -69,6 +69,8 @@ export type Layout = {
   scenery?: Scenery[];
   /** Short feeder belts (not carrying parcels): from a main belt to a rack or machine. */
   branches?: Vec3[][];
+  /** Belt stretches that several lines share: drawn over them with no line's colour. */
+  shared?: Vec3[][];
   /** The release gate: where its beacon points (a barrier across the belts stands there). */
   release?: Vec3;
   /** The west block: one bench per live AI session, in order. */

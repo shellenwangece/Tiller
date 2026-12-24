@@ -134,14 +134,19 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const roadZ = campus ? campusZ + 28 : zOf(n - 1);
   const campusEnd = roadZ + 9;
   const joinX = gateX + 5;
+  /** z of each belt that goes through the machine room. */
+  const through: number[] = [];
   const lines: LinePlace[] = o.lines.map((l, li) => {
     const c = LINE_COLORS[li % LINE_COLORS.length] as (typeof LINE_COLORS)[number];
     const z = zOf(li);
     const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, -5], ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
     const path: (number | Vec3)[] = [[-6, 0, z] as Vec3];
     stations.forEach((st, i) => {
-      if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) // right angles only: every belt turns into the one trunk at the same place, and out of it at the same place
+      if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) {
+        // right angles only: every belt turns into the one trunk at the same place, and out of it at the same place
+        through.push(z);
         path.push([room.x0, 0, z] as Vec3, [room.x0, 0, beltZ(li)] as Vec3, [room.x1, 0, beltZ(li)] as Vec3, [room.x1, 0, z] as Vec3);
+      }
       path.push(i);
     });
     // the belts of the gate end at the release road; any other just past its last step
@@ -151,6 +156,13 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     return { id: l.id, css: c.css, crate: c.crate, sc: 0.85, stations, path, testRoom: allOf(l).some((s) => s.kind === 'deploy') };
   });
   const zMax = zOf(n - 1);
+  // where belts lie on each other (the two cross pieces and the trunk) no one line's colour is true
+  const crossed: Vec3[][] = [];
+  if (room && through.length > 1) {
+    const [a, b] = [Math.min(trunkZ, ...through) - 0.875, Math.max(trunkZ, ...through) + 0.875];
+    for (const x of [room.x0, room.x1]) crossed.push([[x, 0, a], [x, 0, b]]);
+    crossed.push([[room.x0, 0, trunkZ], [room.x1, 0, trunkZ]]);
+  }
   // the release road runs east from the gate; its steps stand big behind it, each on its own stretch
   const BIG: Record<string, [NonNullable<StationPlace['big']>['k'], number, number]> = { main: ['depot', 18, 14], merge: ['depot', 18, 14], cloud: ['hangar', 20, 15], build: ['hangar', 20, 15], launch: ['pad', 18, 18], prod: ['hall', 25, 17], done: ['yard', 20, 18] };
   const places: { s: MultiLineStation; x: number; w: number }[] = [];
@@ -346,6 +358,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     rackScale: 0.72,
     scenery: sc,
     branches,
+    ...(crossed.length ? { shared: crossed } : {}),
     ...(gateStep ? { release: [xOf(gateCol), 0, zOf(0)] as Vec3 } : {}),
     // the batch tray stands at the gatehouse, beside the start of the release road
     ...(campus ? { cage: [joinX + 2.4, roadZ - 14, joinX + 13, roadZ - 4.4] as [number, number, number, number] } : gateStep ? { tray: [gateX - 30, 0, deep + 4] as Vec3 } : {}),

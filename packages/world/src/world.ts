@@ -2429,6 +2429,7 @@ export class World {
     for (const r of this.o.layout.roads ?? []) road(r, '#e9eef8');
     for (const b of this.o.layout.branches ?? []) belt(b, 0.95, '#8d9ab8', '#232c46', null);
     this.lines.forEach((L, li) => (L.road ? road(L.pts, L.css) : belt(L.pts, 1.75, L.css, '#1b2338', this.lineT[li] ?? 0)));
+    for (const b of this.o.layout.shared ?? []) belt(b, 1.75, '#8d9ab8', '#1b2338', null);
     // junctions where a feeder leaves a belt
     for (const b of this.o.layout.branches ?? []) {
       const p = b[0] as Vec3;
