@@ -13,7 +13,7 @@ export const REST_MS = 60_000;
 /** A round waits this long for its starts. A worktree that takes minutes to prepare must not leave the other places empty. */
 const HOLD_MS = 10_000;
 /** Says in the card itself that nobody but Tiller wrote the line. */
-export const DRAFTED = '(drafted by Tiller)';
+const DRAFTED = '(drafted by Tiller)';
 /** The same run is asked to go again this often; then somebody has to look at the machines. */
 const REPEATS = 3;
 
