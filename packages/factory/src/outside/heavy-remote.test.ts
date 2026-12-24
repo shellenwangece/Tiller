@@ -189,7 +189,7 @@ describe('heavy on another computer', () => {
   });
 
   test('a private key inside another file keeps the whole call here', { timeout: SPAWN_TIMEOUT }, async () => {
-    const w = await world({ 'notes.txt': `-----BEGIN ${'PRIVATE'} KEY-----\nabc\n` });
+    const w = await world({ 'notes.txt': `key: |\n    -----BEGIN ${'PRIVATE'} KEY-----\nabc\n` });
     const got = await w.staysHere(['npx', 'vitest', 'run']);
     expect(got.err).toContain('cannot be sent');
     expect(read(join(w.root, 'docker.log'))).not.toContain('run ');

@@ -193,7 +193,7 @@ remote_manifest() {
   done < <(git -C "$top" ls-files -z --cached --others --exclude-standard)
   [ -s "$1" ] || return 1
   ! (cd "$top" && while IFS= read -r f; do [ -L "$f" ] || printf '%s\0' "./$f"; done < "$1" |
-    xargs -0 -r grep -lE -e '^-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----[[:space:]]*$' -e '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----\\n[A-Za-z0-9+/]' 2>/dev/null | grep -q .)
+    xargs -0 -r grep -lE -e '^[[:space:]]*-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----[[:space:]]*$' -e '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----\\n[A-Za-z0-9+/]' 2>/dev/null | grep -q .)
 }
 
 # What runs over there is a script on ssh's stdin, its values quoted into its head.
