@@ -217,18 +217,19 @@ EOF
   } | timeout 30 ssh "${ssh_opts[@]}" "$dest" bash -s 2>/dev/null
 }
 
-# Sends the tree, drops what is no longer part of it, installs the dependencies when the lock files changed.
+# Sends the tree, drops what was sent before and is no longer part of it (what a run made over there, such as a
+# generated client, stays), installs the dependencies when the lock files changed.
 remote_prepare() {
   timeout 600 rsync -a -e "ssh ${ssh_opts[*]}" --files-from="$list" "$top/" "$dest:$base/tree/" >/dev/null 2>&1 || return 1
-  timeout 60 rsync -a -e "ssh ${ssh_opts[*]}" "$list" "$dest:$base/files" >/dev/null 2>&1 || return 1
+  timeout 60 rsync -a -e "ssh ${ssh_opts[*]}" "$list" "$dest:$base/files.new" >/dev/null 2>&1 || return 1
   { remote_vars remote_image base cname; cat <<'EOF'
-( cd "$base/tree" && find . -name node_modules -prune -o \( -type f -o -type l \) -print | sed 's|^\./||' |
-  { grep -vxF -f ../files || true; } | while IFS= read -r f; do rm -f -- "$f"; done ) || exit 1
+( cd "$base/tree" && { [ ! -f ../files ] || { grep -vxF -f ../files.new ../files || true; }; } |
+  while IFS= read -r f; do rm -f -- "$f"; done && mv ../files.new ../files ) || exit 1
 docker run --rm -i --name "$cname" --user "$(id -u):$(id -g)" -v "$PWD/$base/tree:/work" -v "$PWD/$base/cache:/cache" -w /work \
   -e HOME=/cache -e CI=1 -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 "$remote_image" bash -s <<'IN'
 set -e
 mkdir -p /cache/bin
-stamp=$(find . -name node_modules -prune -o \( -name package.json -o -name pnpm-lock.yaml -o -name package-lock.json -o -name pnpm-workspace.yaml -o -name schema.prisma \) -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)
+stamp=$(find . -name node_modules -prune -o \( -name package.json -o -name pnpm-lock.yaml -o -name package-lock.json -o -name pnpm-workspace.yaml -o -name '*.prisma' \) -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum)
 if [ -f pnpm-lock.yaml ]; then corepack enable --install-directory /cache/bin; fi
 [ -d node_modules ] && [ "$(cat /cache/installed 2>/dev/null)" = "$stamp" ] && exit 0
 rm -f /cache/installed

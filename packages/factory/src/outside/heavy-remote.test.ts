@@ -203,17 +203,19 @@ describe('heavy on another computer', () => {
     expect(read(join(w.root, 'docker.log'))).not.toContain('run ');
   });
 
-  test('a file that is gone here is gone there, and installed modules stay', { timeout: SPAWN_TIMEOUT }, async () => {
+  test('a file that is gone here is gone there, and what a run made there stays', { timeout: SPAWN_TIMEOUT }, async () => {
     const w = await world({ 'src/b.ts': 'more' });
     await w.fill();
     expect((await w.heavy(['npx', 'vitest', 'run']).done)).toBe(0);
     const trees = join(w.away, '.cache/heavy-remote');
     const there = join(trees, readdirSync(trees)[0] as string, 'tree');
     put(join(there, 'node_modules/x/index.js'), 'x');
+    put(join(there, 'src/generated/client.ts'), 'made there');
     spawnSync('rm', [join(w.tree, 'src/b.ts')]);
     expect((await w.heavy(['npx', 'vitest', 'run']).done)).toBe(0);
     expect(existsSync(join(there, 'src/b.ts'))).toBe(false);
     expect(existsSync(join(there, 'node_modules/x/index.js'))).toBe(true);
+    expect(existsSync(join(there, 'src/generated/client.ts'))).toBe(true);
   });
 });
 
