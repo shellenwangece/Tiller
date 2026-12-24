@@ -17,10 +17,8 @@ import { makeT, type Lang } from './i18n.ts';
 import { ListNav } from './lists/ListNav.tsx';
 import { Lists } from './lists/Lists.tsx';
 import { NewWork } from './newwork/NewWork.tsx';
-import { Patterns } from './patterns/Patterns.tsx';
 import { ReleaseBanner, releaseNow } from './release/Journey.tsx';
 import { VersionsDesk } from './release/VersionsDesk.tsx';
-import { Report } from './report/Report.tsx';
 import { Console } from './room/Console.tsx';
 import { Plant, useLayout } from './room/Plant.tsx';
 import { Rail } from './room/Rail.tsx';
@@ -141,15 +139,13 @@ export function Cockpit({ lang, views, connected, now }: { lang: Lang; views: St
       {at.versions && journey?.versions ? <VersionsDesk v={journey.versions} t={t} open={ticket} close={close} /> : null}
       <Console room={room} />
       {at.queue && <Queue {...every} lang={lang} v={decisions} queue={queue} factory={name} tab={at.queue ?? 'open'} setTab={(q) => go({ queue: q })} open={(card) => go({ card })} openItem={ticket} />}
-      {at.agents && <Agents {...every} v={agents} mode={meta?.mode ?? 'observe'} open={(item) => go({ ticket: item, from: 'agents' })} openPatterns={() => go({ patterns: true })} />}
+      {at.agents && <Agents {...every} v={agents} mode={meta?.mode ?? 'observe'} open={(item) => go({ ticket: item, from: 'agents' })} />}
       {at.alerts && <Alerts {...every} v={ck?.alerts} ck={ck} open={ticket} />}
       <TalkBanner t={t} v={talk} open={() => go({ talk: true })} />
       {at.talk && <Talk t={t} v={talk} factory={id} close={close} />}
       {demo.state ? <DemoCaption t={t} s={demo.state} label={demoStation} stop={demo.stop} /> : null}
-      {at.efficiency && <Efficiency t={t} ck={ck} close={close} openReport={() => go({ report: true })} />}
-      {at.report && <Report t={t} factory={id} days={(ck?.metrics?.throughput ?? []).map((d) => d.day)} close={close} back={() => go({ efficiency: true })} />}
+      {at.efficiency && <Efficiency t={t} ck={ck} close={close} />}
       {at.waits && <Waits {...every} v={ck?.waits} machine={ck?.lists?.machine} open={ticket} />}
-      {at.patterns && <Patterns t={t} v={room.patterns} back={() => go({ agents: true })} close={close} />}
       {at.ticket ? <Ticket {...every} factory={id} item={at.ticket} rev={agents} decisions={decisions?.open ?? []} goals={ck?.goals.rows ?? []} back={at.from ? () => go({ agents: true }) : undefined} /> : null}
       {at.rulings && <Rulings t={t} v={views.rulings as RulingsView | undefined} open={ticket} close={close} />}
       {at.search && <Search t={t} flow={flow} ck={ck} go={(to) => go('screen' in to ? (to.screen === 'goals' ? { sheet: 'goals' } : { [to.screen]: true }) : 'goal' in to ? { sheet: 'goals', goal: to.goal } : to)} close={close} />}

@@ -4,7 +4,7 @@ import { checked, type EventIn, type Kind, type Stored } from '../contract/event
 import type { Clock, Log, Row, Seen } from '../contract/ports.ts';
 import { HOLD_MS } from './clock.ts';
 import { Keeper, sizeOf, type Limit } from './keeper.ts';
-import { EVENT_IN, SEEN_IN, upgrade, type EventRow, type SeenRow } from './writer.ts';
+import { EVENT_COLUMNS, EVENT_IN, SEEN_IN, upgrade, type EventRow, type SeenRow } from './writer.ts';
 
 const LOOKS_MS = 5000;
 /** The events of this alarm (its alert, its push, its question) have a share of the queue for the disk to themselves: they tell of it. */
@@ -32,7 +32,10 @@ const COPIED = /\b(FROM|JOIN)\s+(card|label|still_held|queue|merged|now_\w+)\b/i
 export function recorded(file: string): EventRow[] {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    return db.prepare('SELECT seq, pos, at, kind, card, ref, data, src FROM event ORDER BY seq').all().map((r) => Object.values(r) as EventRow);
+    // a file that no newer Tiller has opened yet lacks the last columns
+    const has = new Set(db.prepare(`SELECT name FROM pragma_table_info('event')`).all().map((r) => r.name));
+    const columns = EVENT_COLUMNS.split(', ').map((c) => (has.has(c) ? c : `NULL AS ${c}`));
+    return db.prepare(`SELECT ${columns.join(', ')} FROM event ORDER BY seq`).all().map((r) => Object.values(r) as EventRow);
   } finally {
     db.close();
   }
@@ -141,22 +144,27 @@ export class EventLog implements Log {
     const good = events.map((e) => ({ e, ...checked(e) }));
     return this.alone(() => {
       if (this.keeper) {
-        const bytes = good.reduce((n, g) => n + sizeOf([0, '', '', g.e.kind, g.card, g.ref, JSON.stringify(g.data), g.e.src ?? null]), 0);
+        const bytes = good.reduce((n, g) => n + sizeOf([0, '', '', g.e.kind, g.card, g.ref, JSON.stringify(g.data), g.e.src ?? null, g.e.source_rev ?? null, null]), 0);
         const alarm = good.every((g) => g.ref.includes(DISK_ALARM));
         if (!this.keeper.takes(this.rows, good.length, bytes, alarm)) throw new Error(`not stored: ${this.keeper.trouble() ?? 'too much waits for the disk'}`);
       }
       let n = 0;
       for (const { e, card, ref, data } of good) {
+        // read late, and its source had already said something newer: it says nothing about now
+        if (e.source_rev != null &&this.one('SELECT 1 AS x FROM event WHERE kind = ? AND ref = ? AND card = ? AND source_rev > ? LIMIT 1', e.kind, ref, card, e.source_rev)) continue;
+        let cause = e.cause ?? this.causeOf(e, card, ref);
         // what we do ourselves happens after everything we know, whatever the clocks say
         let at = e.at ?? ([this.clock.now(), this.last].sort()[1] as string);
         // Looks at a pull request and words on a hold are ordered by `at` alone (states.sql). Ours are in order: none shares one.
         if (e.at === undefined && (e.kind === 'pull' || (e.kind === 'field' && ref === 'hold'))) {
-          const had = this.db.prepare('SELECT at FROM event WHERE kind = ? AND card = ? AND ref = ? ORDER BY pos DESC LIMIT 1').get(e.kind, card, ref) as { at: string } | undefined;
+          const had = this.db.prepare('SELECT seq, at FROM event WHERE kind = ? AND card = ? AND ref = ? ORDER BY pos DESC LIMIT 1').get(e.kind, card, ref) as { seq: number; at: string } | undefined;
           if (had && had.at >= at) at = new Date(Date.parse(had.at) + 1).toISOString();
+          // who writes a word on a hold here has the last one before them
+          if (e.kind === 'field') cause ??= had?.seq ?? null;
         }
         if (at > this.last) this.last = at;
         const seq = Number(this.one('SELECT coalesce(max(seq), 0) + 1 AS n FROM event')?.n);
-        const row: EventRow = [seq, `${at}#${String(seq).padStart(10, '0')}`, at, e.kind, card, ref, JSON.stringify(data), e.src ?? null];
+        const row: EventRow = [seq, `${at}#${String(seq).padStart(10, '0')}`, at, e.kind, card, ref, JSON.stringify(data), e.src ?? null, e.source_rev ?? null, cause];
         const r = this.db.prepare(`${EVENT_IN} ON CONFLICT (src) DO NOTHING`).run(...row);
         if (!r.changes) continue;
         n++;
@@ -167,6 +175,14 @@ export class EventLog implements Log {
       }
       return n;
     });
+  }
+
+  /** The event this one follows from, where its kind alone tells; else null. */
+  private causeOf(e: EventIn, card: string, ref: string): number | null {
+    const before = e.kind === 'lease_end' ? 'lease' : e.kind === 'answer' ? 'question' : e.kind === 'effect' ? 'effect' : undefined;
+    if (!before) return null;
+    const found = this.one('SELECT seq FROM event WHERE kind = ? AND ref = ? AND (card = ? OR ? <> \'lease\') ORDER BY pos DESC LIMIT 1', before, ref, card, before);
+    return found ? Number(found.seq) : null;
   }
 
   appendIfNew(e: EventIn): boolean {

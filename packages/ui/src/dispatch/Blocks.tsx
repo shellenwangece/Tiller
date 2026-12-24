@@ -7,7 +7,7 @@ type View = NonNullable<CockpitView['dispatch']>;
 
 const BLOCK_WORD: Record<string, string> = { disk_low: '磁盘空间不够', machine_busy: '机器太忙', usage_floor: '额度到底线', rate_limited: '被限速' };
 export const CLASS_WORD: Record<string, string> = { running: 'AI 在做', needs_you: '等你', blocked: '被挡住', needs_spec: '缺说明', risky: '高风险', ready: '可开工' };
-const REASON_WORD: Record<string, string> = { money: '涉及钱', permission: '涉及权限', migration: '涉及数据库', scenarios: '缺验收场景', text: '缺正文', 'scenarios+text': '缺正文和场景', 'text+scenarios': '缺正文和场景', queued: '排在别的卡后面', parked: '搁置', retries_exhausted: '重试用完', outside: '等外部的人', checks_on_head: '等检查', staging_batch: '等测试站批次', production: '等上生产', backmerge: '等合回 dev',landing: '等合并', coordinator: '等协调者', verify: '等验收', release: '等放行', wait: '等时间', time: '等时间', start_failed: '工人起不来' };
+const REASON_WORD: Record<string, string> = { money: '涉及钱', permission: '涉及权限', migration: '涉及数据库', scenarios: '缺验收场景', text: '缺正文', 'scenarios+text': '缺正文和场景', 'text+scenarios': '缺正文和场景', queued: '排在别的卡后面', parked: '搁置', retries_exhausted: '重试用完', outside: '等外部的人', checks_on_head: '等检查', staging_batch: '等测试站批次', production: '等上生产', backmerge: '等合回 dev',landing: '等合并', coordinator: '等协调者', verify: '等验收', release: '等放行', wait: '等时间', time: '等时间', start_failed: '工人起不来', only: '不在派工名单上', refused: '开工条件不满足', stopped: '派工停着', settling: '等重派', waiting: '在等条件' };
 
 const NEED_WORD: Record<string, string> = { image: '看图', web: '联网' };
 const CAP_WORD: Record<string, string> = { can: '能', cannot: '不能', unmeasured: '未实测', version_changed: '版本变了，待重测' };

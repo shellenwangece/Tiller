@@ -10,7 +10,7 @@ export type GateFile = {
   v: 1;
   seq: number;
   at: string;
-  slots: { /** Starting is not the coordinator's now. */ held: boolean; running: number; ceiling?: number };
+  slots: { /** Starting is not the coordinator's now. */ held: boolean; running: number; ceiling?: number; /** Places somebody may fill now (state/decide.ts). A file of an older Tiller has none. */ free?: number };
   cards: { key: string; startable?: boolean; merged_unaccepted?: { deployed: boolean; verifier_running: boolean }; wait?: Wait; things: string[] }[];
   alerts: { id: string; acked: boolean; acked_until?: string }[];
   types: string[];
@@ -24,7 +24,7 @@ function broken(w: Wait, now: number): boolean {
   return !w.on || Number.isNaN(at) || at < now || (w.on === 'none' && w.unhandled === true);
 }
 export function stopGate(s: GateFile, now: number, ceiling = 10): Verdict {
-  const free = s.slots.held ? 0 : Math.max(0, (s.slots.ceiling ?? ceiling) - s.slots.running);
+  const free = s.slots.held ? 0 : (s.slots.free ?? Math.max(0, (s.slots.ceiling ?? ceiling) - s.slots.running));
   const reasons: Verdict['reasons'] = s.cards.filter((c) => c.startable).slice(0, free).map((c) => ({ code: 'free-slot-ready', ref: c.key, action: `dispatch ${c.key}` }));
   for (const c of s.cards) if (c.merged_unaccepted?.deployed && !c.merged_unaccepted.verifier_running) reasons.push({ code: 'merged-unaccepted', ref: c.key, action: `dispatch verifier ${c.key}` });
   for (const c of s.cards) if (c.wait && broken(c.wait, now)) reasons.push({ code: 'wait-without-condition', ref: c.key, action: `set condition or act ${c.key}` });

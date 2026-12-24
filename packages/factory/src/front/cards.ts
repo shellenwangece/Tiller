@@ -5,6 +5,7 @@ import type { CardRow } from '../contract/states.ts';
 import type { EventIn } from '../contract/events.ts';
 import type { Answer, Attempts, Caller, Clock, Log, Settings } from '../contract/ports.ts';
 import { scrub } from '../effects/scrub.ts';
+import { boardOf, startable } from '../state/decide.ts';
 
 export type Body = Record<string, unknown>;
 export const ok = (body: Record<string, unknown>): Answer => ({ status: 200, body: { ok: true, ...body } });
@@ -126,7 +127,9 @@ export function cardCommands(d: CardDeps) {
       log.append({ kind: 'card', card: key, data: { by: by(who) }, src }, put(key, 'title', title, who), put(key, 'text', text, who), put(key, 'source', who.from === 'browser' ? 'user' : 'coordinator', who), ...(b.intent === 'note' ? [put(key, 'intent', 'note', who)] : []),...(verify ? [put(key, 'verify', verify, who)] : []), ...set.map((w) => put(key, w.name, w.value, who)));
       return key;
     });
-    const dispatch = b.intent === 'note' ? 'noted' : d.mode() !== 'drive' ? 'observe' : d.live() ? 'queued' : 'shadow';
+    // without a Verify line it is not in the queue yet, and the answer says what it needs
+    const held = !!verify && !startable(boardOf({ log, settings, attempts: d.attempts })).some((n) => n.card === card);
+    const dispatch = b.intent === 'note' ? 'noted' : d.mode() !== 'drive' ? 'observe' : !d.live() ? 'shadow' : held ? 'held' : 'queued';
     return ok({ item: card, title, dispatch, needs: verify ? [] : ['scenarios'], ...(await d.outlook(card)) });
   }
 
@@ -169,7 +172,9 @@ export function cardCommands(d: CardDeps) {
   function retry(b: Body, who: Caller): Answer {
     const c = cardOf(log, b.item);
     if (!c) return noCard(log, b.item);
-    log.append(put(c.card, 'retry', Date.now(), who));
+    // "go again" also ends the wait its stopped worker left for the coordinator: else it shows as stuck for good (REQ-717)
+    const held = log.one(`SELECT kind, data ->> 'person' AS person FROM event WHERE card = ? AND kind IN ('wait', 'wait_end') ORDER BY pos DESC LIMIT 1`, c.card);
+    log.append(put(c.card, 'retry', Date.now(), who), ...(held?.kind === 'wait' && held.person === 'coordinator' ? [{ kind: 'wait_end' as const, card: c.card, data: { by: by(who) } }] : []));
     return ok({ item: c.card });
   }
   function reopen(b: Body, who: Caller): Answer {

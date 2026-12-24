@@ -9,7 +9,7 @@ import { cardsOfSessions } from '../outside/whose.ts';
 import { bucketOf } from '../state/buckets.ts';
 import { needsLine } from '../state/done-when.ts';
 import { placesOf } from '../state/places.ts';
-import { modeOf, type Room } from '../state/decide.ts';
+import { modeOf, refusedBy, startable, type Room } from '../state/decide.ts';
 
 export type ViewDeps = { log: Log; clock: Clock; settings: Settings; workers: Workers; dispatcher: Dispatcher; machine: string; /** Only this project's. */ project?: string };
 /** Is a card of the project that is shown? No card (`''`: the coordinator and other sessions) is of the first one. */
@@ -43,7 +43,8 @@ export function agentsView(d: ViewDeps): AgentsView {
   const own = new Set<string>();
   // each card's list: what an agent's row says of its card is that word
   const places = [...placesOf(log, d.settings).values()];
-  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), d.workers, d.settings.drive.only).list]));
+  const refused = refusedBy(d.dispatcher);
+  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), refused).list]));
   /** Cards whose pull request waits for its CI checks. */
   const inCi = new Set(places.filter((p) => p.holder === 'machine' && p.waits?.for === 'checks_on_head').map((p) => p.key));
   const rows: AgentRow[] = [];
@@ -167,7 +168,16 @@ const BY_STATE: Record<string, { class: string; reason?: string }> = { working: 
 const CAUSES: Record<string, { code: string; setting?: string }> = { not_in_only: { code: 'only', setting: 'drive.only' }, tool_full: { code: 'tool_full', setting: 'tools[].at_once' }, branch_taken: { code: 'area_busy' }, start_failed: { code: 'start_failed' }, not_ready: { code: 'not_ready' }, withheld: { code: 'shadow' }, rests: { code: 'settling' }, not_known: { code: 'waiting' }, not_queued: { code: 'settling' }, no_merge: { code: 'waiting' }, machine_away: { code: 'waiting' }, log_behind: { code: 'waiting' } };
 const causeOf = (code: string): { code: string; setting?: string } => CAUSES[code] ?? { code: 'not_set_up', setting: 'settings.json' };
 
-function itemsOf(log: Log): Dispatch['items'] {
+/** Why a card with nothing of its own in the way is not one that can start: decide.ts says which can. */
+function notNow(n: ReturnType<Dispatcher['next']>[number] | undefined): string {
+  if (!n) return 'waiting';
+  if (n.refused) return n.refused === 'not_in_only' ? 'only' : 'refused';
+  return n.just_ended ? 'settling' : 'stopped';
+}
+
+function itemsOf(log: Log, board: Dispatcher): Dispatch['items'] {
+  const can = new Set(startable(board).map((n) => n.card));
+  const queue = new Map(board.next().map((n) => [n.card, n]));
   const labels = new Map<string, { label: string; about: string }[]>();
   for (const l of log.all('SELECT card, label, about FROM label')) labels.set(String(l.card), [...(labels.get(String(l.card)) ?? []), { label: String(l.label), about: String(l.about) }]);
   const risk = new Map(log.all(`SELECT card, value FROM field WHERE name = 'labels'`).map((f) => [f.card, RISKS.find((r) => String(f.value).includes(`"${r}`))]));
@@ -179,7 +189,7 @@ function itemsOf(log: Log): Dispatch['items'] {
     const tag = risk.get(key);
     if (held?.about === 'coordinator') out[key] = { class: 'blocked', reason: 'coordinator' };
     else if (held && c.state !== 'working') out[key] = HELD[held.label] as Dispatch['items'][string];
-    else out[key] = BY_STATE[String(c.state)] ?? (tag ? { class: 'risky', reason: tag } : { class: 'ready' });
+    else out[key] = BY_STATE[String(c.state)] ?? (!can.has(key) ? { class: 'blocked', reason: notNow(queue.get(key)) } : tag ? { class: 'risky', reason: tag } : { class: 'ready' });
   }
   return out;
 }
@@ -202,8 +212,9 @@ function idleOf(log: Log, now: number): { minutes_24h: number | null; since?: nu
   return { minutes_24h: minutes(total), ...(since === undefined ? {} : { since }), ...(gate ? { gate } : {}) };
 }
 
-function whyOf(room: Room, items: Dispatch['items'], next: ReturnType<Dispatcher['next']>, since: number | undefined, now: number): WhyNotMore {
-  const free = Math.max(0, room.ceiling - room.running);
+function whyOf(room: Room, items: Dispatch['items'], next: ReturnType<Dispatcher['next']>, can: number, since: number | undefined, now: number): WhyNotMore {
+  // benches with nobody at them; in how many of them a card can start now is room.free
+  const empty = Math.max(0, room.ceiling - room.running);
   const by = new Map<string, BenchCause>();
   const add = (card: string, c: Omit<BenchCause, 'n' | 'items'>): void => {
     const had = by.get(c.code) ?? { ...c, n: 0, items: [] };
@@ -212,13 +223,14 @@ function whyOf(room: Room, items: Dispatch['items'], next: ReturnType<Dispatcher
   const block = room.blocks[0];
   for (const n of next) {
     if (block) add(n.card, { code: block.kind, ...(block.reading === undefined ? {} : { reading: block.reading }), ...(block.limit === undefined ? {} : { limit: block.limit }), ...(block.until ? { until: block.until } : {}), ...(block.kind === 'observe' ? { setting: 'mode' } : {}) });
-    else if (n.why) add(n.card, causeOf(n.why.code));
+    else if (n.refused || n.why) add(n.card, causeOf(n.refused ?? (n.why?.code as string)));
+    else if (room.seats <= 0) add(n.card, causeOf('tool_full'));
   }
   if (!next.length) for (const [k, c] of Object.entries(items)) if (c.class !== 'running') add(k, { code: c.reason ? `${c.class}:${c.reason}` : c.class });
   const causes = [...by.values()].sort((a, b) => b.n - a.n || (a.code < b.code ? -1 : 1));
-  const code = free === 0 ? 'cap' : !next.length ? 'nocard' : causes.length ? 'held' : 'starting';
+  const code = empty === 0 ? 'cap' : !next.length ? 'nocard' : causes.length ? 'held' : 'starting';
   const last = code === 'held' && since !== undefined ? minutes(now - since) : undefined;
-  return { code, free, ceiling: room.ceiling, running: room.running, startable: next.length, causes, ...(last === undefined ? {} : { since: new Date(since as number).toISOString(), minutes: last }), fault: last !== undefined && last * 60_000 >= FAULT_MS };
+  return { code, empty, free: room.free, ceiling: room.ceiling, running: room.running, startable: can, causes, ...(last === undefined ? {} : { since: new Date(since as number).toISOString(), minutes: last }), fault: last !== undefined && last * 60_000 >= FAULT_MS };
 }
 
 export function dispatchView(d: ViewDeps): Dispatch {
@@ -226,10 +238,11 @@ export function dispatchView(d: ViewDeps): Dispatch {
   const now = Date.parse(d.clock.now());
   const room = d.dispatcher.room();
   const mine = shown(d);
-  const items = Object.fromEntries(Object.entries(itemsOf(log)).filter(([card]) => mine(card)));
+  const items = Object.fromEntries(Object.entries(itemsOf(log, d.dispatcher)).filter(([card]) => mine(card)));
   const next = d.dispatcher.next().filter((n) => mine(n.card));
+  const can = new Set(startable(d.dispatcher).filter((n) => mine(n.card)).map((n) => n.card));
   const idle = idleOf(log, now);
-  const held = next.filter((n) => n.why).length;
+  const held = next.filter((n) => n.why || n.refused).length;
   const lines = needsLine(log).filter((l) => mine(l.item));
   const picks = d.dispatcher.withheld().filter(mine);
   // cards whose last worker of this round ended without a hand-over
@@ -237,16 +250,16 @@ export function dispatchView(d: ViewDeps): Dispatch {
     `SELECT c.card, c.round, c.builds, max(l.pos) AS pos, l.how, l.end_at, l.attempt FROM card c JOIN lease l ON l.card = c.card AND l.role = 'build' AND l.pos > c.start
      WHERE c.state = 'to_start' GROUP BY c.card HAVING l.how IN ('nothing', 'interrupted')`).filter((r) => mine(String(r.card)));
   return {
-    ceiling: room.ceiling, running: room.running, free_benches: room.free, blocks: room.blocks.filter((b) => b.kind !== 'observe'), items, why: whyOf(room, items, next, idle.since, now),
+    ceiling: room.ceiling, running: room.running, free_benches: room.free, blocks: room.blocks.filter((b) => b.kind !== 'observe'), items, why: whyOf(room, items, next, can.size, idle.since, now),
     retry: retry.map((r) => {
       const card = String(r.card);
       const why = next.find((n) => n.card === card);
       const held = items[card]?.reason;
-      return { item: card, round: Number(r.round), runs: Number(r.builds), next: held === 'retries_exhausted' ? 'exhausted' : held === 'coordinator' ? 'reported' : why?.why ? 'settling' : 'ready', request: String(r.attempt), since: String(r.end_at), ready_at: String(r.end_at), how: r.how === 'interrupted' ? 'cancelled' : 'crashed' };
+      return { item: card, round: Number(r.round), runs: Number(r.builds), next: held === 'retries_exhausted' ? 'exhausted' : held === 'coordinator' ? 'reported' : why && !can.has(card) ? 'settling' : 'ready', request: String(r.attempt), since: String(r.end_at), ready_at: String(r.end_at), how: r.how === 'interrupted' ? 'cancelled' : 'crashed' };
     }),
     ...(lines.length ? { needs_done_when: lines } : {}),
     ...(picks.length ? { intent: { at: d.clock.now(), effects: 'shadow' as const, outcome: 'picked', picks, review: picks.filter((c) => items[c]?.class === 'risky') } } : {}),
-    idle: { minutes_24h: idle.minutes_24h, ...(idle.since === undefined ? {} : { now: { since: new Date(idle.since).toISOString(), minutes: minutes(now - idle.since), reason: held || !lines.length ? ('not_started' as const) : ('missing_done_when' as const), free: room.free, startable: held, needs_done_when: lines.length, alert: now - idle.since > FAULT_MS } }), ...(idle.gate ? { gate: idle.gate } : {}) },
+    idle: { minutes_24h: idle.minutes_24h, ...(idle.since === undefined ? {} : { now: { since: new Date(idle.since).toISOString(), minutes: minutes(now - idle.since), reason: held || !lines.length ? ('not_started' as const) : ('missing_done_when' as const), free: room.free, startable: can.size, needs_done_when: lines.length, alert: now - idle.since > FAULT_MS } }), ...(idle.gate ? { gate: idle.gate } : {}) },
   };
 }
 

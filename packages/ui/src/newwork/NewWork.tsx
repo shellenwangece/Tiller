@@ -8,7 +8,7 @@ import { usd } from '../format.ts';
 import { Btn, Overlay, q, Row, type T } from '../kit.tsx';
 import type { DriveLine, MetaView } from '../views.ts';
 
-type Reply = { item: string; dispatch: 'queued' | 'noted' | 'observe' | 'shadow'; needs: string[] };
+type Reply = { item: string; dispatch: 'queued' | 'held' | 'noted' | 'observe' | 'shadow'; needs: string[] };
 
 function willText(t: T, l: DriveLine) {
   if (l.kind === 'worktree.create') return t('在 {repo} 里开分支和工作区').replace('{repo}', l.repo ?? '—');
@@ -41,6 +41,7 @@ export function NewWork({ t, meta, close }: { t: T; meta: MetaView | undefined; 
     if (!b) return;
     if (b.dispatch === 'shadow' || (intent === 'dispatch' && b.needs.includes('scenarios'))) return setStep(b);
     if (b.dispatch === 'noted') close(`${t('记进收件箱了。你开工后，Tiller 会认出这条分支')} · ${b.item}`);
+    else if (b.dispatch === 'held') close(`${t('记下了，现在还开不了工，原因看卡片')} · ${b.item}`);
     else sent(b.item);
   };
   const doneWhen = async (item: string) => (await command('done_when', { item, done_when: done, request: `${key}:dw` })) && sent(item);

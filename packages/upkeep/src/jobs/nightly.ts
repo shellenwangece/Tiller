@@ -4,6 +4,7 @@ import type { EventIn, Stored } from '../../../factory/src/contract/events.ts';
 import type { Env } from '../../../factory/src/contract/ports.ts';
 import type { Shapes } from '../../../factory/src/contract/shapes.ts';
 import type { Reader } from '../../../factory/src/outside/outside.ts';
+import { boardOf, startable } from '../../../factory/src/state/decide.ts';
 import { plain } from './nightly-read.ts';
 import type { JobSettings } from './settings.ts';
 
@@ -161,8 +162,9 @@ export class Nightly {
     if (!last.length) return undefined;
     const effects = this.d.effects.mode === 'live' ? ('live' as const) : ('shadow' as const);
     const labels = new Set(log.all(`SELECT card || ' ' || label AS x FROM label`).map((l) => String(l.x)));
+    const can = new Set(startable(boardOf(this.d)).map((n) => n.card));
     const items = [...this.open().values()].sort((a, b) => a.card.length - b.card.length || (a.card < b.card ? -1 : 1)).map((c): View['items'][number] => {
-      const fix = c.state === 'working' ? 'working' : c.state === 'to_merge' || c.state === 'to_verify' ? 'in_review' : ['asked_you', 'waits_for_person'].some((l) => labels.has(`${c.card} ${l}`)) ? 'waiting_you' : effects === 'shadow' ? 'would_start' : 'queued';
+      const fix = c.state === 'working' ? 'working' : c.state === 'to_merge' || c.state === 'to_verify' ? 'in_review' : ['asked_you', 'waits_for_person'].some((l) => labels.has(`${c.card} ${l}`)) ? 'waiting_you' : !can.has(c.card) ? 'held' : effects === 'shadow' ? 'would_start' : 'queued';
       const nights = c.kind === 'fail' ? Math.max(1, this.failedNights(c.suite, c.test)) : c.kind === 'flaky' ? this.flakyNights(c.suite, c.test) : 0;
       return { item: c.card, title: c.title, kind: c.kind, suite: c.suite, test: c.test, nights, note: this.note(c), fix };
     });

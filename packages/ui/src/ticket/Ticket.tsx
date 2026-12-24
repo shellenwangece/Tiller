@@ -7,7 +7,7 @@ import { since, usd } from '../format.ts';
 import { Btn, hhmm, Overlay, q, Row, useSend, type T } from '../kit.tsx';
 import { agentName, hatOf, stateText, stepText } from '../agents/Agents.tsx';
 import type { Decision, GoalRow, TicketEvent, TicketView } from '../views.ts';
-import { PATTERN_NAME } from '../patterns/Patterns.tsx';
+import { PATTERN_NAME } from '../patterns/names.ts';
 import { RulingRow } from '../rulings/Rulings.tsx';
 import { EditItem, Failed, Reopen, Verdict, WaitControl, whyText } from './TicketPlus.tsx';
 import { Accepted } from './Accepted.tsx';

@@ -186,15 +186,12 @@ test('a goal: 100 % only when nothing is open, and one that was put away comes b
   expect(f.view('cockpit.goals').rows).toMatchObject([{ status: 'active', pct: 67, dispatchable: 1, chips: { backlog: 1 } }]);
 });
 
-test('the efficiency numbers and the report of a day count the same cards', async () => {
+test('the efficiency numbers: times and hours of one done card', () => {
   const f = factory(...card('A-1'), [-180, lease('A-1')], [-120, { kind: 'lease_end', card: 'A-1', ref: 'A-1-build', data: { how: 'handed_over' } }], [-100, pull('A-1', 'merged')], [-60, verdict('A-1')], [-50, arrived('A-1', 'production')]);
   const m = f.view('cockpit.metrics');
   const tile = (id: string) => m?.tiles.find((t) => t.id === id)?.value;
   expect([tile('lead_time'), tile('merge_to_live'), tile('rework')]).toMatchObject([{ v: 120 }, { v: 40 }, { v: 0 }]);
   expect(m?.ai_hours.today).toMatchObject({ v: 1 });
-  const r = await f.part.commands?.['report/daily']?.({ date: '2026-01-02' }, { by: 'person', from: 'browser' });
-  expect(r?.body).toMatchObject({ done: { count: 1, by_line: { main: 1 } }, started: 1, ai_hours: { v: 1 }, bottleneck: [{ line: 'main', station: 'build', minutes: 80 }] });
-  expect(await f.part.commands?.['report/daily']?.({ date: '2025-01-02' }, { by: 'person', from: 'browser' })).toMatchObject({ status: 422 });
 });
 
 test('days begin at local midnight, also when the clock changes', () => {
@@ -233,7 +230,7 @@ test('a day GitHub did not answer for is not known, and the next round asks for 
   const round = async (min: number): Promise<number | undefined> => {
     f.later(min);
     await f.part.rounds?.find((r) => r.name === 'check')?.run();
-    return f.view('cockpit.accuracy')?.days.at(-1)?.wrong?.n;
+    return f.view('check')?.cards?.length;
   };
   expect(await round(0)).toBeUndefined();
   expect(f.view('check')?.at).toBeUndefined();
@@ -245,19 +242,6 @@ test('a day GitHub did not answer for is not known, and the next round asks for 
   asked.length = 0;
   expect(await round(90)).toBe(2);
   expect(asked).toEqual([]);
-});
-
-test('the page says when the next day is measured', async () => {
-  const f = factory(...card('A-1'));
-  Object.assign(f.env.outside, { alive: () => true });
-  const next = (): number => (Date.parse(f.view('cockpit.accuracy')?.next_at ?? '') - Date.parse(at(0))) / 60_000;
-  // not measured yet today: by the next round, half an hour after the start
-  expect(next()).toBe(30);
-  f.later(30);
-  await f.part.rounds?.find((r) => r.name === 'check')?.run();
-  // measured: by the first round after midnight, on the same half hours
-  const midnight = (lastDays(Date.parse(at(30)), f.env.settings.timezone, 1)[0]?.end ?? 0) - Date.parse(at(0));
-  expect(next()).toBe(Math.ceil(midnight / 1_800_000) * 30);
 });
 
 test('a card put aside for the person is his, also with a wait on it, until he has answered', () => {

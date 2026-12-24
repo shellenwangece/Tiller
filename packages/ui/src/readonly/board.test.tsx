@@ -1,40 +1,30 @@
-// The static phone page (REQ-537): one file with everything inside, and an honest page when nothing is known.
+// The read-only page (REQ-537): an honest page when nothing is known.
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { SPRITES_1X } from '@tiller/world';
+import { makeT } from '../i18n.ts';
 import type { RoView } from './view.ts';
-import { pick, renderPhone, REST } from './phone.tsx';
+import { Board } from './Board.tsx';
 import { layoutOf, sceneOf, spritesOf } from './scene.ts';
 import { placeWord, shortNames } from './words.ts';
-import art from './art.json' with { type: 'json' };
 
 const none = { in_progress: null, ai_cards: null, done_today: null, done_yesterday: null, waiting_for_you: null, waits: null, agents_running: null, benches: null, alerts_open: null, alerts_assigned: null, alerts_acked: null, p0_open: null, per_day: null, lead_min: null, first_right_pct: null };
 const empty: RoView = { factory: 'f', at: '2026-12-22T19:00:00.000Z', counts: none, needs: [], alerts: [], workers: [], main: '', lines: [], items: [], backlog: [], cards: {}, goals: [], groups: [], done: [], records: { streak: 0, clean_run: 0, total: 0, next: 1, steps: [], avg: null, rank: null }, trends: [], patrol: { stopped: false }, days: [], release: { ahead: null, envs: [], runs: [], ci_running: null, steps: [] }, quota: [], runners: { online: null, busy: null, total: 0, rows: [] }, certs: [], backups: [], machines: [], targets: [], lamps: [] };
-const body = (s: string) => s.slice(s.indexOf('<body'), s.indexOf('<script'));
+const page = (v: RoView) => renderToStaticMarkup(<Board v={v} t={makeT('zh')} live />);
 
-describe('renderPhone', () => {
-  test('one self-contained file that can do nothing but ask for itself', async () => {
-    const s = await renderPhone(empty, 'zh');
-    expect(s.startsWith('<!doctype html>')).toBe(true);
-    expect(s).not.toMatch(/\b(?:src|href)="(?!data:)/);
-    expect(s).not.toMatch(/url\("?(?!data:|")/);
-    expect(s).toContain('connect-src &#x27;self&#x27;');
-    expect(body(s)).not.toMatch(/<(?:a|input|form|select|textarea)\b/);
-    // the mark at which a page that looks for news stops reading stands once, before the parts that never change
-    expect(s.split(REST)).toHaveLength(2);
-    expect(s.split(REST)[0]).toContain('id="data"');
-    expect(s.split(REST)[1]).toContain('id="art"');
+describe('the page', () => {
+  test('it can only be read: no link and no field', () => {
+    expect(page(empty)).not.toMatch(/<(?:a|input|form|select|textarea)\b/);
   });
-  test('what is not known is a dash, never a zero', async () => {
-    expect([...body(await renderPhone(empty, 'zh')).matchAll(/data-kpi="(\w+)".*?<b>(.*?)<\/b>/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['needs —', 'running —', 'machine —', 'alerts —']);
+  test('what is not known is a dash, never a zero', () => {
+    expect([...page(empty).matchAll(/data-kpi="(\w+)".*?<b>(.*?)<\/b>/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['needs —', 'running —', 'machine —', 'alerts —']);
   });
-  test('the question stands with its card, and a title cannot add markup', async () => {
-    const s = body(await renderPhone({ ...empty, needs: [{ kind: 'answer', key: 'A-1', title: '</script><img src=x>', ask: '要不要？', options: ['要', '不要'], since: '2026-12-22T17:00:00.000Z' }] }, 'zh'));
+  test('the question stands with its card, and a title cannot add markup', () => {
+    const s = page({ ...empty, needs: [{ kind: 'answer', key: 'A-1', title: '</script><img src=x>', ask: '要不要？', options: ['要', '不要'], since: '2026-12-22T17:00:00.000Z' }] });
     expect(s).toContain('要不要？');
     expect(s).toContain('要 / 不要');
     expect(s).toContain('已等 2 小时');
     expect(s).not.toContain('<img src=x');
-  });
-  test('only tokens and instruments are taken from the cockpit style', () => {
-    expect(pick('/* x */:root{--a:1}.gauge svg{width:1px}#console .gauge{width:2px}.panel{top:0}@media (x){.y{top:1px}}')).toBe(':root{--a:1}.gauge svg{width:1px}');
   });
 });
 
@@ -56,8 +46,8 @@ const plant: RoView = {
 };
 
 describe('who works (REQ-551)', () => {
-  test('cards and AIs are counted apart, the coordinator in neither, and an AI with two cards shows both', async () => {
-    const s = body(await renderPhone(plant, 'zh')).replace(/<svg.*?<\/svg>/g, '');
+  test('cards and AIs are counted apart, the coordinator in neither, and an AI with two cards shows both', () => {
+    const s = page(plant).replace(/<svg.*?<\/svg>/g, '');
     const run = s.slice(s.indexOf('data-testid="ro-running"'), s.indexOf('data-testid="ro-waits"'));
     const words = run.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     expect(words).toContain('3 张卡 2 个 AI 在干活');
@@ -90,11 +80,11 @@ describe('the drawing', () => {
     expect(drawn.racks?.map((r) => [r.state, r.tip?.endsWith('读不到 GitHub: budget')])).toEqual(rows.map(() => ['unread', true]));
     expect(drawn.machines?.filter((m) => rows.some((r) => r.host === m.id)).map((m) => [m.runs, m.state === 'bad'])).toEqual(rows.map(() => ['读不到 GitHub: budget', false]));
   });
-  test('every sprite a plant can ask for is in the page, with its size', () => {
+  test('every sprite a plant can ask for is there, with its size', () => {
     const kinds = ['intake', 'ready', 'work', 'review', 'check', 'merge', 'build', 'deploy', 'accept', 'gate', 'main', 'cloud', 'launch', 'prod', 'done'];
     const all = { ...plant, lines: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, name: id, cards: [], stations: kinds.map((k) => st(k, k)) })), main: 'a' };
     const names = spritesOf(layoutOf(all) as NonNullable<typeof layout>);
-    expect(names.filter((n) => !(n in art.pic) || !(n in art.sprites.img))).toEqual([]);
+    expect(names.filter((n) => !(n in SPRITES_1X.img))).toEqual([]);
   });
 });
 
@@ -104,10 +94,10 @@ test('names: what most runners share is left out, and a card at a station of ano
   expect([placeWord(plant, 'own', 'dev', (x) => x), placeWord(plant, 'own', 'nowhere', (x) => x)]).toEqual(['dev', 'nowhere']);
 });
 
-test('release by itself: the phone page shows no gate that waits for the person (REQ-649, REQ-650)', async () => {
+test('release by itself: the page shows no gate that waits for the person (REQ-649, REQ-650)', () => {
   const release = { ...empty.release, envs: [{ name: 'p', label: 'production', role: 'production', status: 'ok', version: 'abc', ms: 1 }], gate: { waiting: 14, held: 0 } };
   const versions = { auto: true, production_at: '03:00', names: { main: 'main', dev: 'dev' }, tonight: [], ready: [], verifying: [], queued: [] };
-  const s = body(await renderPhone({ ...plant, release, versions } as RoView, 'zh'));
+  const s = page({ ...plant, release, versions } as RoView);
   const gate = s.slice(s.indexOf('data-testid="ro-gate"') - 120, s.indexOf('data-testid="ro-gate"') + 200);
   expect(gate).toContain('ro-gate zero');
   expect(gate).toContain('<b>待上线</b>');

@@ -17,11 +17,7 @@ const plus = (a: Use, b: Use): Use => {
 };
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 const r2 = (x: number): number => Math.round(x * 100) / 100;
-/** What one turn of one session used for one reason. */
-type OfTurn = { session: string; turn: string; why: string; at: string; tokens: number; usd: number; calls: number; ids: string[] };
-type Judged = { all: number; usd: number; turns: Map<string, OfTurn> };
-/** Turns listed per reason. */
-const LISTED = 20;
+type Judged = { all: number; over: number; usd: number };
 /** The session that started this one; only a coordinator has such children. */
 const parentOf = (ref: string): string | undefined => (ref.includes('/') ? ref.slice(0, ref.indexOf('/')) : undefined);
 
@@ -49,7 +45,7 @@ export class CostViews {
   private readonly parents = new Set<string>();
   private readonly inLog = new Set<string>();
   private seq = 0;
-  /** day -> all tokens that were judged, and the overhead among them by session, turn and reason. */
+  /** day -> all tokens that were judged, and the overhead among them. */
   private readonly judged = new Map<string, Judged>();
   private judgedSeq = 0;
   private made: { at: number; said: number; v: Cost } | undefined;
@@ -85,47 +81,23 @@ export class CostViews {
       this.judgedSeq = Number(e.seq);
       const u = JSON.parse(String(e.data)) as Data<'turn_use'>;
       const day = this.day(String(e.at));
-      const d = this.judged.get(day) ?? { all: 0, usd: 0, turns: new Map<string, OfTurn>() };
+      const d = this.judged.get(day) ?? { all: 0, over: 0, usd: 0 };
       this.judged.set(day, d);
       const tokens = u.input + u.output + u.cache_read + u.cache_create;
       d.all += tokens;
       if (!u.why) continue;
+      d.over += tokens;
       d.usd += u.usd;
-      const key = `${String(e.ref)} ${u.turn} ${u.why}`;
-      const t = d.turns.get(key) ?? { session: String(e.ref), turn: u.turn, why: u.why, at: String(e.at), tokens: 0, usd: 0, calls: 0, ids: [] };
-      d.turns.set(key, { ...t, at: t.at < String(e.at) ? t.at : String(e.at), tokens: t.tokens + tokens, usd: t.usd + u.usd, calls: t.calls + u.calls, ids: [...new Set([...t.ids, ...u.ids])].sort() });
     }
-    const of = (wanted: string[]): { all: number; over: number; usd: number; turns: OfTurn[] } => {
-      const got = wanted.flatMap((d) => this.judged.get(d) ?? []);
-      const turns = got.flatMap((d) => [...d.turns.values()]);
-      return { all: got.reduce((n, d) => n + d.all, 0), over: turns.reduce((n, t) => n + t.tokens, 0), usd: got.reduce((n, d) => n + d.usd, 0), turns };
-    };
-    const share = (x: { all: number; over: number }): Readout<number> => (x.all > 0 ? { v: r1((100 * x.over) / x.all), at } : { unknown: 'no_data_yet' });
-    const [now, week] = [of([today]), of(days)];
-    // a turn that goes over midnight is one turn
-    const merged = new Map<string, OfTurn>();
-    for (const t of week.turns) {
-      const key = `${t.session} ${t.turn} ${t.why}`;
-      const had = merged.get(key);
-      merged.set(key, had ? { ...had, at: had.at < t.at ? had.at : t.at, tokens: had.tokens + t.tokens, calls: had.calls + t.calls, ids: [...new Set([...had.ids, ...t.ids])].sort() } : t);
-    }
-    const reasons = [...new Set([...merged.values()].map((t) => t.why))].map((why) => {
-      const turns = [...merged.values()].filter((t) => t.why === why).sort((a, b) => b.tokens - a.tokens || (`${a.session} ${a.turn}` < `${b.session} ${b.turn}` ? -1 : 1));
-      const tokens = turns.reduce((n, t) => n + t.tokens, 0);
-      return { why, tokens, pct: week.all > 0 ? r1((100 * tokens) / week.all) : 0, n: turns.length, turns: turns.slice(0, LISTED).map(({ session, turn, at: began, tokens: used, calls, ids }) => ({ session, turn, at: began, tokens: used, calls, ids: ids.slice(0, 20) })) };
-    }).sort((a, b) => b.tokens - a.tokens || (a.why < b.why ? -1 : 1));
+    const of = (day: string): Judged => this.judged.get(day) ?? { all: 0, over: 0, usd: 0 };
+    const now = of(today);
     const known = <T>(x: T): Readout<T> => (now.all > 0 ? { v: x, at } : { unknown: 'no_data_yet' });
     return {
-      pct: share(now),
+      pct: known(now.all > 0 ? r1((100 * now.over) / now.all) : 0),
       view: {
         usd_today: known(r2(now.usd)),
         tokens_today: known(now.over),
-        days7: days.map((day) => {
-          const x = of([day]);
-          return { day, usd: r2(x.usd), tokens: x.over };
-        }),
-        reasons,
-        pct7: share(week),
+        days7: days.map((day) => ({ day, usd: r2(of(day).usd), tokens: of(day).over })),
       },
     };
   }

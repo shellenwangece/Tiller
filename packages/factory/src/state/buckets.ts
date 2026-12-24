@@ -4,15 +4,16 @@
 // to come. What has no next step of the machine stands in `stuck` (待协调), with why: the coordinator has it. A card that
 // waits too long in `step`, `queued` or `stuck` is alerted: alerts/alarms.ts.
 import type { Shown } from '@tiller/protocol';
-import type { Attempts } from '../contract/ports.ts';
 import type { Cards } from './cards.ts';
+import { refusedBy } from './decide.ts';
 import type { Place } from './places.ts';
 
 /** Refusals to start that are tried again by themselves. Any other needs a change to the settings or the worktree. */
 const RETRIED = new Set(['tool_full', 'start_failed', 'not_ready', 'no_browser', 'machine_away']);
 export type Bucket = { list: Shown; waits?: Place['waits'] };
 
-export function bucketOf(p: Place, now: string, attempts: Partial<Pick<Attempts, 'refusal'>>, only?: readonly string[]): Bucket {
+/** `refused`: the cards no worker can be started on, as decide.ts says it. */
+export function bucketOf(p: Place, now: string, refused: ReadonlyMap<string, string>): Bucket {
   const as = (list: Shown, waits = p.waits): Bucket => ({ list, ...(waits ? { waits } : {}) });
   if (p.done_at) return { list: p.state === 'to_release' ? 'release' : 'done' };
   if (p.holder === 'none' && !p.begun) return as('backlog');
@@ -27,9 +28,8 @@ export function bucketOf(p: Place, now: string, attempts: Partial<Pick<Attempts,
     if (why === 'coordinator') return p.review_failed ? as('stuck', { for: 'review_failed' }) : as('stuck');
     // only an open card holds another: a dropped or missing one is no wait (states.sql, 'after')
     if (why !== 'worker' && why !== 'verify') return as('step');
-    const code = only && !only.includes(p.key) ? 'not_in_only' : attempts.refusal?.(p.key, why === 'verify' ? 'verify' : 'build');
-    // a full tool is a full place: the card waits its turn like any other
-    if (!code || code === 'tool_full') return as('queued');
+    const code = refused.get(p.key);
+    if (!code) return as('queued');
     return as(RETRIED.has(code) ? 'step' : 'stuck', { ...p.waits, why: code });
   }
   // a time that has passed is the coordinator's to look at; without any time nobody ever looks
@@ -39,7 +39,13 @@ export function bucketOf(p: Place, now: string, attempts: Partial<Pick<Attempts,
 }
 
 /** The open cards with their lists. */
-export const bucketsOf = (c: Cards): [Place, Bucket][] => c.open().map((p) => [p, bucketOf(p, c.now, c.attempts, c.settings.drive.only)]);
+export const bucketsOf = (c: Cards): [Place, Bucket][] => {
+  const refused = refusedBy(c.board);
+  return c.open().map((p) => [p, bucketOf(p, c.now, refused)]);
+};
 
 /** Every card that was not dropped, with its list: what a view says of a card comes from here and nowhere else. */
-export const standsOf = (c: Cards): Map<string, Bucket> => new Map(c.list().map((p) => [p.key, bucketOf(p, c.now, c.attempts, c.settings.drive.only)]));
+export const standsOf = (c: Cards): Map<string, Bucket> => {
+  const refused = refusedBy(c.board);
+  return new Map(c.list().map((p) => [p.key, bucketOf(p, c.now, refused)]));
+};

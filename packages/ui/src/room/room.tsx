@@ -9,11 +9,11 @@ import type { T } from '../kit.tsx';
 import type { Lang } from '../i18n.ts';
 import { Readout, shown, type Shown } from '../readout/Readout.tsx';
 import type { Fresh } from '../readout/readout.ts';
-import type { AgentsView, CheckView, CockpitView, CostView, DecisionsView, FlowLine, FlowView, GatewayView, HealthView, ListId, MachineCard, MachinesView, MetaView, PatternsView, QueueRow, ServicesView, SessionRow, SessionsView, TalkView } from '../views.ts';
+import type { AgentsView, CheckView, CockpitView, CostView, DecisionsView, FlowLine, FlowView, GatewayView, HealthView, ListId, MachineCard, MachinesView, MetaView, QueueRow, ServicesView, SessionRow, SessionsView, TalkView } from '../views.ts';
 
 /** The one thing that is open over the plant. */
-export type Open = { card?: string; queue?: 'open' | 'deferred'; nw?: true; drawer?: DrawerOf; efficiency?: true; report?: true; talk?: true; alerts?: true; waits?: true; agents?: true; patterns?: true; rulings?: true; versions?: true; search?: true; ticket?: string; from?: 'agents'; sheet?: 'goals'; goal?: string; list?: ListId };
-type Seen = Partial<{ meta: MetaView; flow: FlowView; sessions: SessionsView; cost: CostView; health: HealthView; machines: MachinesView; gateway: GatewayView; decisions: DecisionsView; cockpit: CockpitView; talk: TalkView; check: CheckView; services: ServicesView; agents: AgentsView; patterns: PatternsView }>;
+export type Open = { card?: string; queue?: 'open' | 'deferred'; nw?: true; drawer?: DrawerOf; efficiency?: true; talk?: true; alerts?: true; waits?: true; agents?: true; rulings?: true; versions?: true; search?: true; ticket?: string; from?: 'agents'; sheet?: 'goals'; goal?: string; list?: ListId };
+type Seen = Partial<{ meta: MetaView; flow: FlowView; sessions: SessionsView; cost: CostView; health: HealthView; machines: MachinesView; gateway: GatewayView; decisions: DecisionsView; cockpit: CockpitView; talk: TalkView; check: CheckView; services: ServicesView; agents: AgentsView }>;
 type Show = <V>(r: R<V> | undefined, fmt: (v: V) => string, o?: { fresh?: Fresh; draw?: (v: V) => number }) => Shown;
 export type Room = Omit<Seen, 'cockpit'> & {
   ck: CockpitView | undefined;

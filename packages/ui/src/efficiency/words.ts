@@ -1,4 +1,4 @@
-// Names and units of the efficiency tiles, for the efficiency page and the phone page.
+// Names and units of the efficiency numbers, for the phone page.
 import type { Tile, TileId } from '../views.ts';
 
 type T = (zh: string) => string;
@@ -23,7 +23,7 @@ export const TILE_LABEL: Record<TileId, string> = {
 };
 
 /** A duration in seconds or minutes as text. */
-export function dur(unit: Tile['unit'], v: number, t: T): string {
+function dur(unit: Tile['unit'], v: number, t: T): string {
   const s = unit === 's' ? v : v * 60;
   if (s < 120) return `${Math.round(s)} ${t('秒')}`;
   if (s < 7200) return `${Math.round(s / 60)} ${t('分')}`;

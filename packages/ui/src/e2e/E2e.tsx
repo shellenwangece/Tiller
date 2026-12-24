@@ -6,7 +6,7 @@ import { since } from '../format.ts';
 type T = (zh: string) => string;
 
 export const KIND_WORD = { fail: '测试失败', flaky: '不稳定', crash: '套件崩溃' } as const;
-export const FIX_WORD: Record<E2eFix, string> = { working: 'AI 在修', in_review: '修复在评审', asked: '今早已派', would_start: '会派（影子）', queued: '等派', waiting_you: '等你' };
+export const FIX_WORD: Record<E2eFix, string> = { working: 'AI 在修', in_review: '修复在评审', asked: '今早已派', would_start: '会派（影子）', queued: '等派', held: '还开不了工', waiting_you: '等你' };
 const SUITE_WORD = { e2e: 'E2E', db: 'test:db' } as const;
 
 /** What an E2E row says first: the spec name (the file, without the runner path), or the suite for a crash. */

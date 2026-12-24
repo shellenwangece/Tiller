@@ -52,8 +52,8 @@ export function replay(rows: readonly EventRow[], o: { steps?: number; rules?: s
   for (let from = 0; from < rows.length; from += size) {
     const step = rows.slice(from, from + size);
     const by = (step.at(-1) as EventRow)[0];
-    for (const [, pos, at, kind, card, ref, data] of step) {
-      if (check) facts.push({ pos, at, kind, card, ref, data: JSON.parse(data) });
+    for (const [seq, pos, at, kind, card, ref, data, , source_rev, cause] of step) {
+      if (check) facts.push({ seq, pos, at, kind, card, ref, data: JSON.parse(data), source_rev, cause });
       if (at > now) now = at;
     }
     log.restore(step);

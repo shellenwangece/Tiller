@@ -1,19 +1,18 @@
 // Ctrl K: find a work item by key or title, a goal by key or title, or a screen by name (waits, agents, goals,
-// patterns, the lists). A display filter over the flow and cockpit views; a click opens the target.
+// decisions, the lists). A display filter over the flow and cockpit views; a click opens the target.
 import { useState } from 'react';
 import type { CockpitView, FlowView, ListId } from '../views.ts';
 import { LIST_WORD } from '../lists/Lists.tsx';
 import { plainText } from '../format.ts';
 import { Overlay, type T } from '../kit.tsx';
 
-export type Target = { ticket: string } | { goal: string } | { screen: 'waits' | 'agents' | 'goals' | 'patterns' | 'rulings' } | { list: ListId };
+export type Target = { ticket: string } | { goal: string } | { screen: 'waits' | 'agents' | 'goals' | 'rulings' } | { list: ListId };
 type Hit = { data?: Record<`data-${string}`, string>; key: string; mark: string; text: string; kind: string; to: Target };
 const LISTS: [ListId, string][] = [['you', 'needs you'], ['outside', 'outside'], ['none', 'nobody'], ['backlog', 'backlog'], ['done', 'done'], ['all', 'all']];
 const SCREENS: { id: string; words: string; label: string; to: Target }[] = [
   { id: 'waits', words: 'waits', label: '等时间', to: { screen: 'waits' } },
   { id: 'agents', words: 'agents', label: 'AI 在跑', to: { screen: 'agents' } },
   { id: 'goals', words: 'goals', label: '目标列表', to: { screen: 'goals' } },
-  { id: 'patterns', words: 'patterns', label: '做法', to: { screen: 'patterns' } },
   { id: 'rulings', words: 'decisions', label: '决定记录', to: { screen: 'rulings' } },
   ...LISTS.map(([l, words]) => ({ id: `list-${l}`, words, label: LIST_WORD[l], to: { list: l } })),
 ];

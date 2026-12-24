@@ -41,7 +41,7 @@ export function desk(views: Record<string, unknown>, now: number) {
     list: (list: ListId) => html(<Lists t={t} ck={ck} lines={lines} yours={queue?.length} list={list} setList={nothing} open={nothing} close={nothing} />),
     queue: () => html(<Queue {...every} lang="zh" v={room.decisions} {...(queue ? { queue } : {})} factory="f" tab="open" setTab={nothing} open={nothing} />),
     alerts: (first: 'open' | 'assigned' | 'asked' | 'acked') => html(<Alerts {...every} v={ck?.alerts} ck={ck} open={nothing} first={first} />),
-    agents: () => html(<Agents {...every} v={room.agents} mode="drive" open={nothing} openPatterns={nothing} />),
+    agents: () => html(<Agents {...every} v={room.agents} mode="drive" open={nothing} />),
     waits: () => html(<Waits {...every} v={ck?.waits} machine={ck?.lists.machine} open={nothing} />),
     goals,
     drawer: (of: DrawerOf) => html(<Drawer {...every} of={of} {...(ck ? { ck } : {})} lines={lines} lineName={(l) => l} openTicket={nothing} />),
@@ -51,4 +51,4 @@ export function desk(views: Record<string, unknown>, now: number) {
   };
 }
 
-export const phone = (v: RoView): string => html(<Board v={v} t={t} />);
+export const phone = (v: RoView): string => html(<Board v={v} t={t} live />);

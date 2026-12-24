@@ -1,7 +1,7 @@
 // The part `state`: what the pages draw of the cards, the goals and the alerts.
 import { Alerts } from '../alerts/round.ts';
 import type { Kind } from '../contract/events.ts';
-import type { Answer, Env, Part } from '../contract/ports.ts';
+import type { Env, Part } from '../contract/ports.ts';
 import { memberOf, projectFinder } from '../contract/projects.ts';
 import { pushDoer } from '../effects/push.ts';
 import { Cards, cardViews, MOVES } from './cards.ts';
@@ -9,9 +9,8 @@ import { Check, CHECK_EVERY_MS } from './check.ts';
 import { goalsView } from './goals.ts';
 import { idleNow } from './decide.ts';
 import { linkCommand, linksView } from './links-page.ts';
-import { dailyReport, metricsView } from './metrics.ts';
+import { metricsView } from './metrics.ts';
 
-const no = (status: number, error: string): Answer => ({ status, body: { error } });
 export function makeState(env: Env): Part {
   const { log, clock } = env;
   const cards = new Cards(env);
@@ -44,15 +43,10 @@ export function makeState(env: Env): Part {
     };
     return { ...v, ...(v.cards ? { cards: v.cards.filter((c) => find(c.card) === project) } : {}), sources: v.sources.filter((s) => source(s.id)) };
   }
-  function accuracyOf(project: string): ReturnType<Check['accuracy']> {
-    const find = projectFinder(log, env.settings);
-    return check.accuracy((card) => find(card) === project);
-  }
 
   function metrics(of: Cards, project?: string) {
     const a = alertsOf(of, project);
-    const late = a.patrol.last_tick ? a.alerts.filter((x) => x.state === 'overdue').map((x) => ({ id: x.id, code: x.code, ref: x.on.ref, owner: x.owner, since: x.unacked_since ?? x.raised_at })) : undefined;
-    return metricsView(of, late);
+    return metricsView(of, a.patrol.last_tick ? a.alerts.filter((x) => x.state === 'overdue').length : undefined);
   }
   /** The views that are drawn of cards, of all or of one project. */
   const drawn = (of: Cards, project?: string) => ({ ...cardViews(of), 'cockpit.goals': () => goalsView(of), 'cockpit.metrics': () => metrics(of, project) });
@@ -60,10 +54,10 @@ export function makeState(env: Env): Part {
   const views = {
     ...drawn(cards),
     'cockpit.alerts': () => alerts.view(),
-    'cockpit.accuracy': () => check.accuracy(), check: () => check.view(),
+    check: () => check.view(),
     links: () => linksView(log, clock.now(), env.settings.timezone),
   };
-  const reads: Record<string, readonly Kind[]> = { ...Object.fromEntries(Object.keys(views).map((k) => [k, MOVES])), 'cockpit.goals': [...MOVES, 'session', 'usage'], 'cockpit.alerts': ['alert', 'question', 'answer'], 'cockpit.metrics': ['lease', 'lease_end', 'verdict', 'pull', 'arrived', 'run', 'alert', 'turn', 'setting'], 'cockpit.waits': [...MOVES, 'run'], 'cockpit.step_sources': ['build', 'setting'], 'cockpit.accuracy': ['reading'], check: ['reading'], links: ['card', 'field', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'usage', 'lease'] };
+  const reads: Record<string, readonly Kind[]> = { ...Object.fromEntries(Object.keys(views).map((k) => [k, MOVES])), 'cockpit.goals': [...MOVES, 'session', 'usage'], 'cockpit.alerts': ['alert', 'question', 'answer'], 'cockpit.metrics': ['lease', 'lease_end', 'verdict', 'pull', 'arrived', 'run', 'alert', 'turn', 'setting'], 'cockpit.waits': [...MOVES, 'run'], 'cockpit.step_sources': ['build', 'setting'], check: ['reading'], links: ['card', 'field', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'usage', 'lease'] };
   // asked again with nothing new and in the same minute, a view is the one of before
   const kept = new Map<string, { key: string; v: unknown }>();
   const seen = new Map<string, number>();
@@ -82,7 +76,7 @@ export function makeState(env: Env): Part {
     const had = projects.get(project);
     if (had) return had;
     const own = new Cards(env, { project, whole: cards });
-    const made: Part['views'] = { ...drawn(own, project), 'cockpit.alerts': () => alertsOf(own, project), 'cockpit.accuracy': () => accuracyOf(project), check: () => checkOf(project) };
+    const made: Part['views'] = { ...drawn(own, project), 'cockpit.alerts': () => alertsOf(own, project), check: () => checkOf(project) };
     projects.set(project, made);
     return made;
   };
@@ -93,10 +87,6 @@ export function makeState(env: Env): Part {
     reads,
     commands: {
       link: (b, who) => linkCommand(log, b, who), 'alerts/ack': (b, who) => alerts.ack(b, who),
-      'report/daily': (b) => {
-        const r = dailyReport(typeof b.project === 'string' && b.project ? new Cards(env, { project: b.project, whole: cards }) : cards, String(b.date ?? cards.day(clock.now())));
-        return r ? { status: 200, body: r } : no(422, 'date is one of the last 14 days, YYYY-MM-DD');
-      },
     },
     doers: { 'phone.push': pushDoer(process.env.TILLER_NTFY_URL) },
     rounds: [

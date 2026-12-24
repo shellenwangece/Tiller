@@ -1,6 +1,6 @@
 // Words for decision records: kinds, row codes and consequence ids become text here (the daemon sends ids).
 import type { Decision, EvidenceRow, Outcome } from '../views.ts';
-import { PATTERN_NAME } from '../patterns/Patterns.tsx';
+import { PATTERN_NAME } from '../patterns/names.ts';
 import { LABEL } from '../alerts/labels.ts';
 
 type T = (zh: string) => string;

@@ -35,6 +35,8 @@ export class Reader implements Outside {
   private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly waiting = new Map<number, { done: (r: Reading) => void; fail: (e: Error) => void }>();
   private readonly logged = new Map<string, number>();
+  /** The newest version each pull request and run was read at (`source_rev`). */
+  private readonly revs = new Map<string, string>();
   /** The newest value of each thing read, and the newest line of each source, also when it brought nothing. */
   readonly now = new Map<string, Value>();
   readonly last = new Map<string, Reading>();
@@ -238,7 +240,13 @@ export class Reader implements Outside {
   /** Stores it when it says something new. What is read later stands later, also when it happened before the last look. */
   private newer(e: EventIn, at: string): void {
     const { ref, data } = checked(e);
-    const last = this.o.log.one(`SELECT data, at FROM event WHERE kind = ? AND card = '' AND ref = ? ORDER BY pos DESC LIMIT 1`, e.kind, ref);
+    if (e.source_rev != null) {
+      // the log refuses what is older than it holds; a newer version that said the same is not stored, so it is kept here
+      const key = `${e.kind} ${ref}`;
+      if (e.source_rev < (this.revs.get(key) ?? '')) return;
+      this.revs.set(key, e.source_rev);
+    }
+    const last =this.o.log.one(`SELECT data, at FROM event WHERE kind = ? AND card = '' AND ref = ? ORDER BY pos DESC LIMIT 1`, e.kind, ref);
     if (last?.data === JSON.stringify(data)) return;
     // it was not so at the last look: then it happened after what we knew then
     const when = [e.at ?? at, this.after].sort()[1] as string;

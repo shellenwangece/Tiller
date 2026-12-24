@@ -186,7 +186,7 @@ export type ReleasePipeline = {
   locked_until?: string;
 };
 export type E2eLast = { suite: 'e2e' | 'db'; run_id: string; branch: string; sha: string; finished: string; full: boolean; crashed: boolean; url?: string; counts?: { passed: number; failed: number; flaky: number; skipped: number }; failed: number; flaky: number };
-export type E2eFix = 'working' | 'in_review' | 'asked' | 'would_start' | 'queued' | 'waiting_you';
+export type E2eFix = 'working' | 'in_review' | 'asked' | 'would_start' | 'queued' | 'held' | 'waiting_you';
 export type E2eRow = { item: string; title: string; kind: 'fail' | 'flaky' | 'crash'; suite: 'e2e' | 'db'; test: string; nights: number; note: string; fix: E2eFix };
 export type E2eView = { last: E2eLast[]; items: E2eRow[]; morning?: { day: string; effects: 'live' | 'shadow'; count: number; at: string } };
 export type AlertRow = { id: string; code: string; sev: 'err' | 'warn' | 'info'; on: { kind: string; ref: string }; since: string; raised_at: string; text: string; fix?: string; state: 'lit' | 'acked' | 'overdue' | 'assigned' | 'asked'; decision?: string; ack?: { note: string; eta: string; at: string; by?: string; auto?: boolean }; escalations: number; ntfy?: boolean; owner: string; due: string; unacked_since?: string };
@@ -226,15 +226,11 @@ export type Tile = {
   value: Readout<number>;
   target?: { op: '<=' | '>='; v: number };
   met: boolean | null;
-  trend: { days: { day: string; v: number | null }[]; last7: number | null; prev7: number | null };
-  levers: { kind: 'setting' | 'item'; code: string }[];
-  worst: { ref: string; label: string; show: number; at: string }[];
 };
 export type DoneRow = { key: string; title: string; line: string; kind?: string; priority?: string; at: string; rounds: number };
 export type DemoRoute = { key: string; title: string; line: string; session?: string; steps: { station: string; at: string }[] };
 export type MetricsView = {
   tiles: Tile[];
-  missing: TileId[];
   concurrency: { now: Readout<number>; peak_today: Readout<number>; ceiling: Readout<number>; hourly: Readout<number>[]; idle: Readout<number>; dispatchable: Readout<number> };
   throughput: { day: string; v: number }[];
   ai_online: Readout<{ working: number; waiting: number; coordinator: number }>;
@@ -243,33 +239,7 @@ export type MetricsView = {
   done_log: DoneRow[];
   routes: DemoRoute[];
 };
-export type DailyReport = {
-  date: string;
-  generated_at: string;
-  done: { count: number; items: DoneRow[]; by_kind: Record<string, number>; by_line: Record<string, number> };
-  sent_back: number;
-  started: number;
-  ai_hours: Readout<number>;
-  engineer_days: Readout<number>;
-  bottleneck: { line: string; station: string; minutes: number }[];
-};
-
-export type WrongCode = 'no_process' | 'process_unseen' | 'landed_unseen' | 'not_landed' | 'accepted_unseen' | 'done_unaccepted';
-/** How right the shown states were, per day (REQ-516). null: nobody measured it. */
-export type AccuracyView = {
-  limit_min: number;
-  /** When the next day is measured. */
-  next_at: string;
-  days: {
-    day: string;
-    hand: { n: number; old_board: number } | null;
-    wrong: { n: number; rows: { card: string; code: WrongCode; shown: string; from: string; to?: string; min: number; alerted_min?: number }[] } | null;
-    fixes: { n: number; tested: number; untested: string[] } | null;
-    miss: { hand: boolean; wrong: boolean; fixes: boolean };
-  }[];
-};
 export type CockpitView = {
-  accuracy?: AccuracyView;
   metrics?: MetricsView;
   /** The needs-you queue (oldest first): decisions, items held by you, items waiting on a person. One list for the pill, rail, left nav and queue panel. */
   needs_you?: QueueRow[];
@@ -292,10 +262,6 @@ export type CockpitView = {
     usd_today: Readout<number>;
     tokens_today: Readout<number>;
     days7: { day: string; usd: number; tokens: number }[];
-    /** Why, over the same 7 days, the most first. `turns`: the biggest ones, `ids` their calls in the transcript. */
-    reasons: { why: string; tokens: number; pct: number; n: number; turns: { session: string; turn: string; at: string; tokens: number; calls: number; ids: string[] }[] }[];
-    /** Of all tokens of the 7 days. */
-    pct7: Readout<number>;
   };
   trend30?: { live: number[]; overhead: number[] };
   spend?: { today: Readout<number>; month: Readout<number>; frac?: number; days: { day: string; usd: number }[] };
@@ -330,7 +296,7 @@ export type TalkPost = { id: string; kind: 'message' | 'answer' | 'comment'; tex
 /** Talk with the coordinator (REQ-275, card 25). */
 export type TalkView = { posts: TalkPost[]; unread: number; listener: { state: 'listening' | 'stopped' | 'silent' | 'never'; last_at?: string; age_s?: number }; banner: boolean; next_changes: string[] };
 
-export const VIEWS = ['meta', 'flow', 'sessions', 'cost', 'health', 'services', 'machines', 'gateway', 'decisions', 'agents', 'patterns', 'cockpit', 'talk', 'rulings', 'check'] as const;
+export const VIEWS = ['meta', 'flow', 'sessions', 'cost', 'health', 'services', 'machines', 'gateway', 'decisions', 'agents', 'cockpit', 'talk', 'rulings', 'check'] as const;
 
 /** The check of every minute against the sources, and when each source was read last (REQ-573). */
 export type CheckView = { at?: string; cards?: { card: string; says: string; from: string }[]; numbers?: { id: string; shown: number; counted: number; from: string }[]; sources: { id: string; at?: string; limit_s: number }[] };
@@ -413,6 +379,6 @@ type Acceptance = { record?: { at: string; by: string; stale?: true; rows: Accep
 export type TicketView = { decisions?: Ruling[]; acceptance?: Acceptance; key: string; title: string; now: AgentRow | null; stage?: string; goal?: string; events: TicketEvent[]; cost: { usd: number; by_tool: { tool: string; label: string; usd: number }[] }; actions: { ask: ActionState; cancel: ActionState; redo?: ActionState; confirm_stopped?: { attempt: string } }; mode: 'observe' | 'drive'; pattern?: { pattern: string; trial: boolean; reason: string; by: string }; fields?: { priority?: string; goal?: string; labels: string[]; depends_on: string[]; acceptance?: string }; track?: { steps: string[]; at: number; done: boolean }; wait?: { on: { kind: string; ref?: string; at?: string }; check_at: string; status: string; unmet: number; note?: string }; why?: { code: string; round: number; waits?: Waits; person?: string; /** What a timed wait is on, when that is no time. */ on?: string } };
 /** Why benches stay empty (the daemon's reading; the page only words it). */
 export type BenchCause = { code: string; n: number; items: string[]; setting?: string; reading?: number; limit?: number; until?: string };
-export type WhyNotMore = { code: 'cap' | 'held' | 'starting' | 'nocard'; free: number; ceiling: number; running: number; startable: number; causes: BenchCause[]; since?: string; minutes?: number; fault: boolean };
+export type WhyNotMore = { code: 'cap' | 'held' | 'starting' | 'nocard'; /** Benches with nobody at them. */ empty: number; /** In how many of them a card can start now. */ free: number;ceiling: number; running: number; startable: number; causes: BenchCause[]; since?: string; minutes?: number; fault: boolean };
 export type PatternRow = { pattern: string; cards: number; done: number; usd: number; usd_per_done: number | null; first_pass: number | null; rework_rounds: number; hours_to_merge: number | null; trial_share: number };
 export type PatternsView = { rows: PatternRow[] };

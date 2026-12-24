@@ -79,11 +79,9 @@ const EN: Record<string, string> = {
   '只读': 'View only',
   '处改动等你放行到生产': 'changes awaiting your release to production',
   '已等': 'waited',
-  '旧数据': 'Old data',
   '没有读数': 'no reading',
   '没结的 P0': 'Open P0',
   '测试部署': 'Test deploy',
-  '停在': 'stopped at',
   '剩': 'left',
   '个 AI': 'agents',
   '告警': 'Alerts',
@@ -1126,6 +1124,11 @@ const EN: Record<string, string> = {
   '今早已派': 'Asked this morning',
   '会派（影子）': 'Would start (shadow mode)',
   '等派': 'Waiting for a slot',
+  '还开不了工': 'Cannot start yet',
+  '记下了，现在还开不了工，原因看卡片': 'Noted. It cannot start yet; the card says why',
+  '不在派工名单上': 'Not on the dispatch list',
+  '开工条件不满足': 'Something a start needs is missing',
+  '派工停着': 'Dispatch is stopped',
   '晚': 'nights',
   'CI · E2E': 'CI · E2E',
   '条没做完': 'left',
@@ -1159,6 +1162,7 @@ const EN: Record<string, string> = {
   '看派工记录': 'Read the dispatch record',
   '个工位空着': 'idle slots',
   '张能开工': 'cards can start',
+  '现在能派': 'open for a start now:',
   '正在派': 'starting',
   '没有打开的卡': 'no open card',
   '没有能开工的卡': 'no card can start',
@@ -1253,9 +1257,6 @@ const ZH: Record<string, string> = {
   check: '检查',
   done: '完成',
 };
-
-/** The table behind `makeT`, for a page that carries its words with it. */
-export const wordsOf = (lang: Lang): Record<string, string> => (lang === 'en' ? EN : ZH);
 
 export function makeT(lang: Lang): (zh: string) => string {
   return lang === 'en' ? (zh) => EN[zh] ?? zh : (zh) => ZH[zh] ?? zh;

@@ -5,6 +5,6 @@ root="$(cd "$(dirname "$0")/.." && pwd)" || exit 1
 main="$root/packages/factory/src/cli.ts"
 case "$1 $2" in
   # only these start on plain node: a hook or a waiting session runs them, and they load nothing Node cannot strip (launcher.test.ts)
-  "inbox wait" | "stop-gate "* | "status "* | "login "* | "readonly snapshot") exec "${TILLER_NODE:-node}" --disable-warning=ExperimentalWarning "$main" "$@" ;;
+  "inbox wait" | "stop-gate "* | "status "* | "login "*) exec "${TILLER_NODE:-node}" --disable-warning=ExperimentalWarning "$main" "$@" ;;
 esac
 exec "${TILLER_NODE:-node}" --disable-warning=ExperimentalWarning --import "$root/tools/ts.mjs" "$main" "$@"

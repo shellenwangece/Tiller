@@ -301,9 +301,6 @@ button.cr{padding:0 4px}
 .sv.warn{border-color:var(--amber)}.sv.error{border-color:var(--red)}.sv-row{display:flex;justify-content:space-between;gap:6px;color:var(--ink2)}
 .sv-row span{text-overflow:ellipsis;word-break:break-all}.sv-row b{white-space:nowrap;font-weight:700;color:var(--ink)}.sv-row b small{margin-left:3px}.sv-row.warn b{color:var(--amber)}
 .sv-row.error b{color:var(--red)}.sv h6 small{margin-left:auto;font:500 10px var(--sans);color:var(--ink3)}.sv-fail{color:var(--amber);font-size:10px}.sv-none{color:var(--ink3);font-size:11px}
-.pt>div,.pt>.hd{grid-template-columns:1fr repeat(8,92px)}.pt>div{display:grid;gap:12px;align-items:center;min-height:36px;padding:0 8px;border-top:1px solid var(--line);white-space:nowrap}
-.pt>div>span{text-align:right;color:var(--ink2)}.pt>.hd>span:first-child{text-align:left}.pt .u{color:var(--ink3)}
-
 /* T-054: c34 look on real data, adaptive. The stage fills the window (main.tsx sizes it); panels lay out in stage pixels: rail on the right, control room at the bottom, the world framed into what is left. */
 #stage{width:1920px;height:1080px}
 #bar2{position:absolute;left:28px;right:452px;top:88px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;z-index:100;pointer-events:none}

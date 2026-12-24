@@ -74,6 +74,16 @@ describe('what a reading does to the log', () => {
     take([pull({ state: 'merged', merge: sha('b') }, time(8))], 40);
     expect(log.events('pull').map((e) => [e.data.state, e.data.cards, e.at])).toEqual([['open', ['A-1'], time(10)], ['merged', ['A-1'], time(10).replace('.000', '.001')]]);
   });
+  test('a pull request read at an older version of its source covers nothing, also when the newer one said nothing new', () => {
+    const { log, take } = setup();
+    const at = (s: number, e: EventIn): EventIn => ({ ...e, source_rev: time(s) });
+    take([at(5, pull())], 10);
+    take([at(15, pull())], 20);
+    take([at(12, pull({ state: 'closed' }))], 30);
+    expect(log.events('pull').map((e) => [e.data.state, e.source_rev])).toEqual([['open', time(5)]]);
+    take([at(35, pull({ state: 'closed' }))], 40);
+    expect(log.events('pull').map((e) => e.data.state)).toEqual(['open', 'closed']);
+  });
   test('a failure and a lost answer store nothing but that we asked; an answer is true also when we were late', () => {
     const { log, take } = setup();
     take([pull()], 10, { ok: false, error: 'ETIMEDOUT', answered_at: undefined as never });
@@ -415,7 +425,7 @@ describe('what the pages get', () => {
     expect(part.views.cost?.()).toMatchObject({ calls: 3, today: { v: 8 } });
     expect(part.views['cockpit.tokens']?.()).toMatchObject({ out_per_s: { v: 1 }, cache_hit_pct: { v: 90 }, codex_per_s: { unknown: 'not_connected' } });
     expect(part.views['cockpit.overhead_pct']?.()).toMatchObject({ v: 12.5 });
-    expect(part.views['cockpit.overhead']?.()).toMatchObject({ tokens_today: { v: 100 }, pct7: { v: 12.5 }, reasons: [{ why: 'inbox', tokens: 100, n: 1, turns: [{ session: 'claude-code:boss/w', turn: 't2', ids: ['t2-m'] }] }] });
+    expect(part.views['cockpit.overhead']?.()).toMatchObject({ usd_today: { v: 1 }, tokens_today: { v: 100 } });
     expect(part.views['cockpit.trend30']?.()?.live.slice(-1)).toEqual([1]);
     expect(part.views['cockpit.spend']?.()?.days.at(-1)).toEqual({ day: '2026-05-20', usd: 8 });
   });

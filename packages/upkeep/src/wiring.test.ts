@@ -1,6 +1,10 @@
 // Release, nightly tests and cleaning beside the core (REQ-712): the running Tiller asks them for the same things at the same
 // times as when they were its own, and the reading process still reads the nightly reports.
-import { describe, expect, test } from 'vitest';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { makers } from '../../factory/src/makers.ts';
+import { EventLog } from '../../factory/src/state/log.ts';
 import { makeTemp } from '../../../tools/test-setup/temp-root.ts';
 import { SPAWN_TIMEOUT } from '../../../tools/test-setup/timeouts.ts';
 import { startReader } from '../../factory/src/outside/read.ts';
@@ -71,5 +75,35 @@ describe('the rounds, views and effects of release, nightly tests and cleaning',
     expect(askNightly({ source: 'nightly:me/other' } as Parameters<typeof askNightly>[0], o)).toBeUndefined();
     // the core alone knows no such question
     await expect(readings({ settings, repos: [], home: o.home, machine: 'here', usage_since: '', pulls_since: {} }).one({ source: 'nightly:me/web' } as never)).rejects.toThrow();
+  });
+});
+
+describe('the running Tiller as makers.ts puts it together', () => {
+  afterEach(() => void vi.unstubAllEnvs());
+
+  test('has release, nightly tests and cleaning, and its nightly round is answered by their reading process', { timeout: SPAWN_TIMEOUT }, async () => {
+    const home = makeTemp('tiller-makers-');
+    // a `gh` without a login: the reading process gets as far as asking GitHub and no further
+    writeFileSync(join(home, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    vi.stubEnv('PATH', home);
+    vi.stubEnv('HOME', home);
+    const clock = { now: () => new Date().toISOString() };
+    const log = new EventLog(join(home, 'log.db'), clock);
+    const faults: string[] = [];
+    const settings = { factory: 'f', timezone: 'UTC', repos: [], outside: { github: { nightly: { repo: 'me/web', workflow: 'e2e.yml' } } } };
+    const env = { home, log, clock, settings, effects: { mode: 'withheld' }, fault: (where: string, e: unknown) => void faults.push(`${where}: ${String(e)}`) } as unknown as Env;
+    const made = makers.outside(env);
+    try {
+      expect(made.part.rounds?.map((r) => r.name)).toEqual(expect.arrayContaining(['nightly', 'release', 'clean', 'idle']));
+      expect(Object.keys(made.part.commands ?? {})).toContain('release/start');
+      expect(Object.keys(made.part.doers ?? {})).toContain('clean');
+      expect(made.part.views).toHaveProperty(['cockpit.release']);
+      await made.part.rounds?.find((r) => r.name === 'nightly')?.run();
+      // the core's own reading process would say `no such source: nightly:me/web`
+      expect(faults).toContain('nightly: no_key');
+    } finally {
+      await made.close?.();
+      log.close();
+    }
   });
 });

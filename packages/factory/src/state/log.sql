@@ -8,7 +8,11 @@ CREATE TABLE IF NOT EXISTS event (
   card TEXT NOT NULL,
   ref  TEXT NOT NULL,
   data TEXT NOT NULL CHECK (json_valid(data)),
-  src  TEXT UNIQUE
+  src  TEXT UNIQUE,
+  -- Three orders, and none of them answers for the others: `seq` is the order it was written here, `at` when it happened,
+  -- `source_rev` which version of the fact its source had. `cause`: the `seq` of the event it followed from. Null: not known.
+  source_rev TEXT,
+  cause INTEGER
 ) STRICT;
 CREATE INDEX IF NOT EXISTS event_card ON event (card, kind, pos);
 CREATE INDEX IF NOT EXISTS event_kind ON event (kind, ref, pos);

@@ -14,7 +14,13 @@ export type Role = 'build' | 'verify';
 export type Machine = { mem_gb: number; disk_gb: number };
 type Block ={ kind: string; reading?: number; limit?: number; until?: string };
 export type Refusal = { code: string; step: string };
-export type Next = { card: string; role: Role; why?: Refusal; /** A worker of it ended within the rest time: it is on its way, whatever else is said of it. */ just_ended?: true };
+export type Next = { card: string; role: Role; /** Why the dispatcher does not start it now. */ why?: Refusal; /** What holds it until somebody changes something (settings, worktree, `drive.only`); said also while the dispatcher tries again. */ refused?: string; /** A worker of it ended within the rest time: it is on its way, whatever else is said of it. */ just_ended?: true };
+/** Refusals that are over by themselves at the next look: they hold no card. */
+const PASSING = new Set(['not_known', 'not_queued', 'log_behind', 'withheld']);
+/** A refusal without the passing ones: what `Attempts.refusal` tells. */
+export const unpassing = (code: string | undefined): string | undefined => (code && !PASSING.has(code) ? code : undefined);
+/** A refusal that holds the card. A full tool is a full place: the card waits its turn like any other. */
+const holding = (code: string | undefined): string | undefined => (code === 'tool_full' ? undefined : unpassing(code));
 export type Room = {
   mode: 'observe' | 'drive'; ceiling: number; running: number; blocks: Block[];
   /** Cards whose start is under way and has no lease yet. */
@@ -27,6 +33,8 @@ export type Room = {
   free: number;
   /** The dispatcher's places: under the ceiling and not held. A check by a script takes no session of a tool. */
   places: number;
+  /** For somebody else than Tiller (`tiller stop-gate`): observe mode and the tools' sessions do not hold them. */
+  by_hand: number;
 };
 /** The one answer to "who may start". `Attempts.board` has it with what only the running dispatcher knows. */
 export type Board = { room(): Room; next(): Next[] };
@@ -83,7 +91,8 @@ export function roomFor(log: Log, s: Settings, machine: Machine | undefined, now
   const seats = seatsFree(log, s);
   const empty = Math.max(0, Math.min(ceiling - running, seats));
   const open = (n: number): number => (blocks.length ? 0 : Math.max(0, n - unleased.length));
-  return { mode, ceiling, running, blocks, going: unleased, seats, empty, free: open(empty), places: open(ceiling - running) };
+  const by_hand = blocks.some((b) => b.kind !== 'observe') ? 0 : Math.max(0, ceiling - running);
+  return { mode, ceiling, running, blocks, going: unleased, seats, empty, free: open(empty), places: open(ceiling - running), by_hand };
 }
 
 export type QueueFacts = {
@@ -107,15 +116,34 @@ export function queueFor(log: Log, s: Settings, now: string, f: QueueFacts = {})
     const end = ended.get(card) ?? 0;
     const justEnded = end <= at && at - end < rest;
     const rests = justEnded || !!f.tried?.(card);
-    const why = only && !only.includes(card) ? { code: 'not_in_only', step: 'drive.only names other cards' } : (f.lacks?.(card, role) ?? (rests ? (f.refusals?.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
-    return { card, role, ...(why ? { why } : {}), ...(justEnded ? { just_ended: true as const } : {}) };
+    const outside = !!only && !only.includes(card);
+    const missing = outside ? undefined : f.lacks?.(card, role);
+    const why = outside ? { code: 'not_in_only', step: 'drive.only names other cards' } : (missing ?? (rests ? (f.refusals?.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
+    const refused = outside ? 'not_in_only' : holding((missing ?? f.refusals?.get(card))?.code);
+    return { card, role, ...(why ? { why } : {}), ...(refused ? { refused } : {}), ...(justEnded ? { just_ended: true as const } : {}) };
   });
 }
 
-type BoardEnv = Pick<Env, 'log' | 'settings'> & { attempts?: Partial<Pick<Attempts, 'underWay' | 'board'>> };
+/** Could it be given to a worker, places and what stops everybody aside? */
+const couldStart = (n: Next): boolean => !n.refused && !n.just_ended;
+/**
+ * The cards that could start now, places aside: what every page calls ready and the alerts count. None while something stops
+ * every start (observe, memory, disk, quota).
+ */
+export const startable = (board: Board): Next[] => (board.room().blocks.length ? [] : board.next().filter(couldStart));
+/** The cards that no worker can be started on until somebody changes something, each with why. */
+export const refusedBy = (board: Board): Map<string, string> => new Map(board.next().flatMap((n) => (n.refused ? [[n.card, n.refused] as const] : [])));
+/** For `tiller stop-gate`: what somebody else than Tiller may start by hand. Tiller's own settings and limits do not hold them. */
+export const byHand = (board: Board): Next[] => board.next().filter((n) => n.role === 'build');
+
+type BoardEnv = Pick<Env, 'log' | 'settings'> & { attempts?: Partial<Pick<Attempts, 'underWay' | 'board' | 'refusal'>> };
 export function boardOf({ log, settings, attempts }: BoardEnv): Board {
   const now = (): string => String(log.one('SELECT now() AS at')?.at);
-  return attempts?.board ?? { room: () => roomFor(log, settings, undefined, now(), attempts?.underWay?.() ?? []), next: () => queueFor(log, settings, now()) };
+  const lacks = (card: string, role: Role): Refusal | undefined => {
+    const code = attempts?.refusal?.(card, role);
+    return code ? { code, step: '' } : undefined;
+  };
+  return attempts?.board ?? { room: () => roomFor(log, settings, undefined, now(), attempts?.underWay?.() ?? []), next: () => queueFor(log, settings, now(), { lacks }) };
 }
 
 /** `lines`: nothing is ready, and so many cards lack only the line that says when they are done. No alert, but not a busy factory either. */
@@ -131,12 +159,12 @@ export function idleNow(env: BoardEnv & Pick<Env, 'effects'>, { goingIsFree = fa
   const room = board.room();
   // a start older than a minute that has no lease does not fill its place here (Attempts.underWay)
   const going = goingIsFree ? [] : (env.attempts?.underWay?.() ?? room.going);
-  const free = Math.max(0, room.empty - going.length);
+  // with a reason not to start (quota, memory, disk) no place is free, here as on the pages
+  const free = room.blocks.length ? 0 : Math.max(0, room.empty - going.length);
   // a card that rests for a minute is on its way: nobody could start it
-  const ready = board.next().filter((n) => !n.just_ended && !going.includes(n.card)).length;
+  const ready = startable(board).filter((n) => !going.includes(n.card)).length;
   const drives = effects.mode === 'live' && room.mode === 'drive' && !settings.drive.only;
-  // with a reason not to start (quota, memory, disk) a free place is no fault
-  const open = drives && free > 0 && !room.blocks.length;
+  const open = drives && free > 0;
   const lines = open && !ready ? needsLine(log).length : 0;
   return { idle: open && ready > 0, free, ready, ...(lines ? { lines } : {}) };
 }

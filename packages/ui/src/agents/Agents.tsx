@@ -32,7 +32,7 @@ function Work({ t, r }: { t: T; r: Row }) {
   );
 }
 
-export function Agents({ t, now, v, mode, open, openPatterns, close }: { t: T; now: number; v?: AgentsView; mode: 'observe' | 'drive'; open: (item: string) => void; openPatterns: () => void; close: () => void }) {
+export function Agents({ t, now, v, mode, open, close }: { t: T; now: number; v?: AgentsView; mode: 'observe' | 'drive'; open: (item: string) => void; close: () => void }) {
   // the model picked in the chips; '' is the unknown one
   const [only, setOnly] = useState<string>();
   const tl = v?.tally;
@@ -119,9 +119,6 @@ export function Agents({ t, now, v, mode, open, openPatterns, close }: { t: T; n
             )}
           </div>
         ) : null}
-        <button className="back" data-testid="open-patterns" onClick={openPatterns} style={{ marginLeft: 'auto' }}>
-          {t('做法')} ›
-        </button>
       </div>
       {models.length ? (
         <div className="chips ag-m" data-testid="ag-models">

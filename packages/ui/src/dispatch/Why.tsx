@@ -20,18 +20,21 @@ function causeText(c: BenchCause, t: T, alone: boolean): string {
 
 export function whyWords(w: WhyNotMore, t: T): { text: string; lever?: string } {
   if (w.code === 'cap') return { text: `${t('同时干活上限')} ${w.ceiling} ${t('已满')}`, lever: t('提高同时干活上限') };
-  const benches = `${w.free} ${t('个工位空着')}`;
+  // an empty bench is not always one a card can start in (memory, disk, quota, the tools' sessions): both are said
+  const benches = `${w.empty} ${t('个工位空着')}${w.free < w.empty ? `${t('，')}${t('现在能派')} ${w.free}` : ''}`;
   if (w.code === 'starting') return { text: `${benches}${t('，')}${w.startable} ${t('张能开工')}${t('，')}${t('正在派')}` };
   const why = w.causes.map((c) => causeText(c, t, w.causes.length === 1 && c.n === w.startable)).join(t('；')) || t('没有打开的卡');
   if (w.code === 'nocard') return { text: `${benches}${t('，')}${t('没有能开工的卡')}${t('，')}${t('原因：')}${why}`, lever: t('拍板或补说明，让卡能开工') };
   const lever = LEVER[w.causes[0]?.code ?? ''];
-  return { text: `${benches}${t('，')}${w.startable} ${t('张能开工')}${t('，')}${t('原因：')}${why}`, ...(lever ? { lever: t(lever) } : {}) };
+  // none can start: the causes say why, each with its number
+  const can = w.startable ? `${w.startable} ${t('张能开工')}${t('，')}` : '';
+  return { text: `${benches}${t('，')}${can}${t('原因：')}${why}`, ...(lever ? { lever: t(lever) } : {}) };
 }
 
 /** On the main screen while a bench is free. Red once it is a fault. */
 export function EmptyBenches({ t, ck, open }: { t: T; ck?: CockpitView; open: () => void }) {
   const w = ck?.dispatch?.why;
-  if (!w || w.free === 0) return null;
+  if (!w || w.empty === 0) return null;
   const { text } = whyWords(w, t);
   return (
     <button className={`benches${w.fault ? ' hot' : ''}`} data-testid="empty-benches" data-why={w.code} data-fault={String(w.fault)} title={text} onClick={open}>

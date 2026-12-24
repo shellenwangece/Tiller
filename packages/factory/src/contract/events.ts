@@ -120,9 +120,14 @@ export const EVENTS = {
 export type Kind = keyof typeof EVENTS;
 export type Data<K extends Kind> = z.output<(typeof EVENTS)[K]>;
 export type DataIn<K extends Kind> = z.input<(typeof EVENTS)[K]>;
-/** What a part hands to the log. `at` is when it happened, not when it was read; without it: now. `src` makes a repeated delivery harmless. */
-export type EventIn = { [K in Kind]: { kind: K; card?: string; ref?: string; data: DataIn<K>; at?: string; src?: string } }[Kind];
-export type Stored<K extends Kind = Kind> = { seq: number; pos: string; at: string; kind: K; card: string; ref: string; data: Data<K> };
+/**
+ * What a part hands to the log. `at` is when it happened, not when it was read; without it: now. `src` makes a repeated
+ * delivery harmless. `source_rev`: the version of the fact at its source, an ISO time, so that a later one compares greater;
+ * one older than what is stored is left out. `cause`: the `seq` of the event this one follows from.
+ */
+export type EventIn = { [K in Kind]: { kind: K; card?: string; ref?: string; data: DataIn<K>; at?: string; src?: string; source_rev?: string; cause?: number } }[Kind];
+/** `source_rev` and `cause` are null where not known, as in every event from before them. */
+export type Stored<K extends Kind = Kind> = { seq: number; pos: string; at: string; kind: K; card: string; ref: string; data: Data<K>; source_rev?: string | null; cause?: number | null };
 
 /** What the views must know of a repository. `production` and `test_site`: the environment that shows a merge, or null. `land`: Tiller lands its finished branches itself. */
 export const RepoSetting = z.strictObject({ local: z.boolean(), production: z.string().nullable(), test_site: z.string().nullable(), land: z.boolean().optional(), /** A repository that works on another branch than production's: what is merged straight into `branch` is a hotfix, and `base` gets it back. */ hotfix: z.strictObject({ base: id, branch: id }).optional() });
@@ -148,6 +153,9 @@ export function checked(e: EventIn): { card: string; ref: string; data: unknown 
   if (NEEDS_REF.has(e.kind) && !ref) throw new BadEvent(`${e.kind} needs a ref`);
   if (e.kind === 'field' && !([...CARD_FIELDS, ...GOAL_FIELDS] as string[]).includes(ref)) throw new BadEvent(`no such field: ${ref}`);
   if (e.at !== undefined && !iso.safeParse(e.at).success) throw new BadEvent(`bad time: ${e.at}`);
+  // null is "not known", as a stored event that is handed in again has it
+  if (e.source_rev != null && !iso.safeParse(e.source_rev).success) throw new BadEvent(`bad source version: ${e.source_rev}`);
+  if (e.cause != null &&!(Number.isInteger(e.cause) && e.cause > 0)) throw new BadEvent(`bad cause: ${e.cause}`);
   const r = schema.safeParse(e.data);
   if (!r.success) throw new BadEvent(`${e.kind}: ${z.prettifyError(r.error)}`);
   if (e.kind === 'setting' && ref.startsWith('repo:') && !RepoSetting.safeParse((r.data as { value: unknown }).value).success) throw new BadEvent('a repo setting names local, production and test_site');

@@ -35,7 +35,7 @@ export function ticketView(d: ViewDeps, key: string): TicketView | undefined {
     ok: c.pass, kind: c.run !== undefined ? 'command' : 'agent', text: c.run === undefined ? (c.look ?? c.clause) : c.clause,
     ...(c.run === undefined ? {} : { cmd: c.run }), ...(c.exit === undefined ? {} : { exit: c.exit }), ...(c.file ? { file: c.file } : {}),
   }));
-  const why = whyOf({ log, settings: d.settings, now: d.clock.now(), attempts: d.workers }, key);
+  const why = whyOf({ log, settings: d.settings, now: d.clock.now(), board: d.dispatcher }, key);
   const w = log.one(`SELECT * FROM wait WHERE card = ? AND kind = 'wait'`, key);
   const cards = w?.cards ? (JSON.parse(String(w.cards)) as string[]) : [];
   // what it waits on, when that is no time, person or card: the command puts it in front of the note

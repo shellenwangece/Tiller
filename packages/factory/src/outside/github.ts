@@ -47,6 +47,8 @@ export const STUCK_MS = 40 * 60_000;
 const WHOLE_MS = 300_000;
 const ms = (t: string | null | undefined): number => (t ? Date.parse(t) || 0 : 0);
 const iso = (t: string | null | undefined): { at?: string } => (ms(t) ? { at: new Date(ms(t)).toISOString() } : {});
+/** The version GitHub gives a pull request or a run: when it last changed there. */
+const rev = (t: string | null | undefined): { source_rev?: string } => (ms(t) ? { source_rev: new Date(ms(t)).toISOString() } : {});
 
 type Checked = { checks: NonNullable<DataIn<'pull'>['checks']>; since: number; done: number };
 /** A check that ran twice on a commit counts with its last run. `required`: green needs this one. */
@@ -197,13 +199,14 @@ export class Github {
     for (const p of pulls) {
       const ref = `${this.repo}#${p.number}`;
       const base = { repo: this.repo, head: p.headRefOid, base: p.baseRefName, branch: p.headRefName, title: p.title, cards: [] };
+      const version = rev(p.updatedAt);
       if (p.state !== 'OPEN') {
         const merged = p.state === 'MERGED';
         if (merged && !this.landed.has(p.headRefOid)) {
           this.landed.add(p.headRefOid);
           this.notYet.clear();
         }
-        out.push({ kind: 'pull', ref, ...iso(merged ? p.mergedAt : p.closedAt), data: { ...base, state: merged ? 'merged' : 'closed', ...(p.mergeCommit ? { merge: p.mergeCommit.oid } : {}), ...(merged && allOffSite(p) ? { off_site: true } : {}) } });
+        out.push({ kind: 'pull', ref, ...version, ...iso(merged ? p.mergedAt : p.closedAt), data: { ...base, state: merged ? 'merged' : 'closed', ...(p.mergeCommit ? { merge: p.mergeCommit.oid } : {}), ...(merged && allOffSite(p) ? { off_site: true } : {}) } });
         continue;
       }
       const auto = this.o.automerge?.repo === this.repo && this.o.automerge.base === p.baseRefName ? this.o.automerge : undefined;
@@ -213,7 +216,7 @@ export class Github {
       const reviews = reviewsOf(p.comments?.nodes ?? [], this.o.automerge?.review_logins ?? []);
       const { held, ready } = auto ? await this.held(auto, p, checked, reviews, key) : this.otherHeld(p, checked, key);
       const p0 = (p.labels?.nodes ?? []).some((l) => l.name.toLowerCase() === 'p0');
-      out.push({ kind: 'pull', ref, data: { ...base, state: p.isDraft ? 'draft' : 'open', checks: checked.checks, conflict: this.conflicts.get(key) ?? false, held, ...(ready ? { ready } : {}), ...(p0 ? { p0 } : {}), ...(p.isCrossRepository ? { fork: true } : {}) } });
+      out.push({ kind: 'pull', ref, ...version, data: { ...base, state: p.isDraft ? 'draft' : 'open', checks: checked.checks, conflict: this.conflicts.get(key) ?? false, held, ...(ready ? { ready } : {}), ...(p0 ? { p0 } : {}), ...(p.isCrossRepository ? { fork: true } : {}) } });
       for (const r of reviews) out.push({ kind: 'review', ref, ...iso(r.at), src: `github:comment:${r.id}`, data: { head: p.headRefOid.startsWith(r.sha) ? p.headRefOid : r.sha, ok: r.ok, text: r.text, by: r.by } });
     }
     return out;
@@ -360,7 +363,7 @@ export class Github {
       const workflow = r.name ?? r.path ?? 'workflow';
       const [from, to] = [ms(r.run_started_at ?? r.created_at), ms(r.updated_at)];
       out.push({
-        kind: 'run', ref: `${this.repo}:${r.id}`, ...iso(state === 'running' ? (r.run_started_at ?? r.created_at) : r.updated_at),
+        kind: 'run', ref: `${this.repo}:${r.id}`, ...rev(r.updated_at), ...iso(state === 'running' ? (r.run_started_at ?? r.created_at) : r.updated_at),
         data: {
           repo: this.repo, workflow, branch: r.head_branch || '?', sha: r.head_sha, state, what: whatRuns(workflow),
           ...(state === 'red' && (await this.nobodyTookIt(r)) ? { no_machine: true } : {}), ...(state === 'running' ? {} : { seconds: Math.max(0, Math.round((to - from) / 1000)) }),

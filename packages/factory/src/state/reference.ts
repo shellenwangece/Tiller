@@ -4,7 +4,7 @@
 import type { State } from '../contract/states.ts';
 
 /** An event as it is in the log. */
-export type Fact = { pos: string; at: string; kind: string; card: string; ref: string; data: unknown };
+export type Fact = { pos: string; at: string; kind: string; card: string; ref: string; data: unknown; seq?: number; source_rev?: string | null; cause?: number | null };
 /** `merges`: of the present round, what a verdict has to have judged. `unreleased`: those of them that production lacks. `untested`: those that no verifier can look at yet. */
 export type Judged = { card: string; state: State; round: number; merges: string[]; unreleased: string[]; untested: string[] };
 
@@ -44,10 +44,10 @@ export function reference(facts: readonly Fact[]): Judged[] {
   const pulls = new Map<string, Pull>();
   const seenOfRef = group(kind('pull'), (e) => e.ref);
   for (const [ref, seen] of seenOfRef) {
-    // Looks of one moment have no order of arrival: a merged one counts, else what they say picks one, whichever came first.
-    // A `pos` begins with its `at`, so the last one is of the newest moment.
+    // Looks of one moment have no order of arrival: a merged one counts, then the newer version of its source, else what they
+    // say picks one, whichever came first. A `pos` begins with its `at`, so the last one is of the newest moment.
     const newest = seen.filter((e) => e.at === (seen.at(-1) as E).at);
-    const rank = (e: E): string => `${Number(e.data.state === 'merged')}${JSON.stringify(e.data)}`;
+    const rank = (e: E): string => `${Number(e.data.state === 'merged')}${e.source_rev ?? ''} ${JSON.stringify(e.data)}`;
     const d = newest.reduce((a, b) => (rank(b) > rank(a) ? b : a)).data;
     const merged = d.merge === undefined ? undefined : seen.find((e) => e.data.merge === d.merge);
     pulls.set(ref, {
@@ -163,7 +163,9 @@ export function reference(facts: readonly Fact[]): Judged[] {
   function held(card: string, merges: Merge[]): boolean {
     const said = (byCard.get(card) as E[]).filter((e) => e.kind === 'field' && e.ref === 'hold');
     // words of one moment have no order: one of them that holds is enough
-    const newest = said.filter((e) => e.at === said.at(-1)?.at);
+    const moment = said.filter((e) => e.at === said.at(-1)?.at);
+    // one that another of them followed from is past
+    const newest = moment.filter((e) => !moment.some((c) => c.cause != null && c.cause === e.seq));
     if (!newest.some((e) => !['', '0', 'false'].includes(word(e.data.value)))) return false;
     const since = (newest.at(-1) as E).pos;
     const leased = leases.get(card) ?? [];

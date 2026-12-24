@@ -28,7 +28,7 @@ function pages(o: { also?: At[]; set?: typeof settings; told?: (from: string, to
   const set = o.set ?? settings;
   const f = factory([...events, ...more, ...extra, ...(o.also ?? [])], set);
   const questions = questionPart({ log: f.log, clock: f.clock, effects: { mode: 'withheld' } as unknown as Env['effects'], asked: new Asked(f.log), factory: () => 'f', releasable: () => false });
-  const work = { log: f.log, clock: f.clock, settings: set, machine: 'm', workers: { output: () => ({ heard: 0, read: () => ({}) }), lost: () => false }, dispatcher: { room: () => ({ free: 1 }) } } as unknown as ViewDeps;
+  const work = { log: f.log, clock: f.clock, settings: set, machine: 'm', workers: { output: () => ({ heard: 0, read: () => ({}) }), lost: () => false }, dispatcher: { room: () => ({ free: 1 }), next: () => [] } } as unknown as ViewDeps;
   const agents = agentsView(work);
   // every merge is in the version on its way; no build holds a later one, so none was rolled back
   const history = { seen: (sha: string, of: string) => (o.seen ?? false) && (sha === of || !/^[78f]/.test(of)), told: o.told ?? (() => undefined) } as unknown as Parameters<typeof journeyOf>[4];

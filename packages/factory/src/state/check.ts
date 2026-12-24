@@ -1,12 +1,12 @@
 // Once a day every open pull request is asked for again, and what the log said is held against the answer. A difference that is
-// older than the delay of a reading is a card the page showed wrong. The page shows the last seven days. What GitHub did not
+// older than the delay of a reading is a card the page showed wrong: the top bar counts those. What GitHub did not
 // answer for is asked again by the next round; a pull request the log closed in between was read by then and finds nothing.
 import type { Env } from '../contract/ports.ts';
 import type { EventLog } from './log.ts';
 import type { Shapes } from '../contract/shapes.ts';
 import type { Cards } from './cards.ts';
 
-type Wrong = NonNullable<NonNullable<Shapes['cockpit.accuracy']>['days'][number]['wrong']>['rows'][number];
+type Wrong = { card: string; code: 'landed_unseen'; shown: string; from: string; to: string; min: number };
 /** `left` are the pull requests GitHub has not answered for yet: the day is measured when there are none. */
 type Found = { n: number; asked: number; rows: Wrong[]; left?: string[] };
 type Day = { at: string; ok: boolean; v: Found };
@@ -19,19 +19,7 @@ export const CHECK_EVERY_MS = 30 * 60_000;
 const LIMITS: [RegExp, number][] = [[/^(site|machine):/, 120], [/^(github|runs|local):|^usage$/, 300], [/^(runners|monitors)/, 600], [/^cert:/, 43_200]];
 
 export class Check {
-  /** When the round last came, or its clock was started: the next one is `CHECK_EVERY_MS` later. */
-  private tick: number;
-
-  constructor(private readonly env: Omit<Env, 'log'> & { log: Env['log'] & Partial<Pick<EventLog, 'judgeAll'>> }, private readonly cards: Cards) {
-    this.tick = Date.parse(env.clock.now());
-  }
-
-  /** When the next day is measured: by the next round, or by the first one after midnight when today is measured. */
-  private next(): string {
-    const [today] = this.cards.days(1);
-    const from = today && this.days.get(today.day)?.ok ? today.end : this.tick;
-    return new Date(this.tick + Math.max(1, Math.ceil((from - this.tick) / CHECK_EVERY_MS)) * CHECK_EVERY_MS).toISOString();
-  }
+  constructor(private readonly env: Omit<Env, 'log'> & { log: Env['log'] & Partial<Pick<EventLog, 'judgeAll'>> }, private readonly cards: Cards) {}
 
   private get days(): Map<string, Day> {
     return new Map(this.env.log.events('reading', { ref: 'check' }).map((r) => [this.cards.day(r.at), { at: r.at, ok: r.data.ok, v: r.data.value as Found }]));
@@ -39,7 +27,6 @@ export class Check {
 
   async round(): Promise<void> {
     const { log, outside, clock } = this.env;
-    this.tick = Date.parse(clock.now());
     if (!outside.alive()) return;
     // a pull request that is linked to an open card and that nobody ever saw: older than our log, or linked by its number alone
     for (const { ref } of log.all(`SELECT DISTINCT l.ref FROM link l JOIN card c ON c.card = l.card WHERE l."on" = 1 AND l.ref GLOB '*/*#[0-9]*' AND c.state NOT IN ('done', 'dropped')
@@ -78,18 +65,6 @@ export class Check {
     const value = wrong.length ? { cards: wrong.slice(0, 20).map((w) => ({ ...w, last: log.one('SELECT kind, ref, at FROM event WHERE card = ? ORDER BY seq DESC LIMIT 1', w.card) ?? null })), n: wrong.length } : { cards: [], n: 0 };
     if (wrong.length) fault('states', new Error(`${wrong.length} cards stood wrong: ${JSON.stringify(value.cards[0])}`));
     log.appendIfNew({ kind: 'reading', ref: STATES_REF, data: { ok: wrong.length === 0, value } });
-  }
-
-  /** `of`: only the cards of one project. */
-  accuracy(of: (card: string) => boolean = () => true): Shapes['cockpit.accuracy'] {
-    const by = this.days;
-    return { limit_min: LIMIT_MIN, next_at: this.next(), days: this.cards.days(7).map(({ day }) => {
-      const d = by.get(day);
-      const rows = d?.v.rows.filter((r) => of(r.card)) ?? [];
-      // a day that is not measured to the end says nothing, except for what it already found wrong
-      const wrong = d && (d.ok || rows.length) ? { n: rows.length, rows } : null;
-      return { day, hand: null, wrong, fixes: null, miss: { hand: false, wrong: rows.length > 0, fixes: false } };
-    }) };
   }
 
   view(): Shapes['check'] {

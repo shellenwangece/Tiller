@@ -16,7 +16,7 @@ const signedOut = async (): Promise<boolean> => {
 };
 
 /** The project the page shows (`?project=`); none: all of them. */
-export const pageProject = (): string | null => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('project'));
+const pageProject = (): string | null => (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('project'));
 /** The switch shows this many projects side by side; with more it is a drop-down list. */
 export const SIDE_BY_SIDE = 4;
 /** Without a name: all of them. */

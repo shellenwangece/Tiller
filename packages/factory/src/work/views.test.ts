@@ -48,7 +48,7 @@ describe('how many may work', () => {
     s.settings.drive.only = ['A-2'];
     await s.work().dispatcher.round();
     expect(s.work().attempts.open().map((l) => l.card)).toEqual(['A-2']);
-    expect(dispatch()?.why).toMatchObject({ code: 'held', startable: 2, causes: [{ code: 'only', n: 2, setting: 'drive.only' }] });
+    expect(dispatch()?.why).toMatchObject({ code: 'held', startable: 0, causes: [{ code: 'only', n: 2, setting: 'drive.only' }] });
     delete s.settings.drive.only;
     await ask('drive/ceiling', { workers: 2 });
     await s.work().dispatcher.round();
@@ -61,7 +61,8 @@ describe('how many may work', () => {
     expect(s.leases('A-3')).toEqual([]);
     const rooms = s.log.events('reading', { ref: ROOM_REF }).map((r) => r.data.value);
     expect(rooms.at(-1)).toEqual({ blocks: [{ kind: 'observe' }], idle: false });
-    expect(rooms).toHaveLength(3);
+    // written when it changes: the first round (nobody could start beside `drive.only`), and observe
+    expect(rooms).toHaveLength(2);
     for (const l of s.work().attempts.open()) await s.work().attempts.stop(l.attempt, 'person');
   });
 

@@ -6,6 +6,7 @@ import { memberOf, projectFinder, type Membership } from '../contract/projects.t
 import type { Shapes } from '../contract/shapes.ts';
 import { bucketsOf, standsOf, type Bucket } from './buckets.ts';
 import { dayOf, lastDays, median, r1 } from './days.ts';
+import { boardOf, startable, type Board } from './decide.ts';
 import { linesOf, placesOf, type LineDef, type Place } from './places.ts';
 
 const MIN = 60_000;
@@ -28,7 +29,7 @@ export class Cards {
   readonly log: Log;
   /**
    * `of`: only the cards of one project, taken from the places of `whole`, so that they are made once. Those of a project
-   * listen to nothing: one is made for every daily report, and a listener would stay for as long as the log.
+   * listen to nothing: the whole ones hear of the moves for them.
    */
   constructor(private readonly env: Env, private readonly of?: { project: string; whole: Cards }) {
     this.log = env.log;
@@ -41,8 +42,9 @@ export class Cards {
   get settings(): Env['settings'] {
     return this.env.settings;
   }
-  get attempts(): Env['attempts'] {
-    return this.env.attempts;
+  /** Who may start, as the dispatcher has it (decide.ts). */
+  get board(): Board {
+    return boardOf({ log: this.log, settings: this.env.settings, attempts: this.env.attempts });
   }
   get now(): string {
     return this.env.clock.now();
@@ -91,6 +93,10 @@ export class Cards {
   /** A goal belongs where it has cards; one without any card at all is shown in every project. */
   ofGoal(goal: string, here: number): boolean {
     return !this.of || here > 0 || ![...this.of.whole.places.values()].some((p) => p.goal === goal && p.state !== 'dropped');
+  }
+  /** The cards a worker could begin to build now. */
+  canBuild(): Set<string> {
+    return new Set(startable(this.board).filter((n) => n.role === 'build').map((n) => n.card));
   }
   list(): Place[] {
     return [...this.places.values()].filter((p) => p.state !== 'dropped');
@@ -204,6 +210,7 @@ function waitsOf(c: Cards): NonNullable<Shapes['cockpit.waits']> {
   const short = (p: Place): { key: string; title: string } => ({ key: p.key, title: p.title });
   const open = c.open().sort(byKey);
   const stands = standsOf(c);
+  const can = c.canBuild();
   const running = c.log.all(`SELECT p.card, r.ref, r.data ->> 'host' AS host, r.at, max(r.pos) AS pos FROM event r JOIN card_pull p ON p.head = r.data ->> 'sha' WHERE r.kind = 'run' AND p.state IN ('open', 'draft') GROUP BY p.card, r.ref HAVING r.data ->> 'state' = 'running'`);
   return {
     count: rows.length, dots: rows.filter(near), later: rows.filter((w) => !near(w)),
@@ -216,7 +223,7 @@ function waitsOf(c: Cards): NonNullable<Shapes['cockpit.waits']> {
       const p = c.places.get(String(w.card));
       return !p || p.done_at || p.state === 'dropped' ? [] : [{ ...short(p), person: String(w.person), asked: String(w.at), ...(w.check_at ? { check_at: String(w.check_at) } : {}), due: !!w.check_at && String(w.check_at) <= c.now }];
     }),
-    can_start: open.filter((p) => p.can_start && p.waited).map(short),
+    can_start: open.filter((p) => can.has(p.key) && p.waited).map(short),
   };
 }
 

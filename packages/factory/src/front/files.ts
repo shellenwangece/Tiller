@@ -6,12 +6,13 @@ import { CARD_WORD, cardWhere, type CardFace, type Shown } from '@tiller/protoco
 import { STEP_NAMES, type CardRow, type State } from '../contract/states.ts';
 import type { Log, Settings } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
+import { byHand, type Board } from '../state/decide.ts';
 import { field, listOf } from './cards.ts';
 import { writeWhole } from './home.ts';
 import { INBOX_FILE, inboxRows, type InboxFile } from './rows.ts';
 import { SNAPSHOT_FILE, STATUS_FILE, type GateFile, type StatusFile, type StatusRow } from './snapshots.ts';
 
-export type FileDeps = { log: Log; settings: Settings; now: () => string; dir: string; factory: string; look: <K extends keyof Shapes>(key: K) => Shapes[K]; /** Each card's word, as the pages have it: the list it stands in. */ holders: () => Map<string, Shown>; mode: () => string; ceiling: () => number };
+export type FileDeps = { log: Log; settings: Settings; now: () => string; dir: string; factory: string; look: <K extends keyof Shapes>(key: K) => Shapes[K]; /** Each card's word, as the pages have it: the list it stands in. */ holders: () => Map<string, Shown>; mode: () => string; ceiling: () => number; /** Who may start (state/decide.ts). */ board: () => Board };
 
 export class Files {
   constructor(private readonly d: FileDeps) {}
@@ -36,23 +37,26 @@ export class Files {
   private gate(): GateFile {
     const { log } = this.d;
     const labels = this.labels();
-    const queue = new Map(log.all('SELECT card, role FROM queue').map((r) => [String(r.card), r.role]));
+    const board = this.d.board();
+    const hand = new Set(byHand(board).map((n) => n.card));
+    // verifications Tiller will get to by itself
+    const verifies = new Set(board.next().filter((n) => n.role === 'verify' && !n.refused).map((n) => n.card));
     const own = this.d.mode() === 'drive';
     const waits = new Map(log.all(`SELECT card, until, check_at, person FROM wait WHERE kind = 'wait'`).map((w) => [String(w.card), w]));
     const cards = this.open().flatMap((c): GateFile['cards'] => {
       const l = labels.get(c.card);
       const w = waits.get(c.card);
-      const startable = queue.get(c.card) === 'build';
+      const startable = hand.has(c.card);
       const left = c.state === 'to_verify' && !l?.has('needs_test_site') && !l?.has('asked_you') && !l?.has('waits_for_person');
       if (!startable && !left && !w) return [];
       return [{
-        key: c.card, ...(startable ? { startable } : {}), ...(left ? { merged_unaccepted: { deployed: true, verifier_running: l?.has('verifying') === true || (own && queue.has(c.card)) } } : {}),
+        key: c.card, ...(startable ? { startable } : {}), ...(left ? { merged_unaccepted: { deployed: true, verifier_running: l?.has('verifying') === true || (own && verifies.has(c.card)) } } : {}),
         ...(w && c.state !== 'to_release' ? { wait: { on: w.person ? 'none' : 'time', ...(w.check_at ?? w.until ? { check_at: String(w.check_at ?? w.until) } : {}), ...(w.person ? { person: true } : {}) } } : {}), things: [`item\u0000${c.card}`],
       }];
     });
     const running = Number(log.one(`SELECT count(*) AS n FROM lease WHERE end_pos IS NULL AND role <> 'person'`)?.n ?? 0);
     const alerts = log.all(`SELECT * FROM (SELECT ref, data ->> 'phase' AS phase, data ->> 'until' AS until, max(pos) AS pos FROM event WHERE kind = 'alert' GROUP BY ref) WHERE phase <> 'cleared'`);
-    return { v: 1, seq: this.seq(), at: this.d.now(), slots: { held: own, running, ceiling: this.d.ceiling() }, cards, alerts: alerts.map((a) => ({ id: String(a.ref), acked: a.phase === 'given', ...(a.phase === 'given' && a.until ? { acked_until: String(a.until) } : {}) })), types: [] };
+    return { v: 1, seq: this.seq(), at: this.d.now(), slots: { held: own, running, ceiling: this.d.ceiling(), free: board.room().by_hand }, cards, alerts: alerts.map((a) => ({ id: String(a.ref), acked: a.phase === 'given', ...(a.phase === 'given' && a.until ? { acked_until: String(a.until) } : {}) })), types: [] };
   }
 
   private status(): StatusFile {

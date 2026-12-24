@@ -150,28 +150,22 @@ const ICON: Record<string, string> = {
 };
 const TABS: [string, string][] = [['factory', '工厂'], ['goals', '目标列表'], ['done', '完成'], ['room', '控制室']];
 
-/** All projects and each one: buttons, or a list once there are too many. A page that is one file holds one project: nothing to switch. */
-function Projects({ rows, live, t }: { rows: NonNullable<RoView['projects']>; live: boolean; t: T }) {
+/** All projects and each one: buttons, or a list once there are too many. */
+function Projects({ rows, t }: { rows: NonNullable<RoView['projects']>; t: T }) {
   const here = rows.find((x) => x.here)?.name ?? '';
   if (rows.length > SIDE_BY_SIDE) {
     const elsewhere = rows.reduce((n, x) => n + (x.here ? 0 : x.yours), 0);
     return (
       <nav className="ro-projects" aria-label={t('项目')} data-testid="ro-projects">
-        {live ? (
-          // the page's script opens the one that is picked
-          <select data-project-list aria-label={t('项目')} defaultValue={here}>
-            <option value="">{t('全部')}</option>
-            {rows.map((x) => (
-              <option key={x.name} value={x.name}>
-                {!x.here && x.yours ? `${x.name} · ${t('等你')} ${x.yours}` : x.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span aria-current="true">
-            <b>{here || t('全部')}</b>
-          </span>
-        )}
+        {/* the page's script opens the one that is picked */}
+        <select data-project-list aria-label={t('项目')} defaultValue={here}>
+          <option value="">{t('全部')}</option>
+          {rows.map((x) => (
+            <option key={x.name} value={x.name}>
+              {!x.here && x.yours ? `${x.name} · ${t('等你')} ${x.yours}` : x.name}
+            </option>
+          ))}
+        </select>
         {elsewhere ? <i>{elsewhere}</i> : null}
       </nav>
     );
@@ -185,7 +179,7 @@ function Projects({ rows, live, t }: { rows: NonNullable<RoView['projects']>; li
             {!x.here && x.yours ? <i>{x.yours}</i> : null}
           </>
         );
-        return !live || x.here ? (
+        return x.here ? (
           <span key={x.name} aria-current={x.here}>
             {inside}
           </span>
@@ -199,8 +193,8 @@ function Projects({ rows, live, t }: { rows: NonNullable<RoView['projects']>; li
   );
 }
 
-/** `live`: fed by a stream, and whether that is up. Without it the page is a file and its own script tells the age. */
-export function Board({ v, t, live }: { v: RoView; t: T; live?: boolean }) {
+/** `live`: whether the stream that feeds the page is up. */
+export function Board({ v, t, live }: { v: RoView; t: T; live: boolean }) {
   const c = v.counts;
   const machine = v.items.filter((i) => i.holder === 'machine').sort((a, b) => ((a.waits?.at ?? '9') < (b.waits?.at ?? '9') ? -1 : 1));
   const rest = REST.map((id) => [id, v.items.filter((i) => i.holder === id).length] as const).filter(([, n]) => n);
@@ -212,27 +206,17 @@ export function Board({ v, t, live }: { v: RoView; t: T; live?: boolean }) {
     ['alerts', '告警未确认',c.alerts_open, '条',c.alerts_open ? 'bad' : '', [c.alerts_assigned ? `${t('归协调员')} ${c.alerts_assigned}` : '', c.alerts_acked ? `${t('已知晓')} ${c.alerts_acked}` : ''].filter(Boolean).join(' · '), 'alerts'],
   ];
   return (
-    <main className={`rop ${live === false ? 'offline' : ''}`} data-testid="ro-page" data-at={v.at} data-tab="factory">
+    <main className={`rop ${live ? '' : 'offline'}`} data-testid="ro-page" data-tab="factory">
       <header className="ro-top">
         <Mark />
         <h1>Tiller</h1>
         <small>{t('只读')}</small>
         <span className="ro-live" data-testid="ro-live">
           <i />
-          {live === undefined ? <b data-age="" /> : null}
           <Time iso={v.at} />
         </span>
       </header>
-      {v.projects ? <Projects rows={v.projects} live={live !== undefined} t={t} /> : null}
-      {live === undefined ? (
-        <p className="ro-old" role="status" data-testid="ro-old">
-          <b>{t('旧数据')}</b>
-          <span>
-            {t('停在')} <Time iso={v.at} />
-          </span>
-          <span data-age="" />
-        </p>
-      ) : null}
+      {v.projects ? <Projects rows={v.projects} t={t} /> : null}
       {v.versions ? (
         <div data-of="factory">
           <Panel id="versions" name={t('版本线')}>

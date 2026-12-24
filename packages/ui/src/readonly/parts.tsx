@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 export type T = (zh: string) => string;
 
-/** A clock time. Written here in the zone of the machine; the phone's script writes it again in its own. */
+/** A clock time, in the zone of the browser that draws it. */
 export function Time({ iso }: { iso: string }) {
   const d = new Date(iso);
   const two = (n: number) => String(n).padStart(2, '0');

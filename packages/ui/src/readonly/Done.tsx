@@ -98,7 +98,7 @@ export function Records({ v, t }: { v: RoView; t: T }) {
           <li key={s.n}>
             <b>{s.n.toLocaleString('en-US')}</b>
             <small>
-              <time dateTime={s.at} data-day="">
+              <time dateTime={s.at}>
                 {s.at.slice(5, 10)}
               </time>
             </small>

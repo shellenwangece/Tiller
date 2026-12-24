@@ -116,9 +116,8 @@ export function checkFile(rel: string, text: string): Violation[] {
   }
 
   // The page's one stream to its own server and its commands to it (same-origin POSTs, from the same file) are the
-  // only browser connections. The page on the phone's address (REQ-537) is a file without a server behind it: its
-  // script asks for that same file again.
-  const uiStream = rel === 'packages/ui/src/stream.ts' || rel === 'packages/ui/src/readonly/phone-client.js';
+  // only browser connections.
+  const uiStream = rel === 'packages/ui/src/stream.ts';
   if (!factoryMay('network', rel) && !(isServer && isTest)) {
     lines.forEach((l, i) => {
       for (const re of NETWORK_GLOBALS) {

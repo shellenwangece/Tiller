@@ -35,7 +35,7 @@ export const EMPTY: Shapes = {
   'cockpit.alerts': { alerts: [], unacked: 0, acked: 0, assigned: 0, asked: 0, lamps: {}, patrol: { stopped: false } },
   'cockpit.waits': { count: 0, dots: [], later: [], parked: [], ci_running: [], outside: [], can_start: [] },
   'cockpit.nobody': no, 'cockpit.p0_open': no, 'cockpit.in_progress': no, 'cockpit.done_today': no, 'cockpit.done_yesterday': no, 'cockpit.lead_time_median_min': no, 'cockpit.first_time_right_pct': no,
-  'cockpit.metrics': undefined, 'cockpit.accuracy': undefined, 'cockpit.dispatch': undefined, 'cockpit.needs_you': [],
+  'cockpit.metrics': undefined, 'cockpit.dispatch': undefined, 'cockpit.needs_you': [],
   'cockpit.runners': { rows: [], online: no, busy: no, total: 0 },
   'cockpit.hosts': [], 'cockpit.places': [],
   'cockpit.ci': { running: no, runs_today: no, failed_today: no, last: {}, e2e_last: no },

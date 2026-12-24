@@ -1,13 +1,12 @@
-// The right rail: the trends, health, who does what, CI, quota, output and what is connected.
+// The right rail: the trends, health, who does what, output and what is connected.
 import type { ReactNode } from 'react';
 import type { Readout as R } from '@tiller/protocol';
 import { hatOf, stateText, stepText } from '../agents/Agents.tsx';
 import { big, fixed, gb, known, pct, shortModel, since, usd } from '../format.ts';
-import { Ring, Sparkline } from '../hud.tsx';
-import { quotaNote, quotaRows, quotaTitle } from '../quota.ts';
+import { Sparkline } from '../hud.tsx';
 import { RailOutput } from '../rail/Output.tsx';
 import type { Shown } from '../readout/Readout.tsx';
-import type { AgentRow, CockpitView, HealthView, MachinesView } from '../views.ts';
+import type { AgentRow, HealthView, MachinesView } from '../views.ts';
 import { unreadWord } from './jobs.ts';
 import { NODE_MISSING, NO_SOURCE, ROW_LABEL, type Room } from './room.tsx';
 
@@ -187,7 +186,7 @@ function Health({ room }: { room: Room }) {
   const lost = ck?.runners?.rows.find((r) => r.unread)?.unread;
   // what the page shows as warn: the daemon's attention names plus the lamps coloured amber here
   const asked = health?.attention.names ?? [];
-  const amber: [string, boolean][] = [['CI 机器在线', offline], ...runs.map(([label, run]): [string, boolean] => [label, !!run && run.conclusion !== 'success']), ['CI 今天失败', above(ck?.ci?.failed_today)], ['测试站领先生产', above(ck?.release?.commits)], ['备份', bk.state === 'warn' || bk.state === 'error']];
+  const amber: [string, boolean][] = [['CI 机器在线', offline], ...runs.map(([label, run]): [string, boolean] => [label, !!run && run.conclusion !== 'success']), ['CI 今天失败', above(ck?.ci?.failed_today)], ['备份', bk.state === 'warn' || bk.state === 'error']];
   const names = [...asked.map((n) => t(ROW_LABEL[n] ?? n)), ...amber.filter(([label, on]) => on && !asked.includes(t(label))).map(([label]) => t(label))];
   return (
     <>
@@ -217,8 +216,6 @@ function Health({ room }: { room: Room }) {
         {ck?.runners && total ? lamp('CI 机器在线', offline || lost ? 'warn' : '', <b>{lost ? unreadWord(t, lost) : ro(ck.runners.online, (n) => `${n} / ${total}`)}</b>) : null}
         {runs.map(runLamp)}
         {ck?.ci ? lamp('CI 今天失败', above(ck.ci.failed_today) ? 'warn' : '', <b>{ro(ck.ci.failed_today, (n) => (ck.ci && known(ck.ci.runs_today) ? `${n} / ${ck.ci.runs_today.v}` : String(n)))}</b>) : null}
-        {ck?.release ? lamp('测试站领先生产', above(ck.release.commits) ? 'warn' : '', <b>{ro(ck.release.commits, (n) => `${n} ${t('个提交')}`)}</b>) : null}
-        {github ? read('GitHub 额度', sh(gateway?.remote, (v) => `${v.remaining}`, { fresh: 'P120' })) : null}
         {first ? lamp('备份', toneOf(bk.state), word(bk.state), bk.title) : null}
         {first ? lamp('证书', 'unk', word('unknown'), t('还没有来源')) : null}
         {github ? read('网关命中', sh(gateway?.cache_hit_rate, (v) => pct(v * 100), { fresh: 'P120' })) : null}
@@ -276,74 +273,6 @@ function Crew({ room: { t, now, ck, agents, live, go } }: { room: Room }) {
   );
 }
 
-/** CI usage today, from the runs Tiller saw: runners busy as a ring, runs, failures, the queue and the last check. */
-function CiUsage({ ci, runners, room }: { ci: NonNullable<CockpitView['ci']>; runners: CockpitView['runners'] | undefined; room: Room }) {
-  const { t, now, sh } = room;
-  const total = runners?.total ?? 0;
-  const busy = runners && known(runners.busy) ? runners.busy.v : undefined;
-  const last = ci.last.check;
-  const lost = runners?.rows.find((r) => r.unread)?.unread;
-  const cell = (label: string, text: string, form: string, bad: boolean, title?: string) => (
-    <div className={bad ? 'bad' : ''} title={title}>
-      <b className={form}>{text}</b>
-      <span>{t(label)}</span>
-    </div>
-  );
-  // a counter with no reading shows a dash; the reason is in its title
-  const count = (label: string, r: R<number>, bad = false) => {
-    const x = sh(r, String);
-    return cell(label, x.form === 'unknown' ? '—' : x.text, `rd ${x.form}`, bad, x.title || undefined);
-  };
-  return (
-    <>
-      <Head title={t('CI 用量')}>
-        <small>{t('今天')}</small>
-      </Head>
-      <div className="ciu">
-        {room.meta?.scope && !total ? null : (
-          <div className="ciu-ring">
-            <Ring frac={busy !== undefined && total ? busy / total : undefined} text={busy === undefined ? '—' : String(busy)} unit={total ? `/${total}` : ''} tone="info" />
-            <span>{lost ? unreadWord(t, lost) : t('runner 在忙')}</span>
-          </div>
-        )}
-        <div className="ciu-n">
-          {count('次运行', ci.runs_today)}
-          {count('失败', ci.failed_today, known(ci.failed_today) && ci.failed_today.v > 0)}
-          {count('在跑', ci.running)}
-          {cell('上次检查', last ? since(last.at, now, t) : '—', last ? '' : 'rd unknown', !!last && last.conclusion !== 'success', last && `${last.workflow} · ${last.branch}`)}
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** Quota left as rings (the same readouts as the control-room dials). No reading: a dim ring and a dash. */
-function Quota({ ck, room: { t, now, sh } }: { ck: CockpitView; room: Room }) {
-  const rows = quotaRows(ck.quota, t);
-  const none = !rows.some(({ r }) => known(r));
-  return (
-    <>
-      <Head title={t('额度剩余')}>
-        <small>{none ? t('未接上') : ''}</small>
-      </Head>
-      {none ? null : (
-        <div className="rq">
-          {rows.map(({ key, label, r }) => {
-            const q = known(r) ? { at: r.at, ...r.v } : undefined;
-            const v = q?.remaining_pct;
-            return (
-              <div key={key} title={q ? `${quotaNote(q, now, t)} · ${quotaTitle(q, now, t)}` : sh(r, String).title}>
-                <Ring frac={v === undefined ? undefined : v / 100} text={v === undefined ? '—' : String(Math.round(v))} unit={v === undefined ? '' : '%'} tone={v === undefined ? '' : v < 15 ? 'bad' : v < 35 ? 'warn' : 'ok'} />
-                <span>{label}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </>
-  );
-}
-
 function Connected({ room: { t, local, meta, sessions, ro } }: { room: Room }) {
   const chip = (key: string, name: string, value?: ReactNode, title?: string) => (
     <div key={key}>
@@ -377,8 +306,6 @@ export function Rail({ room }: { room: Room }) {
       <Trends room={room} />
       <Health room={room} />
       <Crew room={room} />
-      {ck?.ci ? <CiUsage ci={ck.ci} runners={ck.runners} room={room} /> : null}
-      {ck?.quota ? <Quota ck={ck} room={room} /> : null}
       <RailOutput t={t} ck={ck} />
       <Connected room={room} />
     </aside>

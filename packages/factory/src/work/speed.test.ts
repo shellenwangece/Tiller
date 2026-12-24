@@ -1,13 +1,11 @@
-// REQ-667: a long queue costs no more statements than a short one, and the daily report leaves nothing listening behind it.
+// REQ-667: a long queue costs no more statements than a short one.
 // Work done is counted, never seconds; the times are measured by `pnpm measure`.
 import { dirname } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { EventIn } from '../contract/events.ts';
-import type { Env, Settings } from '../contract/ports.ts';
-import { Asked } from '../front/questions.ts';
+import type { Settings } from '../contract/ports.ts';
 import { EventLog } from '../state/log.ts';
-import { makeState } from '../state/part.ts';
 import { makeWork } from './index.ts';
 
 afterEach(() => void vi.restoreAllMocks());
@@ -54,17 +52,4 @@ test('the newest event is the last of all of them, however they are named and wh
   for (const where of [{}, { ref: 'a' }, { ref: 'b' }, { ref: 'none' }]) expect(log.latest('reading', where)).toEqual(log.events('reading', where).at(-1));
   for (const where of [{ card: 'A-1' }, { card: 'A-1', ref: 'title' }, { card: '' }]) expect(log.latest('field', where)).toEqual(log.events('field', where).at(-1));
   expect(log.latest('reading', { ref: 'a' })?.data.value).toEqual({ hour: 3 });
-});
-
-test('daily reports of a project leave no listener behind, and still see what happened since', () => {
-  const s = stand(1);
-  const env = { home: s.home, clock, log: s.log, settings, fault: () => {}, questions: new Asked(s.log), attempts: s.work.attempts, effects: s.work.effects, outside: { alive: () => undefined } } as unknown as Env;
-  const commands = makeState(env).commands;
-  const listening = vi.spyOn(s.log, 'onChange');
-  const report = () => commands?.['report/daily']?.({ project: 'speed', date: '2026-12-01' }, { by: 'person', from: 'browser' }) as { body: { started: number; sent_back: number; done: { count: number } } };
-  for (let i = 0; i < 1000; i++) report();
-  expect(listening).not.toHaveBeenCalled();
-  expect(report().body.done.count).toBe(0);
-  s.log.append({ kind: 'carried', card: 'A-1', data: { closed: true } });
-  expect(report().body.done.count).toBe(1);
 });

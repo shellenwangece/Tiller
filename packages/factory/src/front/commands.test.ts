@@ -95,6 +95,12 @@ describe('cards', () => {
     expect((await cli('drive/edit_item', { item: next, depends_on: [first], depends_why: 'reads the table it adds' })).status).toBe(200);
     expect((await cli('drive/edit_item', { item: next, depends_on: [] })).status).toBe(200);
   });
+  test('trying again ends the wait a stopped worker left for the coordinator', async () => {
+    const card = await newCard();
+    t.put({ kind: 'wait', card, data: { by: 'a1', person: 'coordinator', note: 'BLOCKED: which repository?' } });
+    await cli('drive/retry_item', { item: card });
+    expect(events('wait_end', card)).toBe(1);
+  });
   test('sent back only when it was accepted; dropped only while nothing of it is merged', async () => {
     const card = await newCard();
     const back = { item: card, reason: 'the logo is gone', request: 'b' };

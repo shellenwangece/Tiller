@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { NEVER_STARTED, type Attempts, type Clock, type Doer, type Effects, type End, type Log, type Observed, type Observer, type Outside, type RepoSettings, type Settings } from '../contract/ports.ts';
 import { browserProblem } from '../effects/browser-check.ts';
-import type { Board } from '../state/decide.ts';
+import { unpassing, type Board } from '../state/decide.ts';
 import { asWork } from '../effects/model-gate.ts';
 import type { Host, RemoteTree } from '../effects/remote.ts';
 import type { Run } from '../effects/run.ts';
@@ -44,7 +44,6 @@ const PREPARE_AGAIN_MS = 10 * 60_000; // the same for a worktree that could not 
 export const SCRIPT = 'script'; // the tool of a check without an AI
 const DISK_FULL = /No space left on device|\bENOSPC\b/;
 /** Refusals that the next rounds take back by themselves. */
-const PASSING = new Set(['not_known', 'not_queued', 'log_behind', 'withheld']);
 
 export class Workers implements Attempts {
   /** Why each card did not start when it was last tried. */
@@ -169,8 +168,7 @@ export class Workers implements Attempts {
   }
 
   refusal(card: string, role: Role): string | undefined {
-    const code = (this.lacks(card, role) ?? this.refusals.get(card))?.code;
-    return code && !PASSING.has(code) ? code : undefined;
+    return unpassing((this.lacks(card, role) ?? this.refusals.get(card))?.code);
   }
 
   /** The coordinator is told once for each reason, and again when it was well in between. */

@@ -24,7 +24,7 @@ export type Place = {
   key: string; title: string; state: State; line: string; station: string; since: string; holder: Holder; waits?: Waits;
   priority?: string; type?: string; goal?: string; goal_at: string;
   created: string; first_work?: string; /** Accepted, or closed by a person. */ done_at?: string; live_at?: string; rounds: number; back_at?: string;
-  steps: Step[]; /** Tiller's own review of an open head said NOT OK or failed, and no record has passed it. */ review_failed?: boolean; /** Work on it has begun, in any round. */ begun: boolean; can_start: boolean; /** It has cards that had to be done first. */ waited: boolean; verify: string; merged_at?: string;
+  steps: Step[]; /** Tiller's own review of an open head said NOT OK or failed, and no record has passed it. */ review_failed?: boolean; /** Work on it has begun, in any round. */ begun: boolean; /** It has cards that had to be done first. */ waited: boolean; verify: string; merged_at?: string;
 };
 
 const listOf = (v: unknown): string[] => {
@@ -129,7 +129,7 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
       ...(f.priority ? { priority: f.priority.value } : {}), ...(type ? { type } : {}), ...(f.goal?.value ? { goal: f.goal.value } : {}), goal_at: f.goal?.at ?? '',
       created: c.created, ...(t.first_work ? { first_work: t.first_work } : {}), ...(c.state === 'done' || c.state === 'to_release' ? { done_at: t.accepted ?? t.merged ?? c.created } : {}),
       ...(t.live && c.state === 'done' ? { live_at: t.live } : {}), ...(t.merged ? { merged_at: t.merged } : {}), rounds: Math.max(c.round, t.rounds), ...(t.back ? { back_at: t.back } : {}),
-      steps: mine, ...(unpassed.has(c.card) ? { review_failed: true } : {}), begun, can_start: q?.role === 'build', waited: listOf(f.depends_on?.value).length > 0, verify: c.verify,
+      steps: mine, ...(unpassed.has(c.card) ? { review_failed: true } : {}), begun, waited: listOf(f.depends_on?.value).length > 0, verify: c.verify,
     });
   }
   deadWaits(out);

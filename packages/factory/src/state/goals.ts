@@ -40,6 +40,7 @@ export function goalsView(c: Cards): View {
   const spent = spentOn(c.log);
   const cents = (usd: number): { usd?: number } => (usd > 0 ? { usd: Math.round(usd * 100) / 100 } : {});
   const stands = standsOf(c);
+  const can = c.canBuild();
   for (const p of cards) {
     const open = !p.done_at;
     const stand = stands.get(p.key) as Bucket;
@@ -62,7 +63,7 @@ export function goalsView(c: Cards): View {
     if (g.archived && ([p.goal_at, p.back_at ?? ''].sort()[1] as string) > (put.get(g.key) ?? '')) g.archived = false;
     g.chips[stand.list] = (g.chips[stand.list] ?? 0) + 1;
     if (stand.list === 'ai')g.in_work.push({ key: p.key, title: p.title });
-    if (p.can_start) g.dispatchable++;
+    if (can.has(p.key)) g.dispatchable++;
   }
   for (const g of rows.values()) {
     g.pct = pctDone(g.done, g.total);

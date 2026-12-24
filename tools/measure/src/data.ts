@@ -81,7 +81,7 @@ export function writeDataset(file: string, d: Dataset): number {
   for (const e of events(d)) {
     const at = new Date(START + ++seq * 1000).toISOString();
     const { card: of, ref, data } = checked(e);
-    put.run(seq, `${at}#${String(seq).padStart(10, '0')}`, at, e.kind, of, ref, JSON.stringify(data), null);
+    put.run(seq, `${at}#${String(seq).padStart(10, '0')}`, at, e.kind, of, ref, JSON.stringify(data), null, null, null);
   }
   db.exec('COMMIT');
   db.close();

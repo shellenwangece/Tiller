@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+
+- Second copies of the same numbers and pages (REQ-714): the offline single-file page and `tiller readonly snapshot` (the phone opens the read-only copy), the daily report, the tile wall, accuracy block and overhead detail of the efficiency page, the playbook comparison page, and the CI usage and GitHub quota blocks of the rail with their two lamps.
+
 ### Added
 
 - A release by itself that breaks is taken back, where `release.rollback` names the workflow (REQ-582). The release drawer has one line a day saying what went out or why nothing did, `line-stuck` lights when accepted work waits for production more than two days, and a database change marked `irreversible` waits for a person.

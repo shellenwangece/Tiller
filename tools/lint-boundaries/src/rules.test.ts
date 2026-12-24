@@ -32,7 +32,6 @@ describe('boundaries', () => {
   });
   test('only the ui stream module may open the event stream', () => {
     expect(rules('packages/ui/src/stream.ts', "new EventSource('/api/stream')")).toEqual([]);
-    expect(rules('packages/ui/src/readonly/phone-client.js', 'fetch(location.href)')).toEqual([]);
     expect(rules('packages/ui/src/other.ts', "new EventSource('/api/stream')")).toContain('network-outside-only');
   });
   test('long file needs a reason', () => {

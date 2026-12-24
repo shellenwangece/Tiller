@@ -18,7 +18,8 @@ CREATE TEMP VIEW lease AS
 
 -- Each pull request as it was last seen. `head_pos`: when its newest commit was first seen.
 -- Looks of one moment (`at`) have no order of arrival. A merge is never taken back, so it came after whatever else was seen then.
--- Nothing else orders them: `disputed`, when they differ, and then one of them is shown, the same whichever came first.
+-- Then the version their source gave (`source_rev`): an older one is no dispute. Nothing else orders them: `disputed`, when they
+-- differ, and then one of them is shown, the same whichever came first.
 CREATE TEMP VIEW pull AS
   SELECT l.ref, l.disputed, l.data ->> 'repo' AS repo, l.data ->> 'state' AS state, l.data ->> 'head' AS head, l.data ->> 'merge' AS merge_sha,
     l.data ->> 'checks' AS checks, l.data ->> 'off_site' AS off_site, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at, l.data ->> 'base' AS base, l.data ->> 'branch' AS branch,
@@ -29,11 +30,12 @@ CREATE TEMP VIEW pull AS
      ORDER BY r.pos DESC LIMIT 1) AS review_ok
   FROM (SELECT w.ref, w.data, w.at, w.pos,
       (SELECT count(DISTINCT iif(x.data ->> 'state' = 'merged', coalesce(x.data ->> 'merge', ''), x.data)) > 1 FROM event x
-        WHERE x.kind = 'pull' AND x.ref = w.ref AND x.pos >= w.at AND (x.data ->> 'state' = 'merged' OR w.data ->> 'state' <> 'merged')) AS disputed
+        WHERE x.kind = 'pull' AND x.ref = w.ref AND x.pos >= w.at AND (x.data ->> 'state' = 'merged' OR w.data ->> 'state' <> 'merged')
+          AND NOT coalesce(x.source_rev < w.source_rev, 0)) AS disputed
     -- a `pos` begins with its `at`: from the newest `at` on are the looks of that moment
     FROM (SELECT ref, at, max(pos) FROM event WHERE kind = 'pull' GROUP BY ref) m
     JOIN event w ON w.pos = (SELECT x.pos FROM event x WHERE x.kind = 'pull' AND x.ref = m.ref AND x.pos >= m.at
-      ORDER BY x.data ->> 'state' = 'merged' DESC, x.data DESC, x.pos LIMIT 1)) l;
+      ORDER BY x.data ->> 'state' = 'merged' DESC, x.source_rev DESC, x.data DESC, x.pos LIMIT 1)) l;
 
 -- Whose pull request it is: the names in its branch and title, unless a link says otherwise.
 CREATE TEMP VIEW link AS
@@ -108,12 +110,14 @@ CREATE INDEX temp.now_lease_card ON now_lease (card);
 -- builder began after it all the same, or work that began after it was merged. An answer does not end it, nor a merge of older work,
 -- nor a person who had the card for a while. When work began: with the last lease before its pull request, else with what was first
 -- seen of it; one first seen when it was merged may be older.
--- Words of one moment that differ, such as a hold and its release, have no order: `disputed`, and the card stays held.
+-- Words of one moment that differ, such as a hold and its release, have no order: `disputed`, and the card stays held. Unless
+-- one of them followed from the other (`cause`): then the other one is past.
 CREATE TEMP VIEW hold_word AS
   SELECT e.card, max(iif(e.data ->> 'value' IN ('', '0', 'false'), NULL, e.data ->> 'value')) AS value, max(e.pos) AS pos,
     count(DISTINCT coalesce(iif(e.data ->> 'value' IN ('', '0', 'false'), NULL, e.data ->> 'value'), '')) > 1 AS disputed
   FROM (SELECT card, max(at) AS at FROM event WHERE kind = 'field' AND ref = 'hold' GROUP BY card) l
   JOIN event e ON e.card = l.card AND e.kind = 'field' AND e.ref = 'hold' AND e.at = l.at
+  WHERE NOT EXISTS (SELECT 1 FROM event c WHERE c.card = e.card AND c.kind = 'field' AND c.ref = 'hold' AND c.at = e.at AND c.cause = e.seq)
   GROUP BY e.card;
 CREATE TEMP VIEW hold AS
   SELECT f.card, f.value, f.pos, f.disputed FROM hold_word f WHERE f.value IS NOT NULL

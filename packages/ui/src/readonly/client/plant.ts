@@ -5,7 +5,7 @@ import { layoutKey, layoutOf, sceneOf } from '../scene.ts';
 import type { T } from '../parts.tsx';
 import type { RoView } from '../view.ts';
 
-export type Pictures = { sprites: Partial<Record<1 | 2 | 4, SpriteManifest>>; src?: (name: string, level: number) => string };
+export type Pictures = { sprites: Partial<Record<1 | 2 | 4, SpriteManifest>> };
 const MAX_ZOOM = 8;
 const IDLE_FPS = 12;
 /** A picture this wide has room for the labels at once. */

@@ -62,11 +62,12 @@ export class Dispatcher {
     if (this.draft(free - next.filter((n) => !n.why).length)) next = this.waiting();
     const starts = next.filter((n) => !n.why).slice(0, free);
     await this.held(starts.map((n) => this.launch(n)));
-    // only a start, tried or done, has changed the queue and the room: else both are still what they were
-    this.record(room.blocks, starts.length ? { next: this.waiting(), free: this.room().places } : { next, free });
     // what the idle minutes are counted from: looked at after this round has had its turn
     const { log, settings, effects, workers } = this.d;
-    log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idleNow({ log, settings, effects, attempts: workers }) } } });
+    const idle = idleNow({ log, settings, effects, attempts: workers });
+    // the page's idle minutes: the same places and cards as the alerts, also where no alert is raised (`drive.only`)
+    this.record(room.blocks, idle.free > 0 && (idle.ready > 0 || needsLine(log).length > 0));
+    log.appendIfNew({ kind: 'reading', ref: 'idle', data: { ok: true, value: { ...idle } } });
   }
 
   /** The queue without the cards a start is under way for. */
@@ -123,12 +124,9 @@ export class Dispatcher {
    * Why nobody starts, and whether places are empty beside cards that could: stored when that changes. The numbers are the
    * ones of the moment it changed, since free memory moves all the time.
    */
-  private record(blocks: Room['blocks'], now: { next: Next[]; free: number }): void {
+  private record(blocks: Room['blocks'], idle: boolean): void {
     const { log } = this.d;
     const last = log.latest('reading', { ref: ROOM_REF })?.data.value as (RoomValue & { idle?: boolean }) | undefined;
-    // a card that rests for a minute is on its way; one that lacks only its line holds a free place too, and must be seen
-    const waits = now.next.some((n) => n.why?.code !== 'rests') || needsLine(log).length > 0;
-    const idle = now.free > 0 && waits && seatsFree(log, this.d.settings) > 0;
     const kinds = (b: Room['blocks']): string => b.map((x) => x.kind).join();
     if (last && kinds(last.blocks) === kinds(blocks) && last.idle === idle) return;
     log.append({ kind: 'reading', ref: ROOM_REF, data: { ok: true, value: { blocks, idle } } });

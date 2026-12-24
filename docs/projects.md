@@ -34,7 +34,7 @@ repositories; there is nothing else to set up.
 
 | Of a project | Read off |
 | --- | --- |
-| cards, lists, goals, decisions, what waits for you, the daily report, the alerts and the check about them | the card's repository |
+| cards, lists, goals, decisions, what waits for you, the alerts and the check about them | the card's repository |
 | production lines, their stations and stages | the lines that take its repositories, and lines that hold its cards |
 | release steps, release gate, campus, production, the release dials | a repository with `production` (the release itself: the repository that releases) |
 | test site | a repository with `test_site` |

@@ -26,11 +26,8 @@ describe('project switch', () => {
     expect(s).toContain('P2 · 等你 3');
     expect(s).toContain('data-testid="project-yours" title="等你 3"');
   });
-  test('the phone page, which is one file, names the one project it holds', () => {
-    expect(part(ro(2, 1), 'ro-projects').match(/<span/g)).toHaveLength(3);
-    const s = part(ro(8, 8), 'ro-projects');
-    expect(s.match(/<span/g)).toHaveLength(1);
-    expect(s).toContain('<b>P8</b>');
-    expect(s).not.toContain('<select');
+  test('the read-only copy has the same switch, and the project shown is no button', () => {
+    expect(part(ro(2, 1), 'ro-projects').match(/<button/g)).toHaveLength(2);
+    expect(part(ro(8, 8), 'ro-projects').match(/<option/g)).toHaveLength(9);
   });
 });

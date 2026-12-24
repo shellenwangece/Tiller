@@ -1,6 +1,6 @@
-// REQ-667: what one dispatch round, the newest reading, the daily report and an idle look at the sources cost. `pnpm measure`.
+// REQ-667: what one dispatch round, the newest reading and an idle look at the sources cost. `pnpm measure`.
 // Data is made up and in memory; nothing of a factory home is read. `answers` is a digest of what was decided: the same before
-// and after a change of the queries. Times are of this machine; statements, listeners and file calls are exact.
+// and after a change of the queries. Times are of this machine; statements and file calls are exact.
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import fsPromises from 'node:fs/promises';
@@ -9,11 +9,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { EventIn } from '../../../packages/factory/src/contract/events.ts';
-import type { Env, Settings } from '../../../packages/factory/src/contract/ports.ts';
+import type { Settings } from '../../../packages/factory/src/contract/ports.ts';
 import { BuildWatch } from '../../../packages/factory/src/front/age.ts';
-import { Asked } from '../../../packages/factory/src/front/questions.ts';
 import { EventLog } from '../../../packages/factory/src/state/log.ts';
-import { makeState } from '../../../packages/factory/src/state/part.ts';
 import { makeWork } from '../../../packages/factory/src/work/index.ts';
 
 const RUNS = 41;
@@ -84,21 +82,6 @@ async function newest(log: EventLog): Promise<void> {
   console.log(`newest of 1,000 readings among 100,000: ${quantiles(await timed(read))}`);
 }
 
-function reports(log: EventLog): void {
-  let listeners = 0;
-  const onChange = log.onChange.bind(log);
-  log.onChange = (listener) => {
-    listeners++;
-    return onChange(listener);
-  };
-  const env = { home, clock, log, settings, fault: () => {}, questions: new Asked(log), attempts: { refusal: () => undefined, lost: () => false }, effects: { mode: 'withheld' }, outside: { alive: () => undefined } } as unknown as Env;
-  const report = makeState(env).commands?.['report/daily'];
-  const made = listeners;
-  let last = '';
-  for (let i = 0; i < 1000; i++) last = JSON.stringify(report?.({ project: 'measure', date: '2026-12-01' }, { by: 'person', from: 'browser' }));
-  console.log(`1,000 daily reports: ${listeners - made} listeners more, answers ${createHash('sha256').update(last).digest('hex').slice(0, 16)}`);
-}
-
 async function idle(): Promise<void> {
   const root = join(home, 'checkout');
   for (const d of ['.git/refs/heads', 'packages/factory/src', 'packages/ui/src', 'ui']) mkdirSync(join(root, d), { recursive: true });
@@ -120,7 +103,7 @@ async function idle(): Promise<void> {
 
 try {
   await newest(await dispatch(50));
-  reports(await dispatch(750));
+  await dispatch(750);
   await idle();
 } finally {
   rmSync(home, { recursive: true, force: true });

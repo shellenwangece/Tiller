@@ -87,7 +87,7 @@ describe('cards', () => {
     const faults: string[] = [];
     let next: EventIn[] = [];
     const reader = { ask: async (source: string, _: number, more?: object) => (asked.push({ ...more }), log.append(...next.splice(0)), { source, asked_at: '', late_ms: 0, ok: true, events: [] }) };
-    const nightly = new Nightly({ log, clock, reader, effects: { mode } as Effects, attempts: { stop: async (a: string) => void stopped.push(a) }, settings: { timezone: 'UTC' } as Settings, jobs: () => JobSettings.parse({ github: { nightly: { repo: 'me/web', workflow: 'n.yml' } } }), fault: (w: string, e: unknown) => void faults.push(`${w} ${String(e)}`) } as unknown as ConstructorParameters<typeof Nightly>[0]);
+    const nightly = new Nightly({ log, clock, reader, effects: { mode } as Effects, attempts: { stop: async (a: string) => void stopped.push(a) }, settings: { timezone: 'UTC', drive: { mode: 'drive', ceiling: 3, min_mem_gb: 0, min_disk_gb: 0 }, tools: [] } as unknown as Settings, jobs: () => JobSettings.parse({ github: { nightly: { repo: 'me/web', workflow: 'n.yml' } } }), fault: (w: string, e: unknown) => void faults.push(`${w} ${String(e)}`) } as unknown as ConstructorParameters<typeof Nightly>[0]);
     let id = 100;
     return {
       log, nightly, stopped, asked, faults,

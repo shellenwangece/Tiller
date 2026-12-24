@@ -6,7 +6,7 @@ import { LATE_MS, type Alarm, type Env, type Evidence, type Log, type Outside, t
 import { bucketsOf } from '../state/buckets.ts';
 import { Cards } from '../state/cards.ts';
 import { STATES_REF } from '../state/check.ts';
-import { boardOf, idleNow } from '../state/decide.ts';
+import { boardOf, idleNow, refusedBy, startable } from '../state/decide.ts';
 import type { WaitFor } from '../state/places.ts';
 import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
@@ -245,10 +245,12 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       const since = b.waits?.why ? (refused.get(p.key) as string) : why === 'wait_due' ? String(b.waits?.at) : why === 'no_time' ? String(l.one(`SELECT at FROM wait WHERE card = ? AND kind = 'wait'`, p.key)?.at ?? p.since) :movedAt(log, p.key, why === 'cards' ? namedAt(l, p.key, p.since) : p.since);
       if (limit !== undefined && since <= ago(now, limit)) row(p.key, since, `is stuck for ${span(since, now)}: ${why}`, '', 'bucket');
     }
-    for (const card of refused.keys()) if (env.attempts.refusal?.(card, 'build') === undefined && env.attempts.refusal?.(card, 'verify') === undefined) refused.delete(card);
+    const still = refusedBy(boardOf(env));
+    // a card that is out of the queue while a start is tried keeps its time: the dispatcher still remembers why it was refused
+    for (const card of refused.keys()) if (!still.has(card) && env.attempts.refusal?.(card, 'build') === undefined && env.attempts.refusal?.(card, 'verify') === undefined) refused.delete(card);
     // goingIsFree: a start that never comes to a lease must not reset how long nobody started
     const { idle } = idleNow(env, { goingIsFree: true });
-    const next = idle ? boardOf(env).next().find((n) => !env.attempts.refusal?.(n.card, n.role)) : undefined;
+    const next = idle ? startable(boardOf(env))[0] : undefined;
     if (!next) freeSince = '';
     else {
       const last = String(l.one(`SELECT max(at) AS at FROM event WHERE kind IN ('lease', 'lease_end')`)?.at ?? '');

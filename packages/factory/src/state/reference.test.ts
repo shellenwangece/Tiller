@@ -89,7 +89,7 @@ const WRONG: [name: string, was: string, is: string][] = [
   ['the Verify text of the verdict is not looked at', "AND v.data ->> 'verify' = coalesce(", "AND coalesce(v.data ->> 'verify', "],
   ['a merge after the verdict is not looked at', "AND m.merge_sha NOT IN (SELECT value FROM json_each(v.data, '$.merges')))", 'AND 0)'],
   ['a red pull request can be merged', "NOT (p.checks = 'red' OR", 'NOT ('],
-  ['a merge of one moment can be taken back', "ORDER BY x.data ->> 'state' = 'merged' DESC, x.data DESC, x.pos LIMIT 1", 'ORDER BY x.pos DESC LIMIT 1'],
+  ['a merge of one moment can be taken back', "ORDER BY x.data ->> 'state' = 'merged' DESC, x.source_rev DESC, x.data DESC, x.pos LIMIT 1",'ORDER BY x.pos DESC LIMIT 1'],
   ['the later word on a hold of one moment wins', "max(iif(e.data ->> 'value' IN ('', '0', 'false'), NULL, e.data ->> 'value')) AS value, max(e.pos) AS pos", "e.data ->> 'value' AS value, max(e.pos) AS pos"],
   ['a merge off the test site waits for it', 'OR p.off_site = 1 THEN 1', 'THEN 1'],
 ];

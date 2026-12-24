@@ -2,7 +2,6 @@ import { defineConfig } from 'vite';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { phoneApp } from './phone-app.ts';
 import { SourceHash, UI_INPUTS } from '../factory/src/front/age.ts';
 
 // The daemon serves dist/ at `/`; world sprites are copied from @tiller/world as /spr/.
@@ -23,19 +22,13 @@ const stamp = () => {
 };
 
 export default defineConfig({
-  plugins: [stamp(), phoneApp()],
+  plugins: [stamp()],
   root: fileURLToPath(new URL('.', import.meta.url)),
   publicDir: fileURLToPath(new URL('../world/assets', import.meta.url)),
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     assetsInlineLimit: 0,
-    rolldownOptions: {
-      // phone.js is no page: `tiller readonly snapshot` loads it in Node and calls what it exports (REQ-537)
-      input: { index: fileURLToPath(new URL('./index.html', import.meta.url)), phone: fileURLToPath(new URL('./src/readonly/phone.tsx', import.meta.url)) },
-      preserveEntrySignatures: 'exports-only',
-      output: { entryFileNames: (c) => (c.name === 'phone' ? 'phone.js' : 'assets/[name]-[hash].js') },
-    },
   },
   server: { proxy: { '/api': process.env.TILLER_URL ?? 'http://127.0.0.1:7676' } },
 });
