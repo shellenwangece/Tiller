@@ -9,6 +9,11 @@ const work = new AsyncLocalStorage<true>();
 export const asWork = <T>(start: () => T): T => work.run(true, start);
 const inWork = (): boolean => work.getStore() === true;
 
+const asking = new AsyncLocalStorage<true>();
+/** `codex app-server` asked for the account's limits only: no model is called. That one command line and no other. */
+export const asQuota = <T>(start: () => T): T => asking.run(true, start);
+const asksLimits = (file: string, args: readonly string[]): boolean => !!asking.getStore() && basename(file) === 'codex' && args.length === 1 && args[0] === 'app-server';
+
 /** What was refused in this process, the newest last. A test asks for none. */
 export const refused: string[] = [];
 function refuse(what: string): never {
@@ -47,7 +52,8 @@ export function guardModelStarts(): void {
   const proto = ChildProcess.prototype as unknown as { spawn: Spawn };
   const spawn = proto.spawn;
   proto.spawn = function (o) {
-    const model = inWork() ? undefined : modelProgram(o.file, o.args?.slice(1) ?? []);
+    const args = o.args?.slice(1) ?? [];
+    const model = inWork() || asksLimits(o.file, args) ? undefined : modelProgram(o.file, args);
     if (model) refuse(model);
     return spawn.call(this, o);
   };

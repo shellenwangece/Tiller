@@ -1,3 +1,4 @@
+import { asQuota } from '../effects/model-gate.ts';
 import { createInterface } from 'node:readline';
 // The processes the outside part starts: its own reader, git, ssh, the login of `gh`, and the script that asks Claude for
 // its quota. All of them read.
@@ -87,7 +88,7 @@ export function askClaudeQuota(file: string): Promise<void> {
 /** Codex tells its own limits over its app server: no model is called, so it costs nothing to ask. */
 export function askCodexQuota(command = 'codex'): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
-    const c = spawn(command, ['app-server'], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const c = asQuota(() => spawn(command, ['app-server'], { detached: true, stdio: ['pipe', 'pipe', 'ignore'] }));
     const stop = () => c.pid && process.kill(-c.pid, 'SIGKILL');
     const off = loop.limit(30_000, () => (stop(), reject(new Refused('quota: no answer'))));
     const say = (m: object) => c.stdin.write(`${JSON.stringify(m)}\n`);
