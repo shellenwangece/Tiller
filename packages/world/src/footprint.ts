@@ -1,77 +1,90 @@
-// The ground each building takes (REQ-691): what is drawn of it on the floor plus clear floor round it. No two may
-// meet; the floor has no edge, so a layout pushes a building on until it is free.
+// why-long: the floor footprint of every thing that is drawn standing, and the one push that keeps them apart.
+// Boxes are [x0, z0, x1, z1] in floor units, measured from the drawing code (stations.ts, campus.ts, world.ts) with
+// the growth the world applies. The layout places with these; the layout test checks the result with the same ones.
 import type { Layout, StationPlace } from './layout.ts';
 import type { Model } from './stations.ts';
 
-/** [x0, z0, x1, z1] on the floor. */
-export type Foot = [number, number, number, number];
+export type Box = [number, number, number, number];
 
-/** Buildings are drawn this much larger than their ground measures, about their own foot. */
+/** Buildings and machines are drawn this much larger than their ground measures, about their own foot; people, their
+ * desks and the parcels are not. */
 export const GROW = 1.7;
-/** Clear floor round a building; two neighbours keep twice this between them. */
-export const PAD = 1;
+/** Free floor between any two standing things. */
+export const CLEAR = 5;
+/** Free floor between a standing thing and a belt or road that is not its own. */
+export const BELT_CLEAR = 2;
 
-const grow = ([x0, z0, x1, z1]: Foot, x: number, z: number): Foot => [x + (x0 - x) * GROW, z + (z0 - z) * GROW, x + (x1 - x) * GROW, z + (z1 - z) * GROW];
-const pad = ([x0, z0, x1, z1]: Foot): Foot => [x0 - PAD, z0 - PAD, x1 + PAD, z1 + PAD];
-const union = (a: Foot, b: Foot): Foot => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+/** A box of ground measures as drawn: grown about its foot (default its middle). */
+export function grown([x0, z0, x1, z1]: Box, fx = (x0 + x1) / 2, fz = (z0 + z1) / 2): Box {
+  return [fx + GROW * (x0 - fx), fz + GROW * (z0 - fz), fx + GROW * (x1 - fx), fz + GROW * (z1 - fz)];
+}
+const around = (x: number, z: number, [a, b, c, d]: Box, k = 1): Box => [x + a * k, z + b * k, x + c * k, z + d * k];
 
-/** A block that stands on a box (lot, gatehouse, cage): the box and its plinth. */
-export const blockFoot = ([x0, z0, x1, z1]: Foot): Foot => pad(grow([x0 - 0.35, z0 - 0.35, x1 + 0.35, z1 + 0.35], (x0 + x1) / 2, (z0 + z1) / 2));
+/** What each station model covers, about its own point (ground measures; awnings, side belt and van included). */
+const SHELL: Box = [-3, -3.1, 3, 2.6];
+const MODEL: Partial<Record<Model, Box>> = { merge: [-9.5, -3.1, 3, 6.5], ship: [-8.4, -5.2, 3, 2.6], review: [-3, -3.1, 3, 3.2], yard: [-3, -3.1, 4.1, 2.6], gate: [-1.2, -3.2, 1.2, 2.6] };
+export const stationBox = (m: Model | undefined, x: number, z: number): Box => around(x, z, (m && MODEL[m]) || SHELL, GROW);
 
-/** A big building of the release road: its house (with the crates and tanks in front of it) and its half over the road. */
-export function bigFoot(k: NonNullable<StationPlace['big']>['k'], [x0, z0, x1, z1]: Foot, road: number): Foot {
-  const x = (x0 + x1) / 2;
-  const front = k === 'depot' || k === 'hangar' || k === 'hall' ? 11.7 : 0.35;
-  const house = grow([x0 - 0.55, z0 - 0.45, x1 + 0.55, z1 + front], x, (z0 + z1) / 2);
-  return pad(union(house, grow([x0 - 0.55, road - 9, x1 + 0.55, road + 5.2], x, road + 3.5)));
+/** A building on a yard lot, the gatehouse, the cage: the box and its plinth. */
+export const houseFoot = ([x0, z0, x1, z1]: Box): Box => grown([x0 - 0.6, z0 - 0.6, x1 + 0.6, z1 + 0.6]);
+
+/** A step of the release road: its building, the wing past the road and what waits in front, grown about the road. */
+export function bigFoot(k: NonNullable<StationPlace['big']>['k'], [x0, z0, x1]: Box, road: number): Box {
+  const front = k === 'yard' ? 4 : k === 'pad' ? 6 : 11.5;
+  // the yard's flag flies past its east fence
+  return grown([x0 - 1, z0 - 0.5, x1 + (k === 'yard' ? 2.5 : 1), road + front], (x0 + x1) / 2, road);
 }
 
-/** Station models that reach past the common house (stations.ts), from where they stand. */
-const MODEL_FOOT: Partial<Record<Model, Foot>> = { gate: [-1.2, -3.2, 1.2, 2.6], ship: [-8.4, -5.2, 2.9, 2.35], review: [-2.9, -3.1, 2.9, 3.2] };
-const HOUSE: Foot = [-2.9, -3.1, 2.9, 2.35];
+/** The glass room sprite's floor, at its scale. */
+export const roomBox = (x: number, z: number, sc: number): Box => around(x, z, [-8.4, -5.3, 8.4, 5.3], sc * GROW);
+export const tankBox = (x: number, z: number, r: number): Box => around(x, z, [-r, -r, r, r], 1.1 * GROW);
+/** A chimney stands on a base block half as wide again. */
+export const stackBox = (x: number, z: number, r: number): Box => around(x, z, [-r, -r, r, r], 1.5 * GROW);
+/** A bench: its desk, its chair and the AI beside it (not grown). */
+export const benchBox = (x: number, z: number): Box => around(x, z, [-3.2, -3.4, 3.6, 2.8]);
 
-export function stationFoot(s: StationPlace): Foot {
-  const [x, z] = [s.at[0] + s.slot[0], s.at[2] + s.slot[1]];
-  const [a, b, c, d] = (s.model && MODEL_FOOT[s.model]) || HOUSE;
-  return pad(grow([x + a, z + b, x + c, z + d], x, z));
-}
+export const overlaps = (a: Box, b: Box, gap = 0): boolean => a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap && b[1] < a[3] + gap;
 
-/** A meeting room (its sprite stands on 17 by 11 at scale 1). */
-export const meetingFoot = (x: number, z: number, sc: number): Foot => pad(grow([x - 8.5 * sc, z - 5.5 * sc, x + 8.5 * sc, z + 5.5 * sc], x, z));
+export type Taken = { box: Box; gap: number };
 
-export const tankFoot = (x: number, z: number, r: number): Foot => pad(grow([x - r, z - r, x + r, z + r], x, z));
-
-export const overlaps = (a: Foot, b: Foot): boolean => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-
-/** How far `f` has to go east (`axis` 0) or south (`axis` 1) to be clear of every taken footprint. */
-export function push(f: Foot, taken: readonly Foot[], axis: 0 | 1): number {
-  const at: Foot = [...f];
+/** How far `box` must go in the direction `(dx, dz)` (one of them ±1) to stand clear of everything taken: it is pushed
+ * past whatever it would stand in, again and again. The floor has no edge, so there is always room. */
+export function push(box: Box, taken: Taken[], dx: number, dz: number): number {
   let moved = 0;
-  for (let hit = taken.find((t) => overlaps(at, t)); hit; hit = taken.find((t) => overlaps(at, t))) {
-    const d = hit[axis + 2]! - at[axis]! + 0.01;
-    at[axis] += d;
-    at[axis + 2]! += d;
-    moved += d;
+  for (;;) {
+    const at: Box = [box[0] + dx * moved, box[1] + dz * moved, box[2] + dx * moved, box[3] + dz * moved];
+    const hit = taken.find((t) => overlaps(at, t.box, t.gap - 1e-6));
+    if (!hit) return moved;
+    const b = hit.box;
+    moved += dx > 0 ? b[2] + hit.gap - at[0] : dx < 0 ? at[2] - (b[0] - hit.gap) : dz > 0 ? b[3] + hit.gap - at[1] : at[3] - (b[1] - hit.gap);
   }
-  return moved;
 }
 
-/** Every building of a layout drawn as vectors. A machine's platform is one: what stands on it belongs to it. */
-export function footprints(L: Layout): { id: string; foot: Foot }[] {
-  const out: { id: string; foot: Foot }[] = [];
-  const add = (id: string, foot: Foot) => out.push({ id, foot });
-  const big = new Set<string>();
-  for (const l of L.lines)
-    for (const s of l.stations) {
-      if (s.big) big.add(s.big.box.join());
-      add(`${l.id}/${s.id}`, s.big ? bigFoot(s.big.k, s.big.box, s.at[2]) : stationFoot(s));
-    }
-  // a lot that is a big building's own box is that building, not a second one
-  L.lots?.forEach((l, i) => (big.has(l.box.join()) ? undefined : add(`${l.id}#${i}`, blockFoot(l.box))));
-  for (const b of L.bays ?? []) add(`bay:${b.id}`, pad(b.box));
-  if (L.gatehouse) add('gatehouse', blockFoot(L.gatehouse));
-  if (L.cage) add('cage', blockFoot(L.cage));
-  for (const [id, x, , z, sc] of L.meetings ?? []) add(id, meetingFoot(x, z, sc));
-  L.scenery?.forEach((s, i) => (s.k === 'tank' ? add(`tank#${i}`, tankFoot(s.x, s.z, s.r)) : undefined));
+/** The floor a belt or road covers, one box per straight stretch. */
+export function runBoxes(pts: [number, number, number][], half: number): Box[] {
+  return pts.slice(1).map((b, i) => {
+    const a = pts[i] as [number, number, number];
+    return [Math.min(a[0], b[0]) - half, Math.min(a[2], b[2]) - half, Math.max(a[0], b[0]) + half, Math.max(a[2], b[2]) + half] as Box;
+  });
+}
+
+export type Footprint = { id: string; box: Box };
+
+/** Everything that stands on the floor of a plant drawn as vectors. */
+export function footprints(L: Layout): Footprint[] {
+  const out: Footprint[] = [];
+  for (const l of L.lines) for (const s of l.stations) out.push({ id: `station ${l.id}/${s.id}`, box: s.big ? bigFoot(s.big.k, s.big.box, s.at[2]) : stationBox(s.model, s.at[0] + s.slot[0], s.at[2] + s.slot[1]) });
+  const big = new Set(L.lines.flatMap((l) => l.stations.flatMap((s) => (s.big ? [s.big.box.join()] : []))));
+  (L.lots ?? []).forEach((l, i) => big.has(l.box.join()) || out.push({ id: `lot ${l.id} ${i}`, box: houseFoot(l.box) }));
+  if (L.cage) out.push({ id: 'cage', box: houseFoot(L.cage) });
+  if (L.gatehouse) out.push({ id: 'gatehouse', box: houseFoot(L.gatehouse) });
+  for (const [id, x, , z, sc] of L.meetings ?? []) out.push({ id: `meeting ${id}`, box: roomBox(x, z, sc) });
+  (L.benchSlots ?? []).forEach((b, i) => out.push({ id: `bench ${i}`, box: benchBox(b[0], b[2]) }));
+  for (const b of L.bays ?? []) out.push({ id: `bay ${b.id}`, box: b.box });
+  (L.scenery ?? []).forEach((s, i) => {
+    if (s.k === 'tank') out.push({ id: `tank ${i}`, box: tankBox(s.x, s.z, s.r) });
+    else if (s.k === 'stack') out.push({ id: `stack ${i}`, box: stackBox(s.x, s.z, s.r) });
+    else if (s.k === 'glass') out.push({ id: `glass ${i}`, box: roomBox(s.x, s.z, s.sc) });
+  });
   return out;
 }

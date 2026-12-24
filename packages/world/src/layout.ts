@@ -47,6 +47,10 @@ export type ZonePlace = { id: string; label: string; box: [number, number, numbe
 export type Scenery =
   | { k: 'box'; x0: number; z0: number; x1: number; z1: number; y0?: number; h: number; top: string; glow?: string; ghost?: boolean }
   | { k: 'tank'; x: number; z: number; r: number; h: number; top: string; band?: string; ghost?: boolean }
+  | { k: 'stack'; x: number; z: number; r: number; h: number; /** Where its plume starts in its cycle. */ ph: number }
+  | { k: 'pipe'; x0: number; x1: number; z: number }
+  /** An empty glass room. */
+  | { k: 'glass'; x: number; z: number; sc: number }
   | { k: 'post'; x: number; z: number; h: number; tip: string }
   | { k: 'wall'; x0: number; z0: number; x1: number; z1: number; h: number; inset: string };
 

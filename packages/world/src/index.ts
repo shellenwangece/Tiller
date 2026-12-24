@@ -8,3 +8,4 @@ export * from './sprites/types.ts';
 export * from './sprites/manifest.ts';
 export * from './layouts/multi-line.ts';
 export * from './replay.ts';
+export * from './footprint.ts';

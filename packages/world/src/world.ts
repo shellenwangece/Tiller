@@ -6,11 +6,10 @@
 // Cost control: nothing is drawn while the page is hidden or the world is covered; sprites are drawn from
 // the smallest baked level that has the pixels the screen needs; crews above a threshold collapse to one
 // counted sprite per station. Frame and draw-call counters are exposed for the perf script.
+import { GROW, houseFoot } from './footprint.ts';
 import { along, resolveLine, spot, type Layout, type ResolvedLine, type Scenery, type Vec3 } from './layout.ts';
 import { Campus, FLIGHT_S, type BigKind, type Box4 } from './campus.ts';
 import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
-// buildings and machines are drawn GROW times their ground measures; people, their desks and the parcels are not
-import { GROW } from './footprint.ts';
 import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
 import { drawStation, MODEL_TOP, type Look } from './stations.ts';
 import { WORLD_CSS } from './css.ts';
@@ -507,10 +506,12 @@ export class World {
         const key = `${L.id}/${s.id}`;
         if (big) this.bigBoxes.add(big.box.join(','));
         if (big) {
-          const e = this.ent('', (big.box[0] + big.box[2]) / 2, 0, (big.box[1] + big.box[3]) / 2, 1);
+          // body and front grow about one point of the road, so the doorway stays on it and the two halves meet
+          const foot: [number, number] = [(big.box[0] + big.box[2]) / 2, s.at[2]];
+          const e = this.ent('', foot[0], 0, (big.box[1] + big.box[3]) / 2, 1, { foot });
           e.fn = big.k === 'pad' ? () => this.campus.pad(big.box, this.stepState.get(key), this.carried.get(key) ?? 0) : () => this.campus.house(big.k, big.box, this.stepState.get(key), { css: L.css, glass: this.prodSite ? (STATE_COL[this.prodSite] ?? (STATE_COL.idle as string)) : '#c9d3e6', landed: this.landed, done: this.finished, carried: this.carried.get(key) ?? 0 });
           const road = s.at[2];
-          const front = this.ent('', p[0], 0, road + 3.5, 1, { bias: (big.box[2] - big.box[0]) * 0.25 });
+          const front = this.ent('', p[0], 0, road + 3.5, 1, { bias: (big.box[2] - big.box[0]) * 0.25, foot });
           front.fn = () => this.campus.through(big.k, big.box, road, this.stepState.get(key), L.css);
         } else if (s.model) {
           const look = (e: Ent): Look => ({ col: L.css, live: !e.still, ...(this.o.layout.auto ? { hot: false } : {}) });
@@ -518,7 +519,7 @@ export class World {
         } else this.stationEnts.set(`${li}:${si}`, this.ent((s.ghost ? 'g-' : 'k-') + s.kind, p[0], p[1], p[2], L.sc, { still: true }));
         const top = big ? BIG_TOP[big.k] : s.model ? MODEL_TOP[s.model] + 0.6 : (TOPH[s.kind.split('-')[0] as string] ?? 8) * L.sc + 0.6;
         // the release road's chips are placed before the belts' (they stand south, under the belts' labels)
-        const chip = this.pin('st' + (s.ghost ? ' off' : ''), '', p[0], p[1] + top * GROW, p[2], L.road ? 2.5 : 3);
+        const chip = this.pin('st' + (s.ghost ? ' off' : ''), '', p[0], p[1] + top * GROW, big ? s.at[2] + GROW * (p[2] - s.at[2]) : p[2], L.road ? 2.5 : 3);
         chip.d.style.display = 'none';
         chip.d.dataset.station = s.id;
         chip.d.dataset.line = L.id;
@@ -544,7 +545,8 @@ export class World {
     this.lineAct = this.lines.map(() => 0);
     this.lineT = this.lines.map(() => 0);
     for (const sc of o.layout.scenery ?? []) this.scenery(sc);
-    this.dress();
+    // the plate's layout has no scenery of its own
+    if (o.layout.plate) this.dress();
     if (o.layout.release) {
       const r = o.layout.release;
       this.gatePin = this.pin('st gate', '', r[0], 6.9, r[2] - 1, 3);
@@ -844,7 +846,7 @@ export class World {
     const z0 = Math.min(...zones.map((z) => z.box[1])) - 2.2;
     const x1 = Math.max(...zones.map((z) => z.box[2])) + 2.2;
     const z1 = Math.max(...zones.map((z) => z.box[3])) + 2.2;
-    const hMax = Math.max(3, ...(this.o.layout.scenery ?? []).map((s) => (s.k === 'box' ? (s.y0 ?? 0) + s.h : s.h)));
+    const hMax = Math.max(3, ...(this.o.layout.scenery ?? []).map((s) => (s.k === 'box' ? (s.y0 ?? 0) + s.h : 'h' in s ? s.h : 0)));
     // the outline in projected units: the ground edge, and the same edge at the height of the tallest thing
     const pts: [number, number][] = [];
     const N = 24;
@@ -1525,7 +1527,10 @@ export class World {
       if (!f) {
         const e = this.ent('', (b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2, 1);
         const top = shared ? 12 : w.kind === 'tower' ? 12.5 : w.kind === 'office' ? 7.5 : 6.5;
-        f = { lot: w.lot, kind: w.kind, units: w.units, e, pin: w.html ? this.pin(w.cls, '', (b[0] + b[2]) / 2, top * GROW, (b[1] + b[3]) / 2, 4) : null };
+        // a hall of the release road grows about the road
+        const road = shared ? this.lines.find((l) => l.road)?.stations[0]?.at[2] : undefined;
+        const zm = (b[1] + b[3]) / 2;
+        f = { lot: w.lot, kind: w.kind, units: w.units, e, pin: w.html ? this.pin(w.cls, '', (b[0] + b[2]) / 2, top * GROW, road === undefined ? zm : road + GROW * (zm - road), 4) : null };
         const ff = f;
         if (!shared) e.fn = () => this.facility(ff, b);
         this.facs.set(id, f);
@@ -1785,8 +1790,9 @@ export class World {
 
   /** Scenery that stands up (tanks, posts, raised bars) is depth-sorted with the sprites; flat floor-level blocks and walls are drawn with the floor. */
   private scenery(sc: Scenery): void {
+    if (sc.k === 'glass') return void this.ent('meeting0', sc.x, this.floorAt(sc.x, sc.z) + 0.02, sc.z, sc.sc);
     if (sc.k === 'wall' || (sc.k === 'box' && !sc.y0 && sc.h <= 0.3)) return;
-    const [cx, cz] = sc.k === 'box' ? [(sc.x0 + sc.x1) / 2, (sc.z0 + sc.z1) / 2] : [sc.x, sc.z];
+    const [cx, cz] = sc.k === 'box' ? [(sc.x0 + sc.x1) / 2, (sc.z0 + sc.z1) / 2] : sc.k === 'pipe' ? [(sc.x0 + sc.x1) / 2, sc.z] : [sc.x, sc.z];
     const e = this.ent('', cx, 0, cz, 1);
     e.fn = () => {
       const c = this.ctx;
@@ -1795,7 +1801,11 @@ export class World {
         this.prism(sc.x0, sc.z0, sc.x1, sc.z1, sc.y0 ?? 0, (sc.y0 ?? 0) + sc.h, sc.top, sc.glow);
         if (sc.h > 0.3) this.finish(sc.x0, sc.z0, sc.x1, sc.z1, Math.max(sc.y0 ?? 0, this.floorAt(cx, cz)), (sc.y0 ?? 0) + sc.h);
       }
-      else if (sc.k === 'tank') this.tank(sc);
+      else if (sc.k === 'tank') {
+        this.tank(sc);
+        this.finishTank(sc);
+      } else if (sc.k === 'stack') this.stack(sc.x, sc.z, sc.r, sc.h, sc.ph);
+      else if (sc.k === 'pipe') this.pipe(sc.x0, sc.z, sc.x1, sc.z, this.floorAt(cx, cz) + 1, 0.3);
       else if (sc.k === 'post') {
         this.prism(sc.x - 0.18, sc.z - 0.18, sc.x + 0.18, sc.z + 0.18, 0, sc.h, '#dfe6f3');
         this.prism(sc.x - 0.3, sc.z - 0.3, sc.x + 0.3, sc.z + 0.3, sc.h, sc.h + 0.5, sc.tip, sc.tip);
@@ -2770,7 +2780,7 @@ export class World {
     const line = this.lines[c.li] as ResolvedLine;
     if (line.testRoom === false) return undefined;
     const lot = this.o.layout.lots?.find((l) => l.id === 'site:staging');
-    if (lot) return [(lot.box[0] + lot.box[2]) / 2 - 2, 0, lot.box[3] + 2];
+    if (lot) return [(lot.box[0] + lot.box[2]) / 2 - 2, 0, houseFoot(lot.box)[3] + 2];
     const si = line.stations.findIndex((s) => s.kind === 'deploy' || s.kind === 'chamber');
     const p = spot(line, si < 0 ? c.s : si);
     return [p[0] - 2, 0, p[2] + 9];
