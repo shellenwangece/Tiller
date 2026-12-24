@@ -140,11 +140,7 @@ export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/o
     'verify/pass': answer(async (b, who) => {
       const changedCopy = await leftChanged(d, b.item, who);
       if (changedCopy) return refuse(changedCopy);
-      const a = record(b, who);
-      if (a.status !== 200) return a;
-      // it is in the log and the writer goes on trying: "in doubt", never "nothing was recorded"
-      const doubt = await d.log.stored().then(() => '', (e: unknown) => String(e));
-      return doubt ? { status: 200, body: { ...(a.body as object), code: 'in_doubt', doubt } } : a;
+      return record(b, who);
     }),
   };
 

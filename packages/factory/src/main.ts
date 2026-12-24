@@ -12,7 +12,7 @@ import { secret } from './front/login.ts';
 import { makeFront } from './front/part.ts';
 import { Asked } from './front/questions.ts';
 import { Board, Web } from './front/web.ts';
-import type { Age } from './front/wire.ts';
+import type { Age, ThreadData } from './front/wire.ts';
 import { Rounds } from './rounds.ts';
 import { Scheduler } from './schedule.ts';
 import { SteadyClock } from './state/clock.ts';
@@ -35,6 +35,8 @@ export type StartOptions = {
   /** Asked for by the installed service. It holds only in the home that was taken live (home.ts). */
   live?: boolean;
   phone?: { port: number; token: string };
+  /** Where the phone hears of a disk that fails; default: the push address, in a live home. */
+  alarm?: ThreadData['alarm'];
   gapMs?: number;
   heartbeatMs?: number;
   takeMs?: number;
@@ -125,15 +127,8 @@ export async function start(o: StartOptions): Promise<Running> {
     const grew = (): boolean => Number(log?.one('SELECT max(seq) AS n FROM event')?.n ?? 0) > had;
     let a: Awaited<ReturnType<typeof run>> | undefined;
     try {
-      // a question is answered from what is on the disk
-      if (ask && log?.unsaved()) {
-        const why = log.trouble();
-        if (why) return { status: 503, body: { code: 'not_done', error: why } };
-        while (log.unsaved()) await log.stored();
-      }
+      // what it stored is on the disk when it returns: the answer can say that it is done
       a = await run(body, who);
-      // the answer says that it is done: so it is on the disk first, also when the same command came before and stores nothing now
-      if (log && (grew() || (!ask && a.status === 200))) await log.stored();
       return a;
     } catch (e) {
       const stored = grew() || a !== undefined;
@@ -142,13 +137,15 @@ export async function start(o: StartOptions): Promise<Running> {
     }
   }
 
+  // a disk that fails or stands: the HTTP thread rings, since nothing can be stored then and this thread may stand (thread.ts)
+  const alarm = o.alarm ?? (mode === 'live' && process.env.TILLER_NTFY_URL ? { url: process.env.TILLER_NTFY_URL } : undefined);
   const web = new Web({
     port: o.port, version: o.version, startedAt: Date.now(), controlSecret: serving.control_secret, home: o.home, uiDir: o.uiDir ?? UI_DIR,
     factory: { id: o.factory.id, name: o.factory.name, ...(o.factory.key ? { key: o.factory.key } : {}) }, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.takeMs ? { takeMs: o.takeMs } : {}), ...(o.phone ? { phone: o.phone } : {}), ...(o.gapMs === undefined ? {} : { gapMs: o.gapMs }),
     beat: () => ({ last_tick: lastTick, ...(log?.trouble() ? { trouble: `记录写不进磁盘：${log.trouble()} · The log is not written` } : {}) }),
     // only the installed service can be started again, and it is given the way to
     ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => { age = a; scheduler?.review(); },onStuck: (key, text) => overdue(key, text),
-    disk: () => (!log?.unsaved() ? 'saved' : log.trouble() ? 'stuck' : 'writing'),
+    ...(alarm ? { alarm } : {}),
   });
   const timers: ReturnType<typeof setInterval>[] = [];
   /** A start that did not get the home leaves the files of the one that has it. */
@@ -163,7 +160,12 @@ export async function start(o: StartOptions): Promise<Running> {
     // what the states must know of a repository (RepoSetting)
     const releaseBranch = (): string => String((settings.now.outside as { release?: { branch?: string } } | undefined)?.release?.branch ?? 'main');
     const repos = (): void => settings.now.repos.forEach((r) => store.appendIfNew({ kind: 'setting', ref: `repo:${r.id}`, data: { by: 'tiller', value: repoSetting(r, releaseBranch()) } }));
-    repos();
+    // a disk that takes nothing at the start must not keep the pages and the alarm from being there
+    try {
+      repos();
+    } catch (e) {
+      fault('settings', e);
+    }
     // `work` asks the readers of `outside`, which store through the effects of `work`
     let readers: Outside | undefined;
     const outside: Outside = { ask: (source, limit) => (readers ? readers.ask(source, limit) : Promise.reject(new Error('the readers do not run yet'))), alive: () => readers?.alive() };

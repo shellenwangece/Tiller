@@ -18,13 +18,12 @@ const inFile = (file: string): string[] => {
 };
 const want = (n: number): string[] => Array.from({ length: n }, (_, i) => `${i + 1} A-${i + 1}`);
 
-test('the file has everything in order after stored(), and the next start reads it', async () => {
+test('the file has everything in order as soon as append returns, and the next start reads it', async () => {
   const file = join(makeTemp('log-disk'), 'log.db');
   const log = await EventLog.open(file, clock);
   for (let i = 1; i <= 50; i++) log.append(card(i));
   log.seen({ ref: 'site:x', asked_at: clock.now(), answered_at: clock.now(), late_ms: 0, ok: true });
   expect(log.all('SELECT card FROM card')).toHaveLength(50); // readers see what was just written
-  await log.stored();
   expect(inFile(file)).toEqual(want(50));
   await log.close();
   const again = await EventLog.open(file, clock);
@@ -51,49 +50,6 @@ test('a file from before `seen` said why a read failed gets the column, and keep
   await again.close();
 });
 
-test('while the file cannot be written: stored() says no, trouble() says why, and everything is there when it can again', async () => {
-  const dir = makeTemp('log-locked');
-  const file = join(dir, 'log.db');
-  const log = await EventLog.open(file, clock);
-  log.append(card(1));
-  await log.stored();
-  const other = new DatabaseSync(file);
-  other.exec('BEGIN IMMEDIATE');
-  log.append(card(2));
-  await expect(log.stored()).rejects.toThrow('database is locked');
-  expect(log.trouble()).toContain('database is locked');
-  log.append(card(3));
-  other.exec('ROLLBACK');
-  other.close();
-  while (log.trouble()) await log.stored().catch(() => undefined);
-  await log.stored();
-  expect(inFile(file)).toEqual(want(3));
-  await log.close();
-});
-
-test('two writers, one number: what differs is not dropped in silence — writing stops and it is told', async () => {
-  const file = join(makeTemp('log-twice'), 'log.db');
-  const [first, second] = [await EventLog.open(file, clock), await EventLog.open(file, clock)];
-  const at = '2026-01-01T00:00:00.000Z';
-  first.append({ ...card(1), at });
-  await first.stored();
-  // the same event under the same number is there already: no fault
-  second.append({ ...card(1), at });
-  await second.stored();
-  expect(second.trouble()).toBeUndefined();
-  first.append(card(2));
-  await first.stored();
-  second.append(card(3));
-  await expect(second.stored()).rejects.toThrow('number 2');
-  expect(second.trouble()).toContain('number 2');
-  // nothing more is written, not even under a free number, and nothing is said to be stored
-  expect(() => second.append(card(4))).toThrow('not stored');
-  await expect(second.stored()).rejects.toThrow('number 2');
-  await second.close();
-  await first.close();
-  expect(inFile(file)).toEqual(want(2));
-});
-
 test('a file that is no log is refused at the start', async () => {
   const dir = makeTemp('log-none');
   await expect(EventLog.open(join(dir, 'not', 'there', 'log.db'), clock)).rejects.toThrow();
@@ -109,7 +65,7 @@ test('killed at any moment: the file holds a beginning of what was appended, and
       const log = await EventLog.open(${JSON.stringify(file)}, { now: () => new Date().toISOString() });
       for (let i = 1; ; i++) {
         log.append({ kind: 'card', card: 'A-' + i, data: { by: 'person' } });
-        if (i % 7 === 0) { await log.stored(); process.stdout.write(i + '\\n'); }
+        process.stdout.write(i + '\\n'); // confirmed: append returned
       }`);
     const child = spawn(process.execPath, ['--no-warnings', '--import', new URL('../../../../tools/ts.mjs', import.meta.url).href, script], { stdio: ['ignore', 'pipe', 'inherit'] });
     let confirmed = 0;

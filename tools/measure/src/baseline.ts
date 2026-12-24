@@ -21,7 +21,7 @@ const root = join(import.meta.dirname, '../../..');
 const run = promisify(execFile);
 /** This file again, in a process of its own; its last line is the answer. */
 async function child<T>(...args: string[]): Promise<T> {
-  const { stdout } = await run(process.execPath, ['--import', join(root, 'tools/ts.mjs'), join(import.meta.dirname, 'baseline.ts'), ...args], { maxBuffer: 64e6 });
+  const { stdout } = await run(process.execPath, ['--max-semi-space-size=8', '--import', join(root, 'tools/ts.mjs'), join(import.meta.dirname, 'baseline.ts'), ...args], { maxBuffer: 64e6 });
   return JSON.parse(stdout.trimEnd().split('\n').at(-1) as string) as T;
 }
 

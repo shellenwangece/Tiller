@@ -16,4 +16,4 @@ States are derived, never set. A readout that is not known is `unknown` with a r
 
 ## The log of `packages/factory`
 
-`log.db` is read into memory at the start; from then on a thread writes every commit to the file, in order and with `synchronous = FULL` (`src/state/writer.ts`). So no disk stops the main loop. `stored()` resolves when everything so far is on the disk: a person's word, a verdict and a lease wait for it. A power cut or a kill can lose what was not confirmed yet, at most the last seconds of readings, never the file and never something in the middle. Memory grows by about 430 bytes per event, some 65 MB a month at 5,000 events a day.
+`log.db` is the one database: the main thread writes it (WAL, `synchronous = FULL`, `src/state/log.ts`) and no copy is kept in memory, so memory does not grow with the history. An event that was appended is on the disk; a write that cannot get there throws and nothing of it is stored. A disk that stands still holds the main thread in one call: the port, the pages, the health check and the push to the phone that tells of it are on the HTTP thread (`src/front/thread.ts`), and commands answer "not taken" meanwhile.

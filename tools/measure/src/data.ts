@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { checked, type EventIn } from '../../../packages/factory/src/contract/events.ts';
-import { EVENT_IN } from '../../../packages/factory/src/state/writer.ts';
+import { EVENT_IN } from '../../../packages/factory/src/state/log.ts';
 
 /** `events`: the log is filled up to this many with readings, usage and further looks at pull requests. */
 export type Dataset = { name: string; cards: number; events?: number };

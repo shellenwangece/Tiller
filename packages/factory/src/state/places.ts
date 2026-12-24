@@ -163,7 +163,7 @@ function stepsOf(log: Log, hot: ReadonlySet<string>): Map<string, Told> {
   const sites = new Map(log.all('SELECT test_site, production FROM repo').flatMap((r) => [[String(r.test_site), 'test'], [String(r.production), 'live']] as const));
   const refs = new Map<string, string[]>();
   for (const p of log.all('SELECT card, ref FROM now_pull')) refs.set(String(p.ref), [...(refs.get(String(p.ref)) ?? []), String(p.card)]);
-  const rows = log.all(`SELECT at, kind, card, ref, data ->> 'role' AS role, data ->> 'state' AS state, data ->> 'merge' AS merge_sha, data ->> 'pass' AS pass, data ->> 'closed' AS closed, data ->> 'rounds' AS rounds, data ->> 'first_work_at' AS first_work
+  const rows = log.each(`SELECT at, kind, card, ref, data ->> 'role' AS role, data ->> 'state' AS state, data ->> 'merge' AS merge_sha, data ->> 'pass' AS pass, data ->> 'closed' AS closed, data ->> 'rounds' AS rounds, data ->> 'first_work_at' AS first_work
     FROM event WHERE kind IN ('card', 'carried', 'sent_back', 'lease', 'verdict', 'pull', 'arrived') OR kind = 'field' AND ref = 'verify' ORDER BY pos`);
   for (const r of rows) {
     const [at, card] = [String(r.at), String(r.card)];

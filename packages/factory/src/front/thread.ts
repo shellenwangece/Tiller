@@ -10,6 +10,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { Caller } from '../contract/ports.ts';
+import { pushDoer } from '../effects/push.ts';
 import { every } from '../rounds.ts';
 import { BuildWatch, NOTICE_PATH, noticeJs, staleLine, withNotice } from './age.ts';
 import { Door, NOT_YOURS, Sessions, WATCH_JS, WATCH_PATH, bears, esc, readCookie, safeEqual, withWatch } from './login.ts';
@@ -337,7 +338,35 @@ async function phone(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
 // ---- start and end ----
 
+// A disk that fails takes no alert, and one that stands holds the main thread. So the push for it goes from here, past the log and
+// the effects port: the one call out that is stored nowhere. To ring twice does no harm.
+function watchDisk({ url, troubleMs = 30_000, silentMs = 3 * 60_000, againMs = 30 * 60_000 }: NonNullable<ThreadData['alarm']>): () => void {
+  const push = pushDoer(url);
+  let since: number | undefined;
+  let next = 0;
+  let ringing = false;
+  const timer = setInterval(() => {
+    const now = Date.now();
+    const silent = now - lastBeat;
+    const why = silent > silentMs ? `the core has not turned for ${Math.round(silent / 1000)} s: the disk may stand still` : beat.trouble;
+    if (why === undefined) return void (since = undefined);
+    since ??= now;
+    // a silence has lasted its time already
+    if (ringing || now < next || (silent <= silentMs && now - since < troubleMs)) return;
+    ringing = true;
+    push({ title: 'Tiller: tiller-sick', text: why })
+      .then(() => (next = Date.now() + againMs))
+      .catch((e: unknown) => {
+        console.error('disk alarm', e);
+        next = Date.now() + Math.min(againMs, 60_000);
+      })
+      .finally(() => (ringing = false));
+  }, Math.min(1000, troubleMs, silentMs));
+  return () => clearInterval(timer);
+}
+
 const servers = [serve(answer), ...(data.phone ? [serve(phone)] : [])];
+const stopAlarm = data.alarm ? watchDisk(data.alarm) : () => undefined;
 const stopAges = every('web/age', 3_000, { limit_ms: 60_000, run: lookAtBuilds }, (key, text) => tell({ t: 'stuck', key, text }));
 
 async function close(): Promise<void> {
@@ -350,6 +379,7 @@ async function close(): Promise<void> {
     else c.res.destroy();
   }
   stopAges();
+  stopAlarm();
   for (const s of streams) s.res.destroy();
   for (const s of servers) s.close();
   await sleep(100);
@@ -401,5 +431,6 @@ try {
   tell({ t: 'failed', code: (e as NodeJS.ErrnoException).code, message: (e as Error).message });
   for (const s of servers) s.close();
   stopAges();
+  stopAlarm();
   port.close();
 }

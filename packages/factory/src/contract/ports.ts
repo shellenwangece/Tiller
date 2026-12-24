@@ -14,28 +14,26 @@ export interface Clock {
 export type Row = Record<string, string | number | null>;
 export type Seen = { ref: string; asked_at: string; answered_at?: string; late_ms: number; ok: boolean; /** Why it failed. */ error?: string };
 
-/** Only the main process has one. Views to read: card, label, queue, lease, pull, card_pull, merged, field, wait, open_question. */
+/**
+ * Only the main process has one. Views to read: card, label, queue, lease, pull, card_pull, merged, field, wait, open_question.
+ * What a call that writes returned from is on the disk, also after a power cut; what a person said, a verdict and a lease can be
+ * answered or acted on at once. One that cannot get there throws, and nothing of it is stored.
+ */
 export interface Log {
   /** All or none; returns how many were new (`src` known already: not stored again). */
   append(...events: EventIn[]): number;
   /** Stores it only when the last event of this kind, card and ref says something else. */
   appendIfNew(event: EventIn): boolean;
   all(sql: string, ...values: SQLInputValue[]): Row[];
+  /** As `all`, one row at a time, for what reads much of the history. */
+  each(sql: string, ...values: SQLInputValue[]): Iterable<Row>;
   one(sql: string, ...values: SQLInputValue[]): Row | undefined;
   events<K extends Kind>(kind: K, where?: { card?: string; ref?: string; since?: string }): Stored<K>[];
   /** The last of `events`, without reading those before it. */
   latest<K extends Kind>(kind: K, where?: { card?: string; ref?: string }): Stored<K> | undefined;
   seen(s: Seen): void;
   alone<T>(work: () => T): T;
-  /**
-   * Everything appended so far is on the disk, also after a power cut. What a person said, a verdict and a lease wait for it before
-   * they are answered or acted on: up to some seconds on a busy disk. When it rejects, the events are in the log and the writer goes
-   * on trying, so the answer is "in doubt" and never "nothing was done". Only a second writer of the file ends the trying (writer.ts).
-   */
-  stored(): Promise<void>;
-  /** Is there an event that is not on the disk? Then no page, file or answer is made of the log: it would show it. */
-  unsaved(): boolean;
-  /** Why the disk is behind, in words; undefined: it is not. While there is one nobody is started. */
+  /** Why the disk takes nothing, in words; undefined: it does. While there is one nobody is started. */
   trouble(): string | undefined;
   /** Called after the events are stored, with their kinds. */
   onChange(listener: (kinds: ReadonlySet<Kind>) => void): () => void;

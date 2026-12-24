@@ -3,13 +3,34 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { checked, type EventIn, type Kind, type Stored } from '../contract/events.ts';
 import type { Clock, Log, Row, Seen } from '../contract/ports.ts';
 import { HOLD_MS } from './clock.ts';
-import { Keeper, sizeOf, type Limit } from './keeper.ts';
-import { EVENT_COLUMNS, EVENT_IN, SEEN_IN, upgrade, type EventRow, type SeenRow } from './writer.ts';
 
-const LOOKS_MS = 5000;
-/** The events of this alarm (its alert, its push, its question) have a share of the queue for the disk to themselves: they tell of it. */
-const DISK_ALARM = 'tiller-sick@daemon:disk';
 const LONG_AGO_MS = 10 * 60_000;
+/** While a write has failed, one is tried this often, so that `trouble` ends although nobody else writes. */
+const PROBE_MS = 5000;
+/** How long a write waits for a lock somebody else has on the file. The core thread stands meanwhile. */
+const BUSY_MS = 2000;
+/** The page cache of the file, in KiB. The history stays on the disk. */
+const CACHE_KIB = 8000;
+
+/** seq, pos, at, kind, card, ref, data, src, source_rev, cause */
+export type EventRow = [number, string, string, string, string, string, string, string | null, string | null, number | null];
+export const EVENT_COLUMNS = 'seq, pos, at, kind, card, ref, data, src, source_rev, cause';
+export const EVENT_IN = `INSERT INTO event (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+/** ref, asked_at, answered_at, late_ms, ok, log_at, error */
+type SeenRow = [string, string, string | null, number, number, string, string | null];
+const SEEN_IN =
+  'INSERT INTO seen (ref, asked_at, answered_at, late_ms, ok, log_at, error) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (ref) DO UPDATE SET asked_at = excluded.asked_at, answered_at = coalesce(excluded.answered_at, answered_at), late_ms = excluded.late_ms, ok = excluded.ok, log_at = CASE WHEN excluded.answered_at IS NULL THEN log_at ELSE excluded.log_at END, error = excluded.error';
+
+/** An error of SQLite itself (full, locked, I/O), not one of what was to be stored. */
+const ofTheDisk = (e: unknown): e is Error => (e as { code?: string } | null)?.code === 'ERR_SQLITE_ERROR';
+
+/** A file made before a column was added gets it: `CREATE TABLE IF NOT EXISTS` leaves an old table as it is. */
+function upgrade(db: DatabaseSync): void {
+  if (!db.prepare(`SELECT 1 FROM pragma_table_info('seen') WHERE name = 'error'`).get()) db.exec('ALTER TABLE seen ADD COLUMN error TEXT');
+  const has = new Set(db.prepare(`SELECT name FROM pragma_table_info('event')`).all().map((r) => r.name));
+  if (!has.has('source_rev')) db.exec('ALTER TABLE event ADD COLUMN source_rev TEXT');
+  if (!has.has('cause')) db.exec('ALTER TABLE event ADD COLUMN cause INTEGER');
+}
 
 const sql = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 
@@ -42,13 +63,10 @@ export function recorded(file: string): EventRow[] {
 }
 
 /**
- * The event log. It appends and reads; every state is a view (states.sql). One process writes to it. The service opens it with
- * `EventLog.open`: then it is in memory, and a thread of its own writes the file (writer.ts). With the constructor it is the file
- * itself, for scripts that do nothing else.
- *
- * Memory is ahead of the file by what waits for the disk. So pages, files and answers are made only when nothing does (`unsaved`),
- * and what waits has a limit. The copy in memory stays: measured with 100 000 events it is 33 MiB and the start reads it in under
- * a second, and without it every read of the main thread would wait for the disk that this is about.
+ * The event log. It appends and reads; every state is a view (states.sql). This is the file itself: one thread of one process
+ * writes to it, and there is no copy of it anywhere. An `append` that returns is on the disk (WAL, synchronous = FULL), also after
+ * a power cut; one that cannot get there throws and nothing of it is stored. The service runs it on the core thread; the port, the
+ * pages and the phone's alarm for a disk that fails or stands still live on the HTTP thread (front/thread.ts).
  */
 export class EventLog implements Log {
   private readonly db: DatabaseSync;
@@ -59,27 +77,17 @@ export class EventLog implements Log {
   /** Cards with an event of their own since `card` was made; undefined: judge all of them. */
   private touched: Set<string> | undefined;
   private stale = true;
-  private keeper: Keeper | undefined;
-  /** What the running transaction added, for the writer. */
-  private rows: EventRow[] = [];
-  private looks = new Map<string, SeenRow>();
-  private lookTimer: ReturnType<typeof setInterval> | undefined;
+  /** Why the last write failed; undefined: it did not. */
+  private failed: string | undefined;
+  private probeTimer: ReturnType<typeof setInterval> | undefined;
 
-  /** Resolves when the file is read. The loop runs meanwhile. */
-  static async open(file: string, clock: Clock, limit?: Limit): Promise<EventLog> {
-    const log = new EventLog(':memory:', clock);
-    const [event, seen] = [log.db.prepare(EVENT_IN), log.db.prepare(SEEN_IN)];
-    log.keeper = await Keeper.open(file, (events, looks) => {
-      log.db.exec('BEGIN');
-      for (const e of events) event.run(...e);
-      for (const s of looks) seen.run(...s);
-      log.db.exec('COMMIT');
-    }, limit);
-    log.begin();
+  /** The log of a service: it also knows how long nothing happened, and finds out by itself that the disk is back. */
+  static async open(file: string, clock: Clock): Promise<EventLog> {
+    const log = new EventLog(file, clock);
     const at = Date.parse(clock.now());
     if (log.last && at - Date.parse(log.last) > LONG_AGO_MS) log.started = { at, last: Date.parse(log.last) };
-    log.lookTimer = setInterval(() => log.sendLooks(), LOOKS_MS);
-    log.lookTimer.unref();
+    log.probeTimer = setInterval(() => log.probe(), PROBE_MS);
+    log.probeTimer.unref();
     return log;
   }
   /**
@@ -92,28 +100,30 @@ export class EventLog implements Log {
     const s = this.started;
     return new Date(s && now - s.at < HOLD_MS ? s.last + now - s.at : now).toISOString();
   }
-  /** Everything appended so far is on the disk. Rejects when it could not be written; the writer goes on trying. */
-  stored(): Promise<void> {
-    return this.keeper?.stored() ?? Promise.resolve();
-  }
-  unsaved(): boolean {
-    return this.keeper?.unsaved() ?? false;
-  }
-  /** Why the file is behind; undefined: it is not. */
+  /** Why the disk takes nothing, in words; undefined: it does. */
   trouble(): string | undefined {
-    return this.keeper?.trouble();
+    return this.failed === undefined ? undefined : `the log is not written: ${this.failed}`;
   }
-  private sendLooks(): void {
-    // behind a disk that stands they wait here, one for a source, and not as ever more batches
-    if (this.looks.size === 0 || !this.keeper?.idle()) return;
-    this.keeper?.send([], [...this.looks.values()]);
-    this.looks.clear();
+  /** After a failed write: does the disk take one again? Never waits for a lock. */
+  probe(): void {
+    if (this.failed === undefined || this.depth > 0) return;
+    try {
+      this.db.exec('PRAGMA busy_timeout = 0');
+      this.db.prepare(SEEN_IN).run('log:probe', this.clock.now(), null, 0, 1, '', null);
+      this.failed = undefined;
+    } catch (e) {
+      if (!ofTheDisk(e)) throw e;
+      this.failed = e.message;
+    } finally {
+      this.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+    }
   }
 
   /** `rules`: states.sql, or for a test of the self-check the same with a rule changed. */
   constructor(path: string, private readonly clock: Clock, rules = sql('states.sql')) {
     this.db = new DatabaseSync(path);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
+    // what a sort or a temporary table has over the cache goes to a file: the memory does not grow with the history
+    this.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA cache_size = -${CACHE_KIB};`);
     this.db.function('now', () => this.due());
     this.db.exec(sql('log.sql'));
     upgrade(this.db);
@@ -136,18 +146,14 @@ export class EventLog implements Log {
   }
   private begin(): void {
     [this.stale, this.touched] = [true, undefined];
-    this.last = String(this.one('SELECT max(at) AS at FROM event')?.at ?? '');
+    // `pos` begins with `at`, and it has an index
+    this.last = String(this.one('SELECT at FROM event ORDER BY pos DESC LIMIT 1')?.at ?? '');
   }
 
   append(...events: EventIn[]): number {
     // all are checked before the first is stored: a bad one also stops those before it inside a longer transaction
     const good = events.map((e) => ({ e, ...checked(e) }));
     return this.alone(() => {
-      if (this.keeper) {
-        const bytes = good.reduce((n, g) => n + sizeOf([0, '', '', g.e.kind, g.card, g.ref, JSON.stringify(g.data), g.e.src ?? null, g.e.source_rev ?? null, null]), 0);
-        const alarm = good.every((g) => g.ref.includes(DISK_ALARM));
-        if (!this.keeper.takes(this.rows, good.length, bytes, alarm)) throw new Error(`not stored: ${this.keeper.trouble() ?? 'too much waits for the disk'}`);
-      }
       let n = 0;
       for (const { e, card, ref, data } of good) {
         // read late, and its source had already said something newer: it says nothing about now
@@ -168,7 +174,6 @@ export class EventLog implements Log {
         const r = this.db.prepare(`${EVENT_IN} ON CONFLICT (src) DO NOTHING`).run(...row);
         if (!r.changes) continue;
         n++;
-        if (this.keeper) this.rows.push(row);
         if (OF_CARD.has(e.kind)) this.touched?.add(card);
         if (OF_CARD.has(e.kind) || OF_COPY.has(e.kind)) this.stale = true;
         this.fresh.add(e.kind);
@@ -228,6 +233,12 @@ export class EventLog implements Log {
     return this.db.prepare(query).all(...values) as Row[];
   }
 
+  /** As `all`, one row at a time: for what reads much of the history, which then is never in memory at once. Write nothing on the way. */
+  each(query: string, ...values: SQLInputValue[]): Iterable<Row> {
+    this.refresh(query);
+    return this.db.prepare(query).iterate(...values) as Iterable<Row>;
+  }
+
   one(query: string, ...values: SQLInputValue[]): Row | undefined {
     this.refresh(query);
     return this.db.prepare(query).get(...values) as Row | undefined;
@@ -259,37 +270,43 @@ export class EventLog implements Log {
   seen(s: Seen): void {
     const error = s.ok ? null : (s.error ?? 'failed');
     const row: SeenRow = [s.ref, s.asked_at, s.answered_at ?? null, s.late_ms, s.ok ? 1 : 0, this.last, error];
-    this.db.prepare(SEEN_IN).run(...row);
-    // when a source was read last is worth no write of its own
-    if (this.keeper) {
-      const had = this.looks.get(s.ref);
-      this.looks.set(s.ref, [s.ref, s.asked_at, s.answered_at ?? had?.[2] ?? null, s.late_ms, s.ok ? 1 : 0, s.answered_at ? this.last : (had?.[5] ?? this.last), error]);
+    const own = this.depth === 0;
+    try {
+      // when a source was read last is worth no wait for the disk: a lost row only means "not known"
+      if (own) this.db.exec('PRAGMA synchronous = NORMAL');
+      this.db.prepare(SEEN_IN).run(...row);
+    } catch (e) {
+      if (!own || !ofTheDisk(e)) throw e;
+      this.failed = e.message;
+    } finally {
+      if (own) this.db.exec('PRAGMA synchronous = FULL');
     }
   }
 
   /** Nobody else writes between the reads and the writes of `work`; an error undoes them all. */
   alone<T>(work: () => T): T {
     if (this.depth > 0) return work();
-    this.db.exec('BEGIN IMMEDIATE');
-    this.depth++;
+    let result: T;
     try {
-      const result = work();
+      this.db.exec('BEGIN IMMEDIATE');
+      this.depth++;
+      result = work();
       this.db.exec('COMMIT');
       this.depth--;
-      if (this.rows.length) this.keeper?.send(this.rows, []);
-      this.rows = [];
-      this.tell();
-      return result;
     } catch (error) {
+      if (ofTheDisk(error)) this.failed = error.message;
       if (this.depth > 0) {
         this.depth--;
         this.fresh.clear();
-        this.rows = [];
         [this.stale, this.touched] = [true, undefined];
-        this.db.exec('ROLLBACK');
+        // after some errors (a full disk) SQLite has rolled back already
+        if (this.db.isTransaction) this.db.exec('ROLLBACK');
       }
-      throw error;
+      throw ofTheDisk(error) ? new Error(`not stored: ${error.message}`, { cause: error }) : error;
     }
+    if (this.fresh.size > 0) this.failed = undefined;
+    this.tell();
+    return result;
   }
 
   private tell(): void {
@@ -304,13 +321,8 @@ export class EventLog implements Log {
     return () => this.listeners.delete(listener);
   }
 
-  /** Waits until the file has everything. */
   async close(): Promise<void> {
-    if (this.keeper) {
-      clearInterval(this.lookTimer);
-      this.sendLooks();
-      await this.keeper.end();
-    }
+    clearInterval(this.probeTimer);
     this.db.close();
   }
 }

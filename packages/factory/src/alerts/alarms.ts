@@ -383,8 +383,6 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
       const heard = env.outside.alive();
       if (ends.length >= 3) row('reader', String(ends[0]?.at), `the reading process ended ${ends.length} times in ten minutes`);
       else if (started < ago(now, 3 * MIN) && (heard === undefined || heard < ago(now, 3 * MIN))) row('reader', heard ?? started, 'the reading process is silent: nothing outside is known');
-      const disk_ = l.trouble();
-      if (disk_) row('disk', now, disk_);
       const wrong = readings(l, STATES_REF).find((r) => !r.ok);
       if (wrong) row('states', wrong.since, `${String(wrong.value.n)} cards were in a wrong state until all were judged anew: ${((wrong.value.cards ?? []) as { card: string }[]).slice(0, 5).map((c) => c.card).join(', ')}`);
       const crashes = l.all(`SELECT at FROM event WHERE kind = 'self' AND ref = 'crash' AND at > ? ORDER BY at`, ago(now, 30 * MIN));

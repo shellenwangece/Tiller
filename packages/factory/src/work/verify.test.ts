@@ -73,10 +73,8 @@ describe('who may judge', () => {
     await sleep(20);
     const body = { item: 'A-1', sha, started: new Date().toISOString(), clauses: [{ pass: true, seen: 'text', run: 'grep -q . work.txt', exit: 0 }] };
     const pass = async (): Promise<unknown> => (await s.work().part.commands?.['verify/pass']?.(body, { by: 'attempt', from: 'cli', token: s.work().attempts.token('A-1.2') }))?.body;
-    const stored = s.log.stored;
-    s.log.stored = () => Promise.reject(new Error('no space left'));
-    expect(await pass()).toMatchObject({ accepted: true, code: 'in_doubt' });
-    s.log.stored = stored;
+    expect(await pass()).toEqual({ accepted: true, failed: 0 });
+    // sent again: the same answer, and nothing is stored twice
     expect(await pass()).toEqual({ accepted: true, failed: 0 });
     expect(s.log.events('verdict')).toHaveLength(1);
     await s.work().attempts.stop('A-1.2', 'person');
@@ -194,19 +192,22 @@ describe('who may judge', () => {
     expect(s.briefOf('A-1.2')).toMatch(/Said to you since:\n- two\n[^]*Run 2 of this round/);
   });
 
-  test('while the disk is behind nobody starts; a lease that is not on it is given back, and is no try', slow, async () => {
+  test('while the disk takes nothing nobody starts; a lease that cannot be stored is none, and no try', slow, async () => {
     await open();
     s.plan('build', BUILD);
     s.card('A-1', 'tool');
-    const { stored, trouble } = s.log;
+    const { append, trouble } = s.log;
     s.log.trouble = () => 'the disk is full';
     await s.work().dispatcher.round();
     expect([s.leases('A-1'), s.work().attempts.refusals.get('A-1')?.code]).toEqual([[], 'log_behind']);
     s.log.trouble = trouble;
-    s.log.stored = () => Promise.reject(new Error('no space left'));
+    s.log.append = (...e) => {
+      if (e[0]?.kind === 'lease') throw new Error('not stored: no space left');
+      return append.apply(s.log, e);
+    };
     await s.work().dispatcher.round();
-    expect([s.leases('A-1'), s.log.events('effect').length]).toEqual([['A-1.1 build interrupted'], 0]);
-    s.log.stored = stored;
+    expect([s.leases('A-1'), s.work().attempts.refusals.get('A-1')?.code, s.log.events('effect').length]).toEqual([[], 'log_behind', 0]);
+    s.log.append = append;
     await s.until('handed over', () => s.state('A-1') === 'to_merge');
   });
 });

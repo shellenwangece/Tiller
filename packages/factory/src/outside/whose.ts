@@ -27,7 +27,7 @@ const spent = new WeakMap<Log, { seq: number; usd: Map<string, number> }>();
 export function spentOn(log: Log): Map<string, number> {
   const s = spent.get(log) ?? { seq: 0, usd: new Map<string, number>() };
   spent.set(log, s);
-  for (const u of log.all(`SELECT seq, ref, data ->> 'usd' AS usd FROM event WHERE seq > ? AND kind = 'usage' ORDER BY seq`, s.seq)) {
+  for (const u of log.each(`SELECT seq, ref, data ->> 'usd' AS usd FROM event WHERE seq > ? AND kind = 'usage' ORDER BY seq`, s.seq)) {
     s.seq = Number(u.seq);
     s.usd.set(String(u.ref), (s.usd.get(String(u.ref)) ?? 0) + Number(u.usd));
   }

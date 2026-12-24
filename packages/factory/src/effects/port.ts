@@ -24,7 +24,16 @@ export class EffectPort implements Effects {
     for (const [kind, observer] of Object.entries(observers)) this.observers.set(kind as EffectKind, observer);
   }
 
+  /** Rejects when the disk does not take what was asked: then nothing is done. */
   ask(kind: EffectKind, id: string, args: Record<string, unknown>, card = ''): Promise<EffectResult> {
+    try {
+      return this.begin(kind, id, args, card);
+    } catch (e) {
+      return Promise.reject(e as Error);
+    }
+  }
+
+  private begin(kind: EffectKind, id: string, args: Record<string, unknown>, card: string): Promise<EffectResult> {
     const going = this.running.get(id);
     if (going) return going;
     const last = this.log.latest('effect', { ref: id }) as Stored<'effect'> | undefined;
@@ -106,15 +115,10 @@ export class EffectPort implements Effects {
   private async doing(kind: EffectKind, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const doer = this.doers.get(kind);
     if (!doer) throw new Error(`nobody does ${kind}`);
-    // on the disk first: a Tiller that dies now must find that it was asked
-    // the phone does not wait: a disk that is full or stands is what it has to tell, and to ring twice does no harm.
-    // The others wait until nothing does: they read the log and may write files of it.
-    if (kind !== 'phone.push') await this.onDisk();
+    // on the disk first: a Tiller that dies now must find that it was asked.
+    // one turn later: asked inside `alone`, what was asked is stored before anything is done
+    await null;
     return doer(args);
-  }
-
-  private async onDisk(): Promise<void> {
-    do await this.log.stored(); while (this.log.unsaved());
   }
 
   private async perform(kind: EffectKind, id: string, card: string, work: () => Promise<Record<string, unknown>>): Promise<EffectResult> {
@@ -136,12 +140,6 @@ export class EffectPort implements Effects {
     const seen = await this.look(kind, id, () => observer(asked?.data.args ?? args, asked?.at ?? this.now()));
     switch (seen.is) {
       case 'carry_on':
-        // what is left reads the log: not before that is on the disk; while it cannot be, this stays open
-        try {
-          await this.onDisk();
-        } catch {
-          return { id, phase: 'unsure', result: {} };
-        }
         return this.perform(kind, id, card, seen.run);
       case 'running':
         return this.unsure(kind, id, card, 'it is still at work');

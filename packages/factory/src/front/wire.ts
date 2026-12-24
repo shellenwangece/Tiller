@@ -1,5 +1,5 @@
 // What the main thread and the HTTP thread say to each other. The HTTP thread owns the public port and holds no facts, so
-// a slow query or a disk that stands still never delays a page or the health check.
+// a slow query or a disk that stands still never delays a page or the health check. The main thread has the log on the disk.
 import type { Caller } from '../contract/ports.ts';
 
 export type ThreadData = {
@@ -17,6 +17,11 @@ export type ThreadData = {
   started?: string;
   /** The installed service: the sources are looked at only after a commit landed (age.ts). */
   service?: boolean;
+  /**
+   * Where to push when the log is not written for `troubleMs` (default 30 s), or the main thread has not turned for `silentMs`
+   * (default 3 min: a disk that stands holds it in one call; a start on a long history takes a minute or more). At most once in `againMs` (default 30 min).
+   */
+  alarm?: { url: string; troubleMs?: number; silentMs?: number; againMs?: number };
   /** The read-only copy: its own port, GET only, behind its own token. */
   phone?: { port: number; token: string; allowHosts?: string[] };
 };

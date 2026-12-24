@@ -18,18 +18,17 @@ test('what was asked is on the disk before it is done; when it cannot get there,
   const log = open();
   const order: string[] = [];
   const port = new EffectPort(log, 'live');
-  port.register({ clean: async () => (order.push('done'), {}), 'phone.push': async () => (order.push('rang'), {}) });
-  const { stored } = log;
-  log.stored = async () => (await stored.call(log), void order.push('stored'));
+  port.register({ clean: async () => (order.push(`done after ${log.events('effect').length}`), {}) });
   await port.ask('clean', 'c1', {});
-  expect(order).toEqual(['stored', 'done']);
-  log.stored = () => Promise.reject(new Error('no space left'));
-  expect(await port.ask('clean', 'c2', {})).toMatchObject({ phase: 'failed', result: { error: 'no space left' } });
-  expect(order).toEqual(['stored', 'done']);
-  // but that is what the phone has to tell
-  expect((await port.ask('phone.push', 'p1', {})).phase).toBe('done');
-  expect(order).toEqual(['stored', 'done', 'rang']);
-  log.close();
+  expect(order).toEqual(['done after 1']);
+  const { append } = log;
+  log.append = () => {
+    throw new Error('not stored: no space left');
+  };
+  await expect(port.ask('clean', 'c2', {})).rejects.toThrow('no space left');
+  expect(order).toEqual(['done after 1']);
+  log.append = append;
+  await log.close();
 });
 
 /**

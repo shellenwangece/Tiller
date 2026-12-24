@@ -1,5 +1,5 @@
 // REQ-706: what the parts of Tiller cost on the log of a dataset. Runs in a process of its own, so that memory is that of this
-// dataset alone. The log is opened as the service opens it (in memory, a thread writes the file); the views of the pages, the
+// dataset alone. The log is opened as the service opens it (the file itself); the views of the pages, the
 // dispatcher and the compatibility files are the real ones. No web server, no readers, no rounds by the clock: nothing goes
 // outside, and what the readers of outside show is not measured.
 import { createHash } from 'node:crypto';
@@ -113,14 +113,12 @@ export async function workload(file: string): Promise<Workload> {
     parts = [front, makeState(env), work.part];
     await work.dispatcher.round();
     for (const name of board.changed()) JSON.stringify(board.view(name));
-    await log.stored();
   });
 
   await phase('rounds', async () => {
     for (let i = 0; i < ROUNDS; i++) {
       log.append({ kind: 'field', card: 'A-1', ref: 'title', data: { value: `changed ${i}`, by: 'person' } });
       log.append({ kind: 'reading', ref: 'r:1', data: { ok: true, value: { changed: i } } });
-      await log.stored();
       await work.dispatcher.round();
       look();
       await turn();

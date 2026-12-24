@@ -53,20 +53,6 @@ export function makeFront(env: Env, d: FrontDeps): Part {
   const beat = new Beat(beatUrl);
   const updater = new SelfUpdate(d.root, join(d.factory.dir, 'self-update'));
 
-  /** The files are of what is on the disk. While it cannot be written they stay as they are; `trouble` tells why. */
-  async function onDisk(name: string, write: () => void): Promise<void> {
-    try {
-      while (log.unsaved()) await log.stored();
-    } catch {
-      // nothing tells when the disk is back: due again soon
-      return void skipped.add(name);
-    }
-    skipped.delete(name);
-    write();
-  }
-  const skipped = new Set<string>();
-  const retry = (name: string) => (): number | undefined => (skipped.has(name) ? 5_000 : undefined);
-
   /** The new card's writer is told at once whether a script will accept it. */
   const outlook = async (card: string): Promise<Body> => {
     const a = await d.ask('verify/outlook', { item: card }, { by: 'tiller', from: 'cli' }).catch(() => undefined);
@@ -207,7 +193,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
       const a = await run(b, who);
       if (Number(log.one('SELECT max(seq) AS n FROM event')?.n ?? 0) > seen) {
         try {
-          await onDisk('inbox', () => files.inbox());
+          files.inbox();
         } catch (e) {
           env.fault('inbox file', e);
         }
@@ -227,8 +213,8 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     // what an old log left open is closed: it would stay "not known" for ever
     observers: { 'coordinator.wake': () => Promise.resolve({ is: 'failed', error: 'no turn is started any more' }) },
     rounds: [
-      { name: 'files', every_ms: 60_000,limit_ms: 5 * 60_000, on: WRITES_FILES, next: retry('files'), run: () => onDisk('files', () => files.write()) },
-      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], next: retry('cards'), run: () => onDisk('cards', () => files.writeCards()) },
+      { name: 'files', every_ms: 60_000,limit_ms: 5 * 60_000, on: WRITES_FILES, run: () => files.write() },
+      { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },
       { name: 'waits', every_ms: 5 * 60_000,limit_ms: 5 * 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
       { name: 'answers', every_ms: 5 * 60_000,limit_ms: 5 * 60_000, on: ['answer'], run: () => settleAnswers(log, cards['drive/drop_item']) },
       { name: 'heartbeat', every_ms: beatUrl ? 60_000 : 10 * 60_000, limit_ms: 2 * 60_000, run: () => beat.ping() },

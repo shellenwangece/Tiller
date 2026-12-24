@@ -8,10 +8,9 @@ import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { EventIn } from '../contract/events.ts';
 import type { State } from '../contract/states.ts';
-import { EventLog, recorded } from './log.ts';
+import { EventLog, recorded, type EventRow } from './log.ts';
 import { replay } from './replay.ts';
 import { event, one, START } from './testing/random.ts';
-import type { EventRow } from './writer.ts';
 
 const sha = (n: number): string => n.toString(16).padStart(40, '0');
 const WEB = 'acme/web';

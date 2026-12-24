@@ -57,5 +57,34 @@ Base `7c04b818`, node v26.15.1, 24 x AMD Ryzen 9 7900X, WSL2 with other work run
 
 All 100 replays of every dataset gave one digest.
 
-What stands out: with 10,000 cards one dispatch round with its views takes about 50 s, and the main thread answers nothing
+## One database on the disk (REQ-709)
+
+The copy of the log in memory and the writer thread are gone; the baseline process now runs with
+`--max-semi-space-size=8`, as `scripts/tiller` starts the service. Same machine, one dataset at a time.
+
+| dataset | peak RSS MB before → after | `rounds` wall ms before → after | decisions and replay digest |
+|---|---|---|---|
+| events-100k | 327 → 213 | see note | unchanged |
+| events-1m | 878 → 179 | 64,119 → 28,449 | unchanged |
+
+Note: times vary with other work on the machine. Disk bytes are unchanged.
+
+**The whole service is over 200 MiB.** The baseline process has no web server thread and loads no readers. The service
+as `tiller up` assembles it (`makers.ts`, a made-up log, no repositories) took:
+
+| events | peak RSS | settled |
+|---|---|---|
+| 10,000 | 324 MB | 229 MB |
+| 1,000,000 | 298 MB | about 280 MB while the pages were read |
+
+So the target of 200 MiB holds for the log and the parts, not for the service. What is over it does not grow with the
+history: it is there with 10,000 events. It is the loaded code (119 MB before the log is opened), the second thread and
+V8's heap (134 MB at the first views, 42 MB later). Getting under needs work on those, not on the database. The service
+of before this change was not measured in the same way. With a million events the start took about 230 s to the first
+views, nearly all in the views' queries.
+
+Going back: the file is the same as before, so reverting the commit and restarting is enough. Two processes never write
+it (`daemon.lock`).
+
+What stood out on the day of the numbers above: with 10,000 cards one dispatch round with its views takes about 50 s, and the main thread answers nothing
 for as long. With a million events the process takes 1 GB.

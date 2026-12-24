@@ -71,8 +71,6 @@ export type WebOptions = Omit<ThreadData, 'started'> & {
   fault: Fault;
   beat: () => Omit<Extract<ToThread, { t: 'beat' }>, 't'>;
   onAge?: (age: { ui: Age; code: Age }) => void;
-  /** Are the views of what is on the disk? `writing`: in a moment; `stuck`: not for now, the pages keep what they have. */
-  disk?: () => 'saved' | 'writing' | 'stuck';
   onStuck?: (key: string, text: string) => void;
   /** Shortest time between two pushes of one view. */
   gapMs?: number;
@@ -118,7 +116,7 @@ export class Web {
   /** Resolves when the port answers. Rejects with the listen error's `code`. */
   listen(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const { board: _b, command: _c, fault: _f, beat: _l, onAge: _a, disk: _d, onStuck: _s, gapMs: _g, ...data } = this.o;
+      const { board: _b, command: _c, fault: _f, beat: _l, onAge: _a, onStuck: _s, gapMs: _g, ...data } = this.o;
       const w = new Worker(new URL('./thread.ts', import.meta.url), { workerData: { ...data, port: this.port, ...(this.started ? { started: this.started } : {}) } satisfies ThreadData });
       this.thread = w;
       this.gone = new Promise((r) => w.once('exit', () => r()));
@@ -149,7 +147,6 @@ export class Web {
     for (const v of this.o.board.names(VIEWS)) this.behind.add(v);
     const next = (): void => {
       if (this.stopping) return;
-      if (this.o.disk?.() === 'writing') return void setTimeout(next, 5);
       if (this.refreshOne(true)) return void setImmediate(next);
       this.open = true;
       this.sendAll();
@@ -214,7 +211,6 @@ export class Web {
 
   /** Makes one view that is due; false when there is none. `now`: somebody waits for it, so the gap does not count. */
   private refreshOne(now: boolean): boolean {
-    if (this.o.disk && this.o.disk() !== 'saved') return false;
     const t = Date.now();
     const v = this.due().find((x) => now || t >= (this.pushed.get(x) ?? 0) + (this.o.gapMs ?? 1000));
     if (v === undefined) return false;
@@ -237,7 +233,6 @@ export class Web {
     const step = (): void => {
       if (this.stopping) return void (this.walking = false);
       const asked = this.syncs.length;
-      if ((asked > 0 || (this.streams > 0 && this.due().length > 0)) && this.o.disk?.() === 'writing') return void setTimeout(step, 5);
       if ((asked > 0 || this.streams > 0) && this.refreshOne(asked > 0)) return void setImmediate(step);
       for (const { n } of this.syncs.splice(0, asked)) this.tell({ t: 'synced', n });
       this.walking = false;

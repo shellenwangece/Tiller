@@ -65,7 +65,7 @@ export class CostViews {
   private read(): void {
     // only the first time looks at the date: later rows are found by their number
     const from = new Date(this.o.now() - 45 * DAY).toISOString();
-    for (const e of this.o.log.all(`SELECT seq, at, ref, data FROM event WHERE seq > ? AND kind = 'usage' AND at >= ? ORDER BY seq`, this.seq, from)) {
+    for (const e of this.o.log.each(`SELECT seq, at, ref, data FROM event WHERE seq > ? AND kind = 'usage' AND at >= ? ORDER BY seq`, this.seq, from)) {
       const [ref, at, u] = [String(e.ref), String(e.at), JSON.parse(String(e.data)) as Data<'usage'>];
       this.seq = Number(e.seq);
       this.add(ref, at, u);
@@ -77,7 +77,7 @@ export class CostViews {
   /** The overhead, only from what the reader judged by its turn (docs/overhead.md): who made a call says nothing. */
   private overhead(today: string, days: string[], at: string): { pct: Shapes['cockpit.overhead_pct']; view: NonNullable<Shapes['cockpit.overhead']> } {
     const from = new Date(this.o.now() - 45 * DAY).toISOString();
-    for (const e of this.o.log.all(`SELECT seq, at, ref, data FROM event WHERE seq > ? AND kind = 'turn_use' AND at >= ? ORDER BY seq`, this.judgedSeq, from)) {
+    for (const e of this.o.log.each(`SELECT seq, at, ref, data FROM event WHERE seq > ? AND kind = 'turn_use' AND at >= ? ORDER BY seq`, this.judgedSeq, from)) {
       this.judgedSeq = Number(e.seq);
       const u = JSON.parse(String(e.data)) as Data<'turn_use'>;
       const day = this.day(String(e.at));

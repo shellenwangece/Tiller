@@ -258,22 +258,22 @@ export class Workers implements Attempts {
     if (!tool) return { code: 'tool_full', step: 'every tool has as many sessions as it may have' };
     const unit = `tiller-${settings.factory}-${attempt}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
     // looked at and taken in one step: whoever comes second finds the card gone from the queue
-    const got = log.alone(() => {
-      if (!this.queued(card, role) || log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card)) return false;
-      return log.append({ kind: 'lease', card, ref: attempt, data: { role, by: 'tiller', repo: p.repo.id, worktree: path, tool: tool.id, unit, ...(p.branch ? { branch: p.branch } : {}), ...(tool.model ? { model: tool.model } : {}), ...(host ? { machine: host.id } : {}) } }) > 0;
-    });
+    let got: boolean;
+    try {
+      got = log.alone(() => {
+        if (!this.queued(card, role) || log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card)) return false;
+        return log.append({ kind: 'lease', card, ref: attempt, data: { role, by: 'tiller', repo: p.repo.id, worktree: path, tool: tool.id, unit, ...(p.branch ? { branch: p.branch } : {}), ...(tool.model ? { model: tool.model } : {}), ...(host ? { machine: host.id } : {}) } }) > 0;
+      });
+    } catch (e) {
+      // a lease that is not on the disk is none: nothing was stored, and it is no try
+      return { code: 'log_behind', step: `the lease could not be stored: ${String(e)}` };
+    }
     const lease = got ? this.leaseOf(attempt) : undefined;
     if (!lease) return gone;
     const failed = (error: unknown): Refusal => {
       this.end(lease, { how: 'nothing', why: `no start: ${String(error)}` });
       return { code: 'start_failed', step: String(error) };
     };
-    // a lease that a power cut could take back is none
-    const unsaved = await log.stored().then(() => '', (e: unknown) => `the lease could not be stored: ${String(e)}`);
-    if (unsaved) {
-      this.end(lease, { how: 'interrupted', why: unsaved });
-      return { code: 'log_behind', step: unsaved };
-    }
     const f = this.files(attempt, 1);
     mkdirSync(f.temp, { recursive: true, mode: 0o700 });
     const prepare = p.repo.prepare ? { prepare: p.repo.prepare } : {};
