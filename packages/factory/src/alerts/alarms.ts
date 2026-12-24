@@ -149,9 +149,10 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
         out.push({ on: `pr:${p.ref}`, since: String(p.at), text: `${p.ref} (${cards.join(', ') || 'no card'}) is finished and not merged for ${span(String(p.at), now)}`, facts: [String(p.ref)] });
       }
       // commits that nobody goes on with hold their card in work
-      // counted from the last merge at the earliest: the look at the branch can be older than that merge, and is taken again later
-      for (const b of l.all(`SELECT m.card, u.ref, max(u.since, coalesce((SELECT max(g.at) FROM merged g WHERE g.card = m.card), '')) AS since
-        FROM label m JOIN unmerged u ON u.card = m.card AND u.ref = m.about WHERE m.label = 'more_to_merge' AND max(u.since, coalesce((SELECT max(g.at) FROM merged g WHERE g.card = m.card), '')) < ?`, ago(now, HOUR)))
+      // counted from the last merge at the earliest: the look at the branch can be older than that merge, and is taken again later.
+      // And from the end of the last run: until then somebody did go on with it
+      for (const b of l.all(`SELECT * FROM (SELECT m.card, u.ref, max(u.since, coalesce((SELECT max(g.at) FROM merged g WHERE g.card = m.card), ''), coalesce((SELECT max(end_at) FROM lease e WHERE e.card = m.card), '')) AS since
+        FROM label m JOIN unmerged u ON u.card = m.card AND u.ref = m.about WHERE m.label = 'more_to_merge') WHERE since < ?`, ago(now, HOUR)))
         if (!parked.has(b.card) || owed.has(b.card)) out.push({ on: `branch:${b.ref}`, since: String(b.since), text: `${b.card} is merged, but ${b.ref} holds commits in no merge for ${span(String(b.since), now)}, and nobody goes on with it`, facts: [String(b.card)] });
       const waiting = l.all(`SELECT m.card, m.at FROM merged m JOIN card c ON c.card = m.card WHERE c.state = 'to_verify' AND NOT m.on_test AND m.at < ? ORDER BY m.at`, ago(now, 2 * HOUR));
       const first = waiting[0];

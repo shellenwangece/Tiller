@@ -52,6 +52,7 @@ export class Plant {
     this.v = v;
     const key = layoutKey(v);
     if (key !== this.key) {
+      const figures = this.world?.snapshot() ?? [];
       this.world?.destroy();
       this.key = key;
       this.layout = layoutOf(v);
@@ -62,6 +63,7 @@ export class Plant {
             assetBase: '/spr/',
             ...this.pics,
             touch: true,
+            figures,
             maxZoom: MAX_ZOOM,
             idleFps: IDLE_FPS,
             avoid: () => this.over(),

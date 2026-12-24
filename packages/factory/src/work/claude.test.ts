@@ -81,7 +81,7 @@ test('a run is testing from the call of a test command until its answer', () => 
   writeFileSync(file, call('1', 'git log --grep vitest') + call('2', 'cat scripts/gate.sh'));
   o.read();
   expect(o.testing).toBe(false);
-  for (const [i, command] of ['heavy pnpm check', 'npx vitest run a.test.ts', 'scripts/gate.sh', 'pnpm --filter @tiller/ui test', 'gh pr checks 3 --watch'].entries()) {
+  for (const [i, command] of ['heavy pnpm check', 'npx vitest run a.test.ts', 'scripts/gate.sh', 'pnpm --filter @tiller/ui test', 'gh pr checks 3 --watch', 'tiller verify pass --run "heavy pnpm check"'].entries()) {
     appendFileSync(file, call(`t${i}`, command));
     o.read();
     expect(o.testing, command).toBe(true);

@@ -379,6 +379,7 @@ const EN: Record<string, string> = {
   "用工具": "using tools",
   "提交": "committing",
   "跑测试": "running tests",
+  "交活": "handing over",
   "现在": "Now",
   "阶段": "Stage",
   "目标": "Goal",
@@ -1194,6 +1195,11 @@ const EN: Record<string, string> = {
   '空着': 'empty',
   '{n} 个任务在等重任务位': 'Waiting for a build slot: {n}',
   '风扇': 'fan',
+  '等重任务位':'Waiting for a build slot',
+  '等重任务位第 {n} 个': 'Waiting for a build slot, no. {n}',
+  '等了多久：看不出': 'Wait time unknown',
+  '已经等了不到 1 分钟': 'Waiting under 1 min',
+  '已经等了 {n} 分钟': 'Waiting {n} min',
 };
 
 /** English words that data or code put on screen; the Chinese UI shows these instead (brand names stay). */

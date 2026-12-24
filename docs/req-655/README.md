@@ -21,12 +21,17 @@ works and a glass for a review.
 An AI in a meeting stands in a meeting room, one figure each. An AI whose card's job holds a heavy slot stands at that
 bay in the machine room.
 
-A figure stands with its card and walks when the card moves. While its tests run (a test or check command of its run has
-not answered yet, or it is a verifier), it carries the parcel to the test room, watches it there, and carries it back:
-`test-room.png`. The old board sent an AI that waited on its tests to stand by its crate.
+A figure stands with its card and walks when the card moves. A verifier stands at the acceptance desk of its card's
+line. While its tests run (a test or check command of its run has not answered yet), a builder or verifier carries the
+parcel to the test room, watches it there, and carries it back: `test-room.png`. The old board sent an AI that waited on
+its tests to stand by its crate.
 
-Limits: this is read from the output of runs Tiller started with Claude. Sessions Tiller did not start stay at their
-station. Once an AI has handed over there is no figure, also while CI checks the pull request.
+When its AI ends, the figure takes the parcel to where the card now stands (a card that left the plant: to the end of its
+line), puts it down and walks out; this takes a few seconds, then it is gone: `handing-over.png`,
+`handing-over-en.png`. With reduced motion it is gone at once.
+
+Limits: tests are read from the output of runs Tiller started with Claude. Sessions Tiller did not start stay at their
+station. Once a figure has left, no figure stands there, also while CI checks the pull request.
 
 ## Not taken over from the old board
 

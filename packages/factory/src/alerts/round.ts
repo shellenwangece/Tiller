@@ -5,6 +5,7 @@ import type { Shapes } from '../contract/shapes.ts';
 import { Cards } from '../state/cards.ts';
 import { alarms } from './alarms.ts';
 import { coordinatorWaits, trackCoordinator } from './coordinator.ts';
+import { notYet } from './not-yet.ts';
 
 type AlertsView = NonNullable<Shapes['cockpit.alerts']>;
 type Row = AlertsView['alerts'][number];
@@ -70,7 +71,7 @@ export class Alerts {
         const ref = `${a.code}@${e.on}`;
         seen.add(ref);
         const had = this.heard.get(ref);
-        if (lit.has(ref) || (had && clock.now() < later(had.w.at, ASK_AGAIN_MS))) return;
+        if (lit.has(ref) || (had && clock.now() < later(had.w.at, ASK_AGAIN_MS)) || notYet(a.code, e, log, clock.now())) return;
         const w = await a.witness(e, this.env.outside, this.env.attempts, clock.now()).catch((x: unknown): Witness => (fault(`witness of ${a.code}`, x), { from: 'nobody', at: clock.now(), says: 'unknown' }));
         this.heard.set(ref, { e, w });
         if (w.says !== 'yes') return;

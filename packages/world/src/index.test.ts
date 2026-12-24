@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { altitude, Campus, type BigKind, type Pen } from './campus.ts';
 import { frameAt, planReplay } from './replay.ts';
-import { ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, along, multiLineLayout, resolveLine, spot } from './index.ts';
+import { ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, along, isSolo, multiLineLayout, oneMachineWithBays, resolveLine, spot } from './index.ts';
 
 describe('a factory with no release gate (REQ-648)', () => {
   test('no barrier, gatehouse, tray or release view', () => {
@@ -63,6 +63,15 @@ describe('world layout', () => {
     const names = [ONE_REPO_ONE_MACHINE.plate, ...ONE_REPO_ONE_MACHINE.lines.flatMap((l) => l.stations.map((s) => (s.ghost ? 'g-' : 'k-') + s.kind)), ...ONE_REPO_ONE_MACHINE.props.map((p) => p[0]), 'crate0', 'r-cobalt', 'r-green', 'r-gold'];
     for (const n of names) expect(SPRITES_1X.img[n], n).toBeDefined();
     for (const n of Object.keys(SPRITES_2X.img)) expect(SPRITES_1X.img[n]).toBeDefined();
+  });
+
+  test('the small plant has a bay for each heavy slot, all in its machine room and right of the machine', () => {
+    expect(oneMachineWithBays(0)).toBe(ONE_REPO_ONE_MACHINE);
+    const l = oneMachineWithBays(12);
+    const [x0, z0, x1, z1] = l.zones!.find((z) => z.id === 'room')!.box;
+    expect(isSolo(l)).toBe(true);
+    expect(l.heavySlots).toHaveLength(8);
+    for (const [x, , z] of l.heavySlots!) expect(x > l.machineSlots![0]![0] + 6 && x > x0 && x < x1 && z > z0 && z < z1).toBe(true);
   });
 
   test('the route passes every station in order', () => {

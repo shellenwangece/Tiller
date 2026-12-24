@@ -4,7 +4,7 @@
 // with its age, or unknown with the reason and the step that fixes it. T-054: a readout of the c34 mockup that no view
 // carries is drawn in its place as unknown ("未知 · 未接上"), never as a sample number.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ONE_REPO_ONE_MACHINE } from '@tiller/world';
+import { isSolo } from '@tiller/world';
 import { Agents } from './agents/Agents.tsx';
 import { Alerts } from './alerts/Alerts.tsx';
 import { Focus, Queue } from './decisions/Decisions.tsx';
@@ -74,7 +74,7 @@ export function Cockpit({ lang, views, connected, now }: { lang: Lang; views: St
     setView('back');
   }, [releasing]);
   const layout = useLayout(room);
-  const demo = useDemo(ck?.metrics?.routes ?? [], lines, layout !== ONE_REPO_ONE_MACHINE);
+  const demo = useDemo(ck?.metrics?.routes ?? [], lines, !isSolo(layout));
   const demoStation = (id: string) => {
     const st = [...lines.filter((l) => l.id === demo.state?.route.line), ...(flow?.line ? [flow.line] : [])].flatMap((l) => l.stations).find((x) => x.id === id);
     return t(st?.name ?? st?.group ?? id);

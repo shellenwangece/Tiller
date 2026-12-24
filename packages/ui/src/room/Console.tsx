@@ -43,13 +43,16 @@ export function Console({ room }: { room: Room }) {
   const mine = <V,>(r: R<V> | undefined): R<V> | undefined => (local ? r : machines ? NODE_MISSING : undefined);
   const is = { fresh: 'S10' as Fresh };
   const polled = { fresh: 'P120' as Fresh };
-  const group = (label: string, flexGrow: number, dials: ReactNode) => (
-    // a project has fewer dials: each group is as wide as what it holds
-    <div className="grp" style={{ flexGrow: scope ? Children.toArray(isValidElement<{ children: ReactNode }>(dials) ? dials.props.children : dials).length : flexGrow }}>
-      <h5>{t(label)}</h5>
-      <div>{dials}</div>
-    </div>
-  );
+  // each group is as wide as what it holds, so that every dial gets the same room; a group with no dial is left out
+  const group = (label: string, dials: ReactNode, className = '') => {
+    const n = Children.toArray(isValidElement<{ children: ReactNode }>(dials) ? dials.props.children : dials).length;
+    return n ? (
+      <div className={`grp${className}`} style={{ flexGrow: n }}>
+        <h5>{t(label)}</h5>
+        <div>{dials}</div>
+      </div>
+    ) : null;
+  };
   const END: Record<string, [string, number]> = { FINISHED: ['成功', 100], ERRORED: ['失败', 0], CANCELED: ['已取消', 50], success: ['成功', 100], failure: ['失败', 0] };
 
   const quota = quotaRows(ck?.quota ?? {}, t).map(({ label, r }) => {
@@ -97,8 +100,8 @@ export function Console({ room }: { room: Room }) {
         {room.connected ? <em>{t('实时')}</em> : null}
       </div>
       <div className="grow">
-        {quota.some(Boolean) ? group('额度剩余', 4, quota) : null}
-        {group('流水线 · 质量', 7, (
+        {group('额度剩余', quota, ' quota')}
+        {group('流水线 · 质量', (
           <>
             {scope && !ck?.ci ? null : dial(sh(or(ck?.ci?.running), String), t('CI 排队'), { max: 10, zones: bands('ok', 2.5, 'warn', 6, 'bad', 10), sub: runsToday === undefined ? '' : `${t('今天')} ${runsToday} ${t('次')}` })}
             {scope && !ck?.ci ? null : dial(sh(or(ck?.ci?.failed_today), (n) => (runsToday === undefined ? String(n) : `${n} / ${runsToday}`)), t('CI 失败'), { max: failMax, zones: bands('ok', 0.5, 'bad', failMax), sub: t('次') })}
@@ -110,14 +113,14 @@ export function Console({ room }: { room: Room }) {
             {dial(sh(gateway?.remote, (v) => (v.remaining >= 1000 ? `${(v.remaining / 1000).toFixed(1)}k` : String(v.remaining)), { ...polled, draw: (v) => (v.limit ? (100 * v.remaining) / v.limit : 0) }), t('GitHub API'), { raw: failing(gateway?.remote), zones: LEFT, sub: t('本小时剩余') })}
           </>
         ))}
-        {group('开销', 3, (
+        {group('开销', (
           <>
             {dial(sh(or(ck?.overhead_pct), pct), t('编排开销'), { zones: bands('ok', 70, 'warn', 90, 'bad', 100), raw: ck?.overhead_pct })}
             {dial(spend, t('按 API 价折算'), { raw: cost?.today, max: spendMax, zones: bands('info', spendMax), sub: t('今天') })}
             {dial(ck ? sh(ck.tokens.cache_hit_pct, pct) : sh(gateway?.cache_hit_rate, (v) => pct(v * 100), { ...polled, draw: (v) => v * 100 }), t('缓存命中'), { raw: hit, zones: bands('warn', 50, 'ok', 100), sub: t(ck ? '提示词缓存' : '网关 · 1 小时') })}
           </>
         ))}
-        {group('开发机', 5, (
+        {group('开发机', (
           <>
             {dial(sh(room.atWork, String), t('AI 在干活'), { max: seats, zones: bands('info', seats * 0.8, 'warn', seats), sub: [typeof ceiling === 'number' ? `${t('上限')} ${ceiling}` : '', ...(room.agents?.split ? splitWords(room.agents.split, t) : [])].filter(Boolean).join(' · ') })}
             {dial(sh(mine(heavy ?? { unknown: 'not_supported', fix: { label: 'tiller node --heavy-dir <dir>' } }), (v) => `${v.used} / ${v.total}`, { ...is, draw: (v) => v.used }), t('heavy 槽'), { raw: heavy, zones: bands('info', slots * 0.74, 'warn', slots), max: slots })}

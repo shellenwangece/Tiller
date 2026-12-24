@@ -73,10 +73,10 @@ export const WORLD_CSS = `
 .tw-labels .st[data-station]{border-bottom:3px solid var(--lc,transparent);padding-bottom:1px}.tw-labels .st[data-station] em{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--lc,transparent);margin-left:3px;margin-right:2px}
 .tw-labels .st.zero{opacity:.55;box-shadow:none;background:rgba(255,255,255,.7);transition:opacity .15s}.tw-labels .st.zero:hover{opacity:1}
 /* the entrance sign: colour key of lamps, racks and places; a lamp opens its list */
-.tw-labels .legend{position:absolute;background:rgba(28,34,51,.94);color:#dfe4f0;border-radius:10px;padding:5px 10px 6px;font-size:12.5px;white-space:nowrap;box-shadow:0 6px 16px rgba(20,30,60,.3);pointer-events:auto;display:flex;flex-direction:column;gap:3px}
-.tw-labels .legend>div{display:flex;gap:10px;align-items:center}.tw-labels .legend em{font-style:normal;font-weight:700;color:#fff}.tw-labels .legend em.sep{margin-left:6px}
+.tw-labels .legend{position:absolute;width:max-content;background:rgba(28,34,51,.94);color:#dfe4f0;border-radius:10px;padding:5px 10px 6px;font-size:12.5px;white-space:nowrap;box-shadow:0 6px 16px rgba(20,30,60,.3);pointer-events:auto;display:flex;flex-direction:column;gap:3px}
+.tw-labels .legend>div{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center}.tw-labels .legend em{font-style:normal;font-weight:700;color:#fff}.tw-labels .legend em.sep{margin-left:6px}
 .tw-labels .legend span{display:flex;align-items:center;gap:4px}.tw-labels .legend span[data-lamp]{cursor:pointer}.tw-labels .legend span[data-lamp]:hover{color:#fff}
-.tw-labels .legend i{width:9px;height:9px;border-radius:50%;flex:none}.tw-labels .legend b{font-weight:700;color:#fff;margin-left:2px}
+.tw-labels .legend span.lg-racks{gap:10px}.tw-labels .legend i{width:9px;height:9px;border-radius:50%;flex:none}.tw-labels .legend b{font-weight:700;color:#fff;margin-left:2px}
 @keyframes tw-hop{to{margin-top:-8px}}
 /* what the machine room says under the pointer */
 .tw-tip{position:absolute;z-index:3;pointer-events:none;background:rgba(28,34,51,.95);color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;line-height:1.5;white-space:pre;box-shadow:0 6px 16px rgba(20,30,60,.3);transform:scale(var(--ls,1));transform-origin:0 0}

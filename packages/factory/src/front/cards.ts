@@ -120,7 +120,7 @@ export function cardCommands(d: CardDeps) {
       const prefix = (typeof own === 'string' ? own : (settings.factory.split(/[^A-Za-z0-9]/).find(Boolean) ?? 'T')).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'T';
       const n = Number(log.one(`SELECT max(cast(substr(card, ?) AS INTEGER)) AS n FROM event WHERE kind = 'card' AND card GLOB ?`, prefix.length + 2, `${prefix}-[0-9]*`)?.n ?? 0);
       const key = `${prefix}-${n + 1}`;
-      log.append({ kind: 'card', card: key, data: { by: by(who) }, src }, put(key, 'title', title, who), put(key, 'text', text, who), put(key, 'source', who.from === 'browser' ? 'user' : 'coordinator', who), ...(verify ? [put(key, 'verify', verify, who)] : []), ...set.map((w) => put(key, w.name, w.value, who)));
+      log.append({ kind: 'card', card: key, data: { by: by(who) }, src }, put(key, 'title', title, who), put(key, 'text', text, who), put(key, 'source', who.from === 'browser' ? 'user' : 'coordinator', who), ...(b.intent === 'note' ? [put(key, 'intent', 'note', who)] : []),...(verify ? [put(key, 'verify', verify, who)] : []), ...set.map((w) => put(key, w.name, w.value, who)));
       return key;
     });
     const dispatch = b.intent === 'note' ? 'noted' : d.mode() !== 'drive' ? 'observe' : d.live() ? 'queued' : 'shadow';

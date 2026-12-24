@@ -19,6 +19,8 @@ export function needsLine(log: Log): NeedsLine[] {
     WHERE trim(${field('text')}) <> '' AND NOT EXISTS (SELECT 1 FROM label l WHERE l.card = c.card AND l.label <> 'no_verify') ORDER BY c.created, c.card`).map((c) => {
     const [title, text] = [String(c.title), String(c.text)];
     const [basis, , line] = RULES.find(([, re]) => re.test(`${title}\n${text}`)) ?? ['feature' as const, null, 'works as described, a verifier can see it work and checks are green.'];
-    return { item: String(c.card), title, since: String(c.created), draft: `${title.trim().replace(/\s+/g, ' ').slice(0, 80) || 'The card'}: ${line}`, basis, policy: 'draft', is_draft: true };
+    // the line may be stored as it stands: nothing in a title may cut it in two or read as a command to run
+    const name = title.replace(/[;；$`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'The card';
+    return { item: String(c.card), title, since: String(c.created), draft: `${name}: ${line}`, basis, policy: 'draft', is_draft: true };
   });
 }

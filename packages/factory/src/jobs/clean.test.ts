@@ -1,7 +1,7 @@
 // The cleaning on a real file system and real git, in copies made for the test. Written before the code: each case is a
 // thing that must stay, or a pile that must go.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -242,6 +242,27 @@ describe('temp folders', { timeout: SPAWN_TIMEOUT }, () => {
     expect(stay.filter((p) => !existsSync(p))).toEqual([]);
     expect([existsSync(s.at('tmp', 'tiller-link')), existsSync(s.at('home', 'log.db')), existsSync(s.at('tmp', 'route-aB3dE6'))]).toEqual([true, true, false]);
     expect(s.log.events('cleaned', { ref: 'temp' }).reduce((n, e) => n + e.data.n, 0)).toBe(301);
+  });
+
+  // 2026-12-20: about 29,000 leaked folders in /tmp (REQ-374). With the settings as they come, such a pile drains.
+  test('29,000 leftover folders all go: two thousand a round, and the rest in one when allowed', async () => {
+    const s = stand();
+    // one time in the past for all of them, so that making the pile stays quick
+    const then = ago(3);
+    for (let i = 0; i < 29_000; i++) {
+      const d = s.at('tmp', `tiller-cc-${i}`);
+      if (i % 1000 === 0) leak(s, `tiller-cc-${i}`);
+      else {
+        mkdirSync(d);
+        utimesSync(d, then, then);
+      }
+    }
+    await s.cleaner.round();
+    expect(s.scan().stale_temp).toBe(27_000);
+    // fourteen more such rounds would do; one large one looks at the pile far less often
+    s.settings.max_temp_per_run = 27_000;
+    await s.cleaner.round();
+    expect([s.scan().stale_temp, readdirSync(s.at('tmp')), s.faults]).toEqual([0, [], []]);
   });
 
   test('the one that removes looks again: paths outside the folders, with dots, foreign names and links are refused', async () => {

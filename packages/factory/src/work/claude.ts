@@ -169,7 +169,10 @@ export class RunOutput {
     if (!Array.isArray(d.message?.content)) return;
     for (const c of d.message.content as { type?: string; id?: string; tool_use_id?: string; input?: { command?: string } }[]) {
       if (c.type === 'tool_result' && c.tool_use_id) this.tests.delete(c.tool_use_id);
-      if (c.type === 'tool_use' && c.id && simple(c.input?.command ?? '').some((x) => TESTS.test(x))) this.tests.add(c.id);
+      const command = c.input?.command ?? '';
+      // a verifier's check may run inside its record: `tiller verify pass --run "…"`
+      const inner = /\s--run[= ](["'])(.*?)\1/.exec(command)?.[2];
+      if (c.type === 'tool_use' && c.id && [command, inner ?? ''].flatMap(simple).some((x) => TESTS.test(x))) this.tests.add(c.id);
     }
   }
 }

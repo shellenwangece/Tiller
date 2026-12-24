@@ -56,3 +56,21 @@ export const ONE_REPO_ONE_MACHINE: Layout = {
   meetings: [['main', -9, 0, 14, 0.55]],
   legend: [-14, 0, 44],
 };
+
+/** The small plant, with heavy bays or without: it stands on the baked plate. */
+export const isSolo = (l: Layout): boolean => l.plate === ONE_REPO_ONE_MACHINE.plate;
+
+/**
+ * The same plant where the machine has `n` slots for heavy jobs (at most 8): the machine moves to the left end of its
+ * room and the bays stand right of it, four to a row, with room between them for the parcels that wait.
+ */
+export function oneMachineWithBays(n: number): Layout {
+  const count = Math.min(8, Math.max(0, n));
+  if (!count) return ONE_REPO_ONE_MACHINE;
+  const rows = Math.ceil(count / 4);
+  return {
+    ...ONE_REPO_ONE_MACHINE,
+    machineSlots: [[-44, 0, 15]],
+    heavySlots: Array.from({ length: count }, (_, h) => [-35.5 + (h % 4) * 3.6, 0, 19 - 5.6 * (rows - 1 - Math.floor(h / 4))]),
+  };
+}

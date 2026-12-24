@@ -31,4 +31,12 @@ test('each thing of the machine room answers the pointer, and idle shows no badg
   expect(room.shown()).toEqual(['unknown']);
   // its badge stands over the bay: at (20, 3.5, 1.9) of the plant
   expect(room.tipAt(400, 568)).toBe('job in slot 2');
+  // each waiting parcel says its own call, left of the first bay; one not listed says the count
+  const queue = heavy(undefined);
+  Object.assign(queue.heavy as object, { queued: 3, queueTip: '3 wait', waiting: [{ kind: 'test', tip: 'first' }, { kind: 'build', tip: 'second' }] });
+  room.update(queue, new Map(), new Map(), bays, () => undefined);
+  room.draw();
+  // parcel i stands at x = -1.6 - (i % 2) * 1.4, z = 0.6 - floor(i / 2) * 1.6
+  const over = (i: number) => room.tipAt((-1.6 - (i % 2) * 1.4) * 20, (0.6 - Math.floor(i / 2) * 1.6 - 0.9) * 20 + 600);
+  expect([0, 1, 2].map(over)).toEqual(['first', 'second', '3 wait']);
 });

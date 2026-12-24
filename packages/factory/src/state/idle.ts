@@ -6,12 +6,22 @@ const said = (log: Log, name: string): unknown => log.latest('setting', { ref: n
 /** What a person set on the page wins over the file. */
 export const ceilingOf = (log: Log, s: Settings): number => Number(said(log, 'ceiling') ?? s.drive.ceiling);
 
+/** Sessions the tools can still take: a place under the ceiling that no tool has a session for is not a free one. */
+export function seatsFree(log: Log, s: Settings): number {
+  // settings that name no tool set no limit of their own: the ready cards then say what is missing
+  if (!s.tools.length) return Number.POSITIVE_INFINITY;
+  const busy = log.all(`SELECT e.data ->> 'tool' AS tool FROM lease l JOIN event e ON e.pos = l.pos WHERE l.end_pos IS NULL AND l.role <> 'person'`);
+  return s.tools.reduce((n, t) => n + Math.max(0, t.at_once - busy.filter((b) => b.tool === t.id).length), 0);
+}
+
 /** `lines`: nothing is ready, and so many cards lack only the line that says when they are done. No alert, but not a busy factory either. */
 export type Idle = { idle: boolean; free: number; ready: number; lines?: number };
 export function idleNow({ log, settings, effects }: Pick<Env, 'log' | 'settings' | 'effects'>): Idle {
   const running = Number(log.one(`SELECT count(*) AS n FROM lease WHERE end_pos IS NULL AND role <> 'person'`)?.n);
-  const free = Math.max(0, ceilingOf(log, settings) - running);
-  const ready = Number(log.one('SELECT count(*) AS n FROM queue')?.n);
+  const free = Math.max(0, Math.min(ceilingOf(log, settings) - running, seatsFree(log, settings)));
+  // a card whose worker ended within the last minute rests (work/dispatch.ts): nobody could start it
+  const ready = Number(log.one(`SELECT count(*) AS n FROM queue q WHERE NOT EXISTS (SELECT 1 FROM lease l WHERE l.card = q.card AND l.end_pos IS NOT NULL
+    AND julianday(l.end_at) BETWEEN julianday(now()) - 60.0 / 86400 AND julianday(now()))`)?.n);
   const drives = effects.mode === 'live' && (said(log, 'mode') ?? settings.drive.mode) === 'drive' && !settings.drive.only;
   // with a reason not to start (quota, memory, disk) a free place is no fault
   const room = log.latest('reading', { ref: ROOM_REF })?.data.value as RoomValue | undefined;

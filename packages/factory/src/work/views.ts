@@ -57,7 +57,7 @@ export function agentsView(d: ViewDeps): AgentsView {
       continue;
     }
     const heard = Math.max(out.heard, Date.parse(w.at));
-    rows.push({ ...about, attempt: w.attempt, started: w.at, step: { ...(lists.has(w.card) ? { stage: CARD_WORD[lists.get(w.card) as Shown].zh } : {}),...(said.calls ? { progress: 'tool_use' } : {}) }, ...(w.role === 'verify' || out.testing ? { testing: true } : {}), last_progress: new Date(heard).toISOString(), state: d.workers.lost(w.attempt) ? 'lost' : now - heard > QUIET_MS ? 'stalled' : 'running' });
+    rows.push({ ...about, attempt: w.attempt, started: w.at, step: { ...(lists.has(w.card) ? { stage: CARD_WORD[lists.get(w.card) as Shown].zh } : {}),...(said.calls ? { progress: 'tool_use' } : {}) }, ...(out.testing ? { testing: true } : {}), last_progress: new Date(heard).toISOString(), state: d.workers.lost(w.attempt) ? 'lost' : now - heard > QUIET_MS ? 'stalled' : 'running' });
   }
   // sessions nobody started through Tiller: the coordinator's and the user's own. They are shown, and never judged
   const used = log.all(`SELECT ref, max(at) AS at, min(at) AS since, data ->> 'model' AS model, data ->> 'tool' AS tool FROM event WHERE kind = 'usage' AND at >= ? GROUP BY ref`, new Date(now - DAY_MS).toISOString());

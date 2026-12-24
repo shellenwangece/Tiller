@@ -11,7 +11,7 @@ const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, 'I
 const by = id;
 
 /** The fields a card can have. A state is not one of them. `verify`: one clause per line. */
-export const CARD_FIELDS = ['title', 'text', 'verify', 'repo', 'priority', 'goal', 'labels', 'depends_on', 'type', 'reporter', 'reported_on', 'replied_on', 'fix_note', 'deploy', 'hold', 'source', 'retry'] as const;
+export const CARD_FIELDS = ['title', 'text', 'verify', 'repo', 'priority', 'goal', 'labels', 'depends_on', 'type', 'reporter', 'reported_on', 'replied_on', 'fix_note', 'deploy', 'hold', 'source', 'retry', 'intent'] as const;
 export const GOAL_FIELDS = ['title', 'done_when', 'rank', 'archived', 'autofill', 'group'] as const;
 export const ROLES = ['build', 'verify', 'person'] as const;
 /** How a lease ended. `interrupted`: the machine, a limit or a person stopped it, so it is not a failed try. */

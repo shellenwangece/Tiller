@@ -21,3 +21,16 @@ test('one person per live AI: those at work are as many as the AIs at work, each
   const talking = roomOf({ ...views, sessions: { ...views.sessions, sessions: [row('a', 'meeting', 'running', 'REQ-1'), row('b', 'meeting', 'running')] } }, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
   expect(inputOf(talking, ONE_REPO_ONE_MACHINE, undefined).workers?.map((w) => w.meeting)).toEqual([true, true]);
 });
+
+test('a verifier stands at the acceptance desk, a builder where its card is', () => {
+  const at = '2026-12-23T12:00:00.000Z';
+  const stations = [['building', 'work'], ['test_room', 'deploy'], ['gate', 'gate']].map(([id, kind]) => ({ id, kind, group: id }));
+  const line = { id: 'main', name: 'main', stations, stage_groups: [] };
+  const row = (id: string, role: string) => ({ id, tool: 'claude-code', machine: 'm', role, state: 'running', last_progress: at, item: 'REQ-1' });
+  const views = {
+    flow: { line, lines: [line], items: { 'REQ-1': { key: 'REQ-1', stage: { station: 'test_room' }, holder: 'ai' } }, station_counts: {} },
+    sessions: { sessions: [row('a', 'worker'), row('b', 'review')], running: { v: 2, at } },
+  };
+  const room = roomOf(views, { t: makeT('zh'), now: Date.parse(at), lang: 'zh', connected: true, go: () => undefined });
+  expect(inputOf(room, ONE_REPO_ONE_MACHINE, undefined).workers?.map((w) => w.station)).toEqual(['staging', 'accept']);
+});

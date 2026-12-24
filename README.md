@@ -49,20 +49,28 @@ An optional coordinator model can handle what rules cannot. A script decides whe
 
 ## Quick start
 
-You need Node 24.11 or later (Node 26 LTS recommended), pnpm, git and, for agents, Claude Code.
+You need Node 24.11 or later (Node 26 LTS recommended), pnpm and git. Agents also need Claude Code, the `gh` CLI and Linux with systemd.
 
 ```sh
 git clone https://github.com/shellenwangece/Tiller.git
 cd Tiller
 pnpm i
+pnpm build                               # builds the page
 pnpm tiller factory create --name demo   # then fill in the settings.json it names
-pnpm tiller up                           # starts the server, prints a one-time URL
-pnpm tiller login                        # opens your browser on the page
+pnpm tiller up                           # runs the server until you stop it
+```
+
+In a second terminal:
+
+```sh
+pnpm tiller login                        # opens your browser, signed in
 ```
 
 `pnpm tiller doctor` tells you what is missing. State lives in `~/.tiller` (override with `TILLER_HOME`).
 
-Add a first card:
+A new install does not start agents or change anything outside yet. See [Status](#status).
+
+Add a first card (`web` is the id of a repository in your `settings.json`):
 
 ```sh
 pnpm tiller card new --text "What to build" --verify "How you know it is done" --repo web
@@ -84,7 +92,9 @@ Details in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Status
 
-Early and moving fast. Tiller is used daily to build real software, and its settings and commands still change. The page is available in Chinese and English. It uses Node's built-in `node:sqlite`, which Node marks experimental.
+Early and moving fast. Tiller is used daily to build real software, and its settings and commands still change.
+
+Outside actions (starting agents, merging, deploying) run only in a home that has been marked live. No command does that for a new install yet, so a fresh clone runs the server and the page, stores your cards and starts no agents. The page is available in Chinese and English. It uses Node's built-in `node:sqlite`, which Node marks experimental.
 
 ## Documentation
 

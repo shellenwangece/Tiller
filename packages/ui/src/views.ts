@@ -102,7 +102,7 @@ export type MachineCard = {
   mem_used_pct: Readout<number>;
   mem_avail_gb: Readout<number>;
   iowait_pct: Readout<number>;
-  heavy?: Readout<{ used: number; total: number; queued?: number; /** What runs in which slot, and since when. */ jobs?: { slot: number; kind: JobKind; card?: string; since?: string }[] }>;
+  heavy?: Readout<{ used: number; total: number; queued?: number; /** What runs in which slot, and since when. */ jobs?: { slot: number; kind: JobKind; card?: string; repo?: string; since?: string }[]; /** The calls that wait for a slot, the longest wait first. */ waiting?: { kind: JobKind; card?: string; repo?: string; since?: string }[] }>;
   disks: DiskCard[];
   containers?: { group: string; up: Readout<number>; total: Readout<number>; down?: string[] }[];
   worst_disk: Readout<{ mount: string; used_pct: number }>;

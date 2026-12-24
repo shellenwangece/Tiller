@@ -12,7 +12,7 @@ import { drawFigure, TOOL_COLOR, type FigureLook } from './figure.ts';
 import type { SpriteManifest, SpriteMeta } from './sprites/types.ts';
 import { WORLD_CSS } from './css.ts';
 import { MachineRoom, type Job } from './machine-room.ts';
-import { FX_COLOR, type FxKind } from './jobfx.ts';
+import { FX_COLOR, type FxKind, type JobKind } from './jobfx.ts';
 import { tileTexture, wallTexture, wearTexture, texAt, type Tex } from './surface.ts';
 
 export const STAGE_W = 1920;
@@ -50,6 +50,12 @@ export const HOLDER_COLOR: Record<HolderLamp, string> = { ai: '#2f62e0', machine
 /** One AI: who it is (`role`, translated), what it holds, and where that card stands. */
 export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean;/** The whole identity in words (hover, screen readers). */ title: string };
 
+/** A person of a plant that is about to be built anew: the new one goes on from here. */
+export type FigureSnapshot = { w: WorkerInput; x: number; z: number; carry?: string | undefined; /** Its parcel, for one whose card has left the plant. */ crate?: { li: number; s: number; d: number } | undefined };
+
+/** A figure that leaves is gone after this long, also when the page did not draw its walk. */
+const LEAVE_MS = 8000;
+
 export type WorldInput = {
   /**
    * Chips by station id. With several lines a key may name the line ("<line>/<station>"); a bare id is the
@@ -60,8 +66,10 @@ export type WorldInput = {
   items: { id: string; station: string; holder?: HolderLamp; /** Not started yet: no lamp. */ idle?: boolean; /** An alert lit on it: a ring round the crate. */ alert?: AlertLamp }[];
   /** One person per live AI, and nobody else: each stands where its card is, or at its desk. */
   workers?: WorkerInput[];
+  /** Said over a figure whose AI has ended, while it takes its parcel to where the card now stands and leaves. */
+  leaving?: string;
   /** Heavy-job bays of the machine room. */
-  heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[]; /** What the pointer is told over each bay, first bay first, and over a waiting parcel. */ tips?: string[]; queueTip?: string };
+  heavy?: { used: number; total: number; queued?: number; label: string; queue: string; /** What runs in which slot (1 = first bay). */ jobs?: (Job & { slot: number })[]; /** What the pointer is told over each bay, first bay first, and over a waiting parcel. */ tips?: string[]; queueTip?: string; /** The waiting calls, first in line first: each parcel wears its kind's colour and says its own words. */ waiting?: { kind: JobKind; tip?: string }[] };
   /** A release is under way: every runner that is online flickers. */
   releasing?: boolean;
   /** The words the machine room writes under its pictures. */
@@ -136,6 +144,8 @@ export type WorldOptions = {
   assetBase: string;
   /** A person (or its tag) was pressed. */
   onWorker?: (id: string) => void;
+  /** The people of the plant this one replaces (`snapshot()`). */
+  figures?: FigureSnapshot[];
   /** Crates drawn per station at most; the chip still counts all. Default 8. */
   maxCrates?: number;
   onBeacon?: (key: string) => void;
@@ -176,9 +186,10 @@ type Truck = { e: Ent; li: number; si: number; bad: boolean; hx?: number; hz?: n
 /** A building on a lot of the yard: a connected site, a group of services, or the acceptance room. */
 type Fac = { lot: number; kind: 'site' | 'store' | 'tower' | 'office' | 'accept'; units: string[]; e: Ent; pin: Pin | null };
 const STATE_COL: Record<string, string> = { ok: '#35d0a2', warn: '#f2c94c', bad: '#ff5d62', idle: '#9aa3b5' };
-type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number };
+type Crate = { id: string; li: number; s: number; d: number; e: Ent; from?: number; to?: number; t?: number; /** Its card left the plant: it stays until the figure that takes it away has gone. */ gone?: boolean };
 /** An AI's person: where it goes (`path` is what is left of the way) and its tag. */
-type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** The card whose parcel it watches or brings back. */ carry?: string | undefined };
+type Figure = { w: WorkerInput; e: Ent; pin: Pin; to: Vec3; path: Vec3[]; desk?: Ent; seed: number; /** The card whose parcel it watches or brings back. */ carry?: string | undefined; /** Its AI has ended: first it delivers its parcel, then it walks out. */ bye?: { out: boolean; speed: number; until: number } };
+const cardOf = (w: WorkerInput): string | undefined => w.card?.split(' ')[0];
 const TOPH: Record<string, number> = { split: 5, desk: 6.5, rack: 7.5, arm: 8.5, scan: 8.2, lens: 8, chamber: 7.6, finish: 8.8, gate: 7.2 };
 /** Below this many pixels per floor unit the machine room shows names only. */
 const FAR_K = 7;
@@ -906,6 +917,13 @@ export class World {
       this.root.classList.toggle('tw-far', far);
       this.measure = true;
     }
+    const fr = this.o.frame?.();
+    // the legend is never wider than the free stage: a long one (English) wraps instead of running under a panel
+    const wide = fr && !this.o.touch ? `${Math.floor(fr.w / this.ls)}px` : '';
+    if (this.legendPin && this.legendPin.d.style.maxWidth !== wide) {
+      this.legendPin.d.style.maxWidth = wide;
+      this.measure = true;
+    }
     if (this.measure) {
       for (const p of this.pins) {
         p.w = p.d.offsetWidth * this.ls;
@@ -919,7 +937,6 @@ export class World {
     }
     const keepBoxes = this.viewKeep();
     const panels = this.o.avoid?.() ?? [];
-    const fr = this.o.frame?.();
     const right = fr ? Math.min(this.W, fr.x + fr.w) : this.W;
     const placed: { x: number; y: number; w: number; h: number }[] = [];
     const hitAt = (x: number, y: number, w: number, h: number) => [...panels, ...placed].find((q) => x < q.x + q.w + 4 && x + w + 4 > q.x && y < q.y + q.h + 3 && y + h + 3 > q.y);
@@ -1103,10 +1120,20 @@ export class World {
       const L = this.lines[li] as ResolvedLine;
       e.still = !busy.has(k) && input.stations[`${L.id}/${(L.stations[si] as { id: string }).id}`]?.state !== 'running';
     }
+    const staying = new Set((input.workers ?? []).map((w) => w.id));
     for (const [id, c] of this.crates) {
-      if (keep.has(id)) continue;
-      this.ents.splice(this.ents.indexOf(c.e), 1);
-      this.crates.delete(id);
+      if (keep.has(id)) {
+        delete c.gone;
+        continue;
+      }
+      // the figure whose AI ends now still takes it away
+      if ([...this.figures].some(([who, f]) => cardOf(f.w) === id && (f.bye || !staying.has(who)))) {
+        c.gone = true;
+        delete c.e.dot;
+        delete c.e.alert;
+        continue;
+      }
+      this.dropCrate(id);
     }
     // trucks on the release road: one drives to each running step (its bed carries the batch), one stands
     // before each failed step with its hazard lamp on; none when nothing moves on the road
@@ -1375,7 +1402,7 @@ export class World {
       this.setPin(
         this.legendPin,
         g
-          ? `<div><em>${esc(g.lampsLabel)}</em>${g.lamps.map((h) => `<span data-lamp="${esc(h.key)}" role="button" tabindex="0"><i style="background:${esc(h.color)}"></i>${esc(h.label)}${h.n === undefined ? '' : `<b>${h.n}</b>`}</span>`).join('')}${g.racks.length ? `<em class="sep">${esc(g.racksLabel)}</em>` : ''}${g.racks.map((r) => `<span><i class="${r.blink ? 'lg-blink' : ''}" style="background:${esc(r.color)}"></i>${esc(r.label)}</span>`).join('')}</div>${g.jobs?.length ? `<div data-testid="jobs-row"><em>${esc(g.jobsLabel ?? '')}</em>${g.jobs.map((j) => `<span data-job="${j.kind}"><i style="background:${FX_COLOR[j.kind]}"></i>${esc(j.label)}</span>`).join('')}</div>` : ''}${g.places.length ? `<div data-testid="places-row"><em>${esc(g.placesLabel)}</em>${g.places.map((q) => `<span data-place="${esc(q.id)}" data-on="${q.on ? '1' : '0'}"${q.on ? '' : ` title="${esc(q.off)}" style="opacity:.55"`}><i style="background:${esc(q.color)}"></i>${esc(q.label)}</span>`).join('')}</div>` : ''}`
+          ? `<div><em>${esc(g.lampsLabel)}</em>${g.lamps.map((h) => `<span data-lamp="${esc(h.key)}" role="button" tabindex="0"><i style="background:${esc(h.color)}"></i>${esc(h.label)}${h.n === undefined ? '' : `<b>${h.n}</b>`}</span>`).join('')}${g.racks.length ? `<span class="lg-racks"><em class="sep">${esc(g.racksLabel)}</em>${g.racks.map((r) => `<span><i class="${r.blink ? 'lg-blink' : ''}" style="background:${esc(r.color)}"></i>${esc(r.label)}</span>`).join('')}</span>` : ''}</div>${g.jobs?.length ? `<div data-testid="jobs-row"><em>${esc(g.jobsLabel ?? '')}</em>${g.jobs.map((j) => `<span data-job="${j.kind}"><i style="background:${FX_COLOR[j.kind]}"></i>${esc(j.label)}</span>`).join('')}</div>` : ''}${g.places.length ? `<div data-testid="places-row"><em>${esc(g.placesLabel)}</em>${g.places.map((q) => `<span data-place="${esc(q.id)}" data-on="${q.on ? '1' : '0'}"${q.on ? '' : ` title="${esc(q.off)}" style="opacity:.55"`}><i style="background:${esc(q.color)}"></i>${esc(q.label)}</span>`).join('')}</div>` : ''}`
           : '',
       );
     }
@@ -2464,7 +2491,18 @@ export class World {
     let met = 0;
     const rooms = this.o.layout.meetings ?? [];
     const first = !this.figuresSeen;
-    this.figuresSeen ||= !!input.workers?.length;
+    if (first) for (const s of this.o.figures ?? []) this.adopt(s);
+    this.figuresSeen ||= !!input.workers?.length || this.figures.size > 0;
+    const staying = new Set((input.workers ?? []).map((w) => w.id));
+    // a session that is told under a new name (same card, work and tool) is the same person
+    for (const w of input.workers ?? []) {
+      if (!w.card || this.figures.has(w.id)) continue;
+      const old = [...this.figures].find(([id, f]) => !staying.has(id) && !f.bye && f.w.card === w.card && f.w.kind === w.kind && f.w.tool === w.tool);
+      if (!old) continue;
+      this.figures.delete(old[0]);
+      this.figures.set(w.id, old[1]);
+    }
+    for (const f of this.figures.values()) if (f.bye && f.carry) watched.add(f.carry);
     (input.workers ?? []).forEach((w) => {
       keep.add(w.id);
       // an AI in a meeting sits in a meeting room, not at a desk
@@ -2497,29 +2535,16 @@ export class World {
         to = [bay[0] + 1.6 + k * 1.4, 0, bay[2] + 2.4];
       }
       // its tests run: it takes the parcel of its card to the test room and watches it there; one AI per parcel
-      const test = w.testing && w.card && this.crates.has(w.card) ? this.testSpot(this.crates.get(w.card) as Crate) : undefined;
+      const card = cardOf(w);
+      const test = w.testing && card && this.crates.has(card) ? this.testSpot(this.crates.get(card) as Crate) : undefined;
       if (test) to = [test[0] + (tests++ % 4) * 3, 0, test[2]];
-      let f = this.figures.get(w.id);
-      if (!f) {
-        const from = first ? to : home;
-        const e = this.ent('', from[0], 0, from[2], 1, { dyn: true, bias: 0.6 });
-        const pin = this.pin('wk', '', from[0], 0, from[2], 2);
-        const made: Figure = { w, e, pin, to: from, path: [], seed: [...w.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) };
-        e.fn = () => this.drawWorker(made);
-        this.press(pin.d, () => this.o.onWorker?.(made.w.id));
-        this.figures.set(w.id, made);
-        f = made;
-      }
+      const f = this.figures.get(w.id) ?? this.figure(w, first ? to : home);
       f.w = w;
-      if (test && !watched.has(w.card as string)) f.carry = w.card;
-      else if (f.carry && (w.testing || f.carry !== w.card)) this.putBack(f);
+      delete f.bye;
+      if (test && !watched.has(card as string)) f.carry = card;
+      else if (f.carry && (w.testing || f.carry !== card)) this.putBack(f);
       if (f.carry) watched.add(f.carry);
-      if (f.to[0] !== to[0] || f.to[2] !== to[2]) {
-        const aisle = this.o.layout.aisleZ;
-        const far = aisle !== undefined && Math.hypot(to[0] - f.e.x, to[2] - f.e.z) > 12;
-        f.to = to;
-        f.path = far ? [[f.e.x, 0, aisle], [to[0], 0, aisle], to] : [to];
-      }
+      if (f.to[0] !== to[0] || f.to[2] !== to[2]) this.walk(f, to);
       if (slot && i < slots.length) {
         f.desk ??= this.ent('k-desk', slot[0], 0.5, slot[2] - 1.2, 0.42);
         Object.assign(f.desk, { x: slot[0], z: slot[2] - 1.2 });
@@ -2527,21 +2552,122 @@ export class World {
         this.ents.splice(this.ents.indexOf(f.desk), 1);
         delete f.desk;
       }
-      const html = `<i style="background:${w.kind === 'lead' ? '#3e5f8a' : TOOL_COLOR[w.tool]}"></i>${esc(w.role)}${w.kind === 'lead' && !w.card ? '' : `<b>${esc(w.card ?? w.nocard)}</b>`}${w.testing ? `<em>${esc(w.testing)}</em>` : ''}`;
       f.pin.d.className = `wk ${w.state}${w.kind === 'lead' ? ' lead' : w.card ? '' : ' nocard'}`;
       f.pin.d.title = w.title;
       f.pin.d.setAttribute('aria-label', w.title);
       f.pin.d.dataset.worker = w.id;
-      this.setPin(f.pin, html);
+      this.setPin(f.pin, this.tagOf(w));
     });
-    for (const [id, f] of this.figures) {
-      if (keep.has(id)) continue;
-      this.putBack(f);
-      this.ents.splice(this.ents.indexOf(f.e), 1);
-      if (f.desk) this.ents.splice(this.ents.indexOf(f.desk), 1);
-      this.unpin(f.pin);
-      this.figures.delete(id);
+    for (const [id, f] of this.figures) if (!keep.has(id) && !f.bye) this.dismiss(id, f, input.leaving);
+  }
+
+  private figure(w: WorkerInput, from: Vec3): Figure {
+    const e = this.ent('', from[0], 0, from[2], 1, { dyn: true, bias: 0.6 });
+    const pin = this.pin('wk', '', from[0], 0, from[2], 2);
+    const made: Figure = { w, e, pin, to: from, path: [], seed: [...w.id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) };
+    e.fn = () => this.drawWorker(made);
+    this.press(pin.d, () => this.o.onWorker?.(made.w.id));
+    this.figures.set(w.id, made);
+    return made;
+  }
+
+  /** A person of the plant before this one, where it was; its parcel comes back with it when its card has gone since. */
+  private adopt(s: FigureSnapshot): void {
+    const f = this.figure(s.w, [s.x, 0, s.z]);
+    this.setPin(f.pin, this.tagOf(s.w));
+    f.pin.d.title = s.w.title;
+    f.pin.d.setAttribute('aria-label', s.w.title);
+    f.carry = s.carry;
+    const card = cardOf(s.w);
+    if (!card || this.crates.has(card) || !s.crate || !this.lines[s.crate.li]) return;
+    const c: Crate = { id: card, ...s.crate, gone: true, e: this.ent((this.lines[s.crate.li] as ResolvedLine).crate ?? 'crate0', 0, 0, 0, 1, { dyn: true, bias: 0.4 }) };
+    this.crates.set(card, c);
+    this.setD(c, c.d);
+  }
+
+  /** Who is where, for the plant that is built after this one. A figure already on its way out is not handed on. */
+  snapshot(): FigureSnapshot[] {
+    return [...this.figures.values()].filter((f) => !f.bye).map((f) => {
+      const c = this.crates.get(cardOf(f.w) ?? '');
+      return { w: f.w, x: f.e.x, z: f.e.z, carry: f.carry, crate: c && { li: c.li, s: c.s, d: c.d } };
+    });
+  }
+
+  private tagOf(w: WorkerInput, doing = w.testing): string {
+    return `<i style="background:${w.kind === 'lead' ? '#3e5f8a' : TOOL_COLOR[w.tool]}"></i>${esc(w.role)}${w.kind === 'lead' && !w.card ? '' : `<b>${esc(w.card ?? w.nocard)}</b>`}${doing ? `<em>${esc(doing)}</em>` : ''}`;
+  }
+
+  private walk(f: Figure, to: Vec3): void {
+    const aisle = this.o.layout.aisleZ;
+    const far = aisle !== undefined && Math.hypot(to[0] - f.e.x, to[2] - f.e.z) > 12;
+    f.to = to;
+    f.path = far ? [[f.e.x, 0, aisle], [to[0], 0, aisle], to] : [to];
+  }
+
+  /**
+   * Its AI has ended: it takes the parcel of its card to where the card now stands (a card that left the plant: to the end
+   * of its line), puts it down and walks out. With no parcel it only walks out; with reduced motion it is gone at once.
+   */
+  private dismiss(id: string, f: Figure, leaving: string | undefined): void {
+    if (f.desk) this.ents.splice(this.ents.indexOf(f.desk), 1);
+    delete f.desk;
+    const card = cardOf(f.w);
+    const c = card && f.w.kind !== 'lead' && !f.w.meeting ? this.crates.get(card) : undefined;
+    // one parcel, one pair of hands
+    const taken = c && [...this.figures.values()].some((x) => x !== f && x.carry === c.id);
+    if (this.reduce) return this.removeFigure(id, f);
+    f.bye = { out: false, speed: 9, until: performance.now() + LEAVE_MS };
+    this.setPin(f.pin, this.tagOf(f.w, leaving));
+    if (!c || taken) return this.walkOut(f);
+    f.carry = c.id;
+    const L = this.lines[c.li] as ResolvedLine;
+    const p = along(L, c.gone ? this.slotD(c.li, L.stations.length - 1, 0) : (c.to ?? c.d));
+    this.walk(f, [p[0], 0, p[2] + 1.4]);
+    this.hurry(f);
+  }
+
+  private walkOut(f: Figure): void {
+    const bye = f.bye as NonNullable<Figure['bye']>;
+    bye.out = true;
+    const z = this.o.layout.aisleZ ?? f.e.z + 10;
+    f.path = [[f.e.x, 0, z], [f.e.x - 8, 0, z]];
+    f.to = f.path[1] as Vec3;
+    this.hurry(f);
+  }
+
+  /** A long way is walked faster: the whole of it takes a few seconds at most. */
+  private hurry(f: Figure): void {
+    let at: Vec3 = [f.e.x, 0, f.e.z];
+    let long = 0;
+    for (const q of f.path) {
+      long += Math.hypot(q[0] - at[0], q[2] - at[2]);
+      at = q;
     }
+    (f.bye as NonNullable<Figure['bye']>).speed = Math.max(9, long / 3);
+  }
+
+  /** The next leg of a figure that leaves, once it has walked the one before. */
+  private leave(id: string, f: Figure): void {
+    if (!f.bye || (f.path.length && performance.now() < f.bye.until)) return;
+    if (f.bye.out || performance.now() >= f.bye.until) return this.removeFigure(id, f);
+    this.putBack(f);
+    this.walkOut(f);
+  }
+
+  private removeFigure(id: string, f: Figure): void {
+    this.putBack(f);
+    this.ents.splice(this.ents.indexOf(f.e), 1);
+    this.unpin(f.pin);
+    this.figures.delete(id);
+    const card = cardOf(f.w);
+    if (card && this.crates.get(card)?.gone && ![...this.figures.values()].some((x) => cardOf(x.w) === card && x.bye)) this.dropCrate(card);
+  }
+
+  private dropCrate(id: string): void {
+    const c = this.crates.get(id);
+    if (!c) return;
+    this.ents.splice(this.ents.indexOf(c.e), 1);
+    this.crates.delete(id);
   }
 
   /** Where tests are watched: before the test room of the yard, else at the test station of the parcel's line. */
@@ -2566,7 +2692,7 @@ export class World {
     const c = f.carry ? this.crates.get(f.carry) : undefined;
     if (!c) return;
     const walks = f.path.length > 0;
-    if (!walks && !f.w.testing) return this.putBack(f);
+    if (!walks && !f.w.testing && !f.bye) return this.putBack(f);
     Object.assign(c.e, walks ? { x: f.e.x + 0.3, y: f.e.y + 1.5, z: f.e.z + 0.5 } : { x: f.e.x + 1.6, y: f.e.y + 0.9, z: f.e.z });
   }
 
@@ -2577,7 +2703,7 @@ export class World {
       Object.assign(e, { x: f.to[0], z: f.to[2] });
       f.path = [];
     }
-    let way = 9 * dt;
+    let way = (f.bye?.speed ?? 9) * dt;
     while (way > 0 && f.path.length) {
       const q = f.path[0] as Vec3;
       const d = Math.hypot(q[0] - e.x, q[2] - e.z);
@@ -2774,10 +2900,10 @@ export class World {
    * stands where the last frame put it, and nothing changed since. The next frame places the labels before it paints, so an
    * unplaced label is never on screen, but who reads their boxes between two frames must wait for this.
    */
-  stats(): { frames: number; placed: boolean; calls: number; fps: number; crates: number; /** Figures: one per AI. */ workers: number; /** Figures of workers that run now (the coordinator not counted). */ working: number; benches: number; rooms: number; lamps: string[]; bays: number; lit: number; walkers: number; trucks: number; buildings: number; /** Seconds since the rocket left, while one is in the air. */ flight?: number; /** The pictures the machine room shows now. */ fx: string[] } {
+  stats(): { frames: number; placed: boolean; calls: number; fps: number; crates: number; /** Figures: one per AI. */ workers: number; /** Figures of AIs that have ended and are on their way out. */ leaving: number; /** Figures of workers that run now (the coordinator not counted). */ working: number; benches: number; rooms: number; lamps: string[]; bays: number; lit: number; walkers: number; trucks: number; buildings: number; /** Seconds since the rocket left, while one is in the air. */ flight?: number; /** The pictures the machine room shows now. */ fx: string[] } {
     const lamps = [...new Set([...this.crates.values()].map((c) => c.e.dot).filter((d): d is string => !!d))].sort();
     const rooms = [...this.meetPins.values()].filter((p) => p.d.style.display !== 'none').length;
-    return { frames: this.frameCount, placed: this.frameCount > 0 && !(this.camDirty || this.pinsDirty || this.measure), calls: this.lastCalls, fps: Math.round(this.fpsNow), crates: this.crates.size, workers: this.figures.size, working: [...this.figures.values()].filter((f) => f.w.state === 'work' && f.w.kind !== 'lead').length, benches: [...this.figures.values()].filter((f) => f.desk).length, rooms, lamps, bays: this.bays.length, lit: Math.min(this.bayUsed, this.bays.length), walkers: [...this.figures.values()].filter((f) => f.path.length).length, trucks: this.trucks.length, buildings: this.facs.size, fx: this.room.shown(), ...(this.campus.flying() === undefined ? {} : { flight: this.campus.flying() as number }) };
+    return { frames: this.frameCount, placed: this.frameCount > 0 && !(this.camDirty || this.pinsDirty || this.measure), calls: this.lastCalls, fps: Math.round(this.fpsNow), crates: this.crates.size, workers: [...this.figures.values()].filter((f) => !f.bye).length, leaving: [...this.figures.values()].filter((f) => f.bye).length, working: [...this.figures.values()].filter((f) => !f.bye && f.w.state === 'work' && f.w.kind !== 'lead').length, benches: [...this.figures.values()].filter((f) => f.desk).length, rooms, lamps, bays: this.bays.length, lit: Math.min(this.bayUsed, this.bays.length), walkers: [...this.figures.values()].filter((f) => f.path.length).length, trucks: this.trucks.length, buildings: this.facs.size, fx: this.room.shown(), ...(this.campus.flying() === undefined ? {} : { flight: this.campus.flying() as number }) };
   }
 
   ring(x: number, y: number, z: number, r: number, col: string, w: number, a: number): void {
@@ -2849,9 +2975,10 @@ export class World {
       this.ring(p[0], 0.6, p[2], 3 + k * 3, '#2f62e0', 2.5, 0.9 * (1 - k));
     }
     for (const t of this.trucks) this.placeTruck(t);
-    for (const f of this.figures.values()) {
+    for (const [id, f] of this.figures) {
       this.placeFigure(f, this.reduce ? 0 : dt);
       this.placeCarried(f);
+      this.leave(id, f);
     }
     if (!this.reduce) this.lineAct.forEach((n, li) => (this.lineT[li] = (this.lineT[li] ?? 0) + (n ? dt * Math.min(1.6, 0.6 + 0.25 * n) : 0)));
     const depth = (e: Ent) => e.x * this.SIN + e.z * this.COS + (e.bias ?? 0);

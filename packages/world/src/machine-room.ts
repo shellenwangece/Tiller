@@ -19,7 +19,7 @@ const SLIDE = 1.4;
 export class MachineRoom {
   private units: Unit[] = [];
   private readonly parcels = new Map<string, Parcel>();
-  private queued: { at: Vec3; n: number; tip?: string } | null = null;
+  private queued: { at: Vec3; n: number; tip?: string; each: { kind: JobKind; tip?: string }[] } | null = null;
   private words: Partial<Record<FxKind, string>> = {};
   private bays: { at: Vec3; tip: string }[] = [];
   private slots: Vec3[] = [];
@@ -66,7 +66,7 @@ export class MachineRoom {
       if (r.state === 'busy') parcels.set(`rack:${r.id}`, { kind: r.job ?? 'unknown', ...(r.card ? { card: r.card } : {}), ...tip, to: { x: e.x, y: 0.9, z: e.z + 2.4 } });
     }
     this.units = units;
-    this.queued = input.heavy?.queued && bays[0] ? { at: bays[0], n: input.heavy.queued, ...(input.heavy.queueTip ? { tip: input.heavy.queueTip } : {}) } : null;
+    this.queued = input.heavy?.queued && bays[0] ? { at: bays[0], n: input.heavy.queued, each: input.heavy.waiting ?? [], ...(input.heavy.queueTip ? { tip: input.heavy.queueTip } : {}) } : null;
 
     const t = this.w.t;
     for (const [key, p] of parcels) {
@@ -143,11 +143,14 @@ export class MachineRoom {
       hit(x, y + 0.4, z, 1.6, 1.6, p.tip);
     }
     if (this.queued) {
-      const { at, n, tip } = this.queued;
-      for (let i = 0; i < Math.min(6, n); i++) {
-        const x = at[0] - 3 - i * 1.3;
-        this.crate(x, 0.5 + Math.abs(Math.sin(t * 2 - i * 0.6)) * 0.15, at[2] + 0.6, '#f2c94c');
-        hit(x, 0.9, at[2] + 0.6, 1.3, 1.4, tip);
+      const { at, n, tip, each } = this.queued;
+      for (let i = 0; i < Math.min(7, n); i++) {
+        // two abreast, left of the first bay and back from it: further out the list of running jobs lies over them
+        const x = at[0] - 1.6 - (i % 2) * 1.4;
+        const z = at[2] + 0.6 - Math.floor(i / 2) * 1.6;
+        const one = each[i];
+        this.crate(x, 0.5 + Math.abs(Math.sin(t * 2 - i * 0.6)) * 0.15, z, one && one.kind !== 'unknown' ? FX_COLOR[one.kind] : '#f2c94c');
+        hit(x, 0.9, z, 1.3, 1.4, one?.tip ?? tip);
       }
     }
     const badges: { k: Kind; x: number; y: number; size: number; wide: number; high: number; text: string }[] = [];

@@ -46,12 +46,7 @@ export function makeState(env: Env): Part {
   }
   function accuracyOf(project: string): ReturnType<Check['accuracy']> {
     const find = projectFinder(log, env.settings);
-    const a = check.accuracy();
-    return a && { ...a, days: a.days.map((d) => {
-      if (!d.wrong) return d;
-      const rows = d.wrong.rows.filter((r) => find(r.card) === project);
-      return { ...d, wrong: { n: rows.length, rows }, miss: { ...d.miss, wrong: rows.length > 0 } };
-    }) };
+    return check.accuracy((card) => find(card) === project);
   }
 
   function metrics(of: Cards, project?: string) {

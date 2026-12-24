@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import type { AgentsView, TicketView } from '@tiller/ui/views';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
@@ -79,7 +80,8 @@ describe('how many may work', () => {
   });
 
   test('a card that lacks only the line that says when it is done is seen beside a free place, with a draft', slow, async () => {
-    s = await standIn(makeTemp('factory-room-'));
+    // within its first minute: the person may still write the line
+    s = await standIn(makeTemp('factory-room-'), { rest_ms: 60_000 });
     s.card('A-1', 'tool', { verify: '', title: 'Fix the print button', text: 'it crashes' });
     s.card('A-2', 'tool', { verify: '', title: 'Shop hours guide', text: 'last year is in it' });
     s.card('A-3', 'tool', { verify: '', title: 'an idea', text: '' });
@@ -92,6 +94,51 @@ describe('how many may work', () => {
     expect(idleNow({ log: s.log, settings: s.settings, effects: { mode: 'live' } as Effects })).toEqual({ idle: false, free: 3, ready: 0, lines: 2 });
     s.card('A-5', 'tool');
     expect(idleNow({ log: s.log, settings: s.settings, effects: { mode: 'live' } as Effects })).toEqual({ idle: true, free: 3, ready: 1 });
+  });
+
+  test('after a minute without the line Tiller writes the drafted one, marked, and starts the card; a note stays', slow, async () => {
+    s = await standIn(makeTemp('factory-room-'), { rest_ms: 60_000 });
+    s.plan('build', HANG);
+    s.card('A-1', 'tool', { verify: '', title: 'Fix the print; $ button', text: 'it crashes' });
+    s.card('A-2', 'tool', { verify: '', title: 'my own', text: 'x', intent: 'note' });
+    await s.work().dispatcher.round();
+    expect(s.leases('A-1')).toEqual([]);
+    s.clock.ahead = 61_000;
+    await s.work().dispatcher.round();
+    expect(s.leases('A-1')).toEqual(['A-1.1 build open']);
+    expect(s.log.one(`SELECT verify FROM card WHERE card = 'A-1'`)?.verify).toBe('Fix the print button: the failure no longer happens, a test covers it and checks are green. (drafted by Tiller)');
+    expect(s.leases('A-2')).toEqual([]);
+    for (const l of s.work().attempts.open()) await s.work().attempts.stop(l.attempt, 'person');
+  });
+
+  test('a worktree that takes long to prepare does not keep the other places empty', slow, async () => {
+    const root = makeTemp('factory-room-');
+    s = await standIn(root, { hold_ms: 50 });
+    s.plan('build', HANG);
+    const go = `${root}/go`;
+    const web = s.settings.repos[1] as (typeof s.settings.repos)[number];
+    web.prepare = `while [ -d '${root}' ] && [ ! -f '${go}' ]; do sleep 0.1; done`;
+    s.card('A-1', 'web');
+    await s.work().dispatcher.round();
+    s.card('A-2', 'tool');
+    await s.work().dispatcher.round();
+    await s.until('the other card started', () => s.leases('A-2').length === 1);
+    expect(s.leases('A-1')).toHaveLength(1);
+    writeFileSync(go, '');
+    await s.until('both work', () => s.log.events('effect').filter((e) => e.ref?.endsWith(':start') && e.data.phase === 'done').length === 2);
+    for (const l of s.work().attempts.open()) await s.work().attempts.stop(l.attempt, 'person');
+  });
+
+  test('a place that no tool has a session for is not an empty one', slow, async () => {
+    s = await standIn(makeTemp('factory-room-'));
+    s.plan('build', HANG);
+    s.settings.tools[0] = { ...(s.settings.tools[0] as (typeof s.settings.tools)[number]), at_once: 1 };
+    s.card('A-1', 'tool');
+    s.card('A-2', 'tool');
+    await s.work().dispatcher.round();
+    expect(idleNow({ log: s.log, settings: s.settings, effects: { mode: 'live' } as Effects })).toEqual({ idle: false, free: 0, ready: 1 });
+    expect(s.log.events('reading', { ref: ROOM_REF }).at(-1)?.data.value).toMatchObject({ idle: false });
+    for (const l of s.work().attempts.open()) await s.work().attempts.stop(l.attempt, 'person');
   });
 
   test('a setting that is missing is no failed try, and says what to do', slow, async () => {

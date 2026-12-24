@@ -341,6 +341,78 @@ describe('an alert is lit when its witness says yes, and only then', () => {
   });
 });
 
+describe('not right after it was dealt with', () => {
+  /** A time to look again that passed an hour ago: stuck, unless somebody has just seen to it. */
+  const due = (): F => {
+    const f = factory();
+    f.card('A-1');
+    f.put(-180, { kind: 'wait', card: 'A-1', data: { by: 'coordinator', check_at: f.at(-120) } });
+    return f;
+  };
+
+  test.each<[string, EventIn]>([
+    ['its text was changed', { kind: 'field', card: 'A-1', ref: 'text', data: { value: 'blue', by: 'coordinator' } }],
+    ['it was sent back', { kind: 'sent_back', card: 'A-1', data: { by: 'person', reason: 'again' } }],
+    ['words were left for its worker', { kind: 'told', card: 'A-1', ref: 't', data: { by: 'coordinator', text: 'blue' } }],
+  ])('%s: quiet for half an hour, then the alert if nothing came of it', async (_name, done) => {
+    const f = due();
+    f.put(-1, done);
+    await f.go(0);
+    await f.go(28);
+    expect(f.codes()).toEqual([]);
+    await f.go(90);
+    expect(f.codes()).toEqual(['card-stuck@item:A-1']);
+  });
+
+  test('commits that wait in no merge: the hour is counted from the end of the last run', async () => {
+    const f = factory({ [`pull:${WEB}:a-1-2`]: [] });
+    f.card('A-1');
+    f.put(-300, pull('merged'), { kind: 'arrived', ref: 'staging', data: { repo: WEB, merge: sha('b'), build: sha('c') } }, { kind: 'branch', ref: `${WEB}:a-1-2`, data: { repo: WEB, head: sha('e'), unmerged: true, cards: ['A-1'] } });
+    f.put(-90, { kind: 'lease', card: 'A-1', ref: 'w', data: { role: 'build', by: 'tiller' } });
+    f.put(-1, { kind: 'lease_end', card: 'A-1', ref: 'w', data: { how: 'interrupted' } });
+    await f.go(0);
+    expect(f.codes()).not.toContain(`line-stuck@branch:${WEB}:a-1-2`);
+    await f.go(60);
+    expect(f.codes()).toContain(`line-stuck@branch:${WEB}:a-1-2`);
+  });
+});
+
+describe('not from what was read before a start', () => {
+  const SOURCE = `github:${WEB}`;
+  const restarted = (): F => {
+    const f = factory();
+    f.card('A-1');
+    f.put(-150, pull('open'));
+    f.seen(SOURCE, -20, true, 0, -20);
+    f.put(0, { kind: 'self', ref: 'start', data: {} });
+    return f;
+  };
+  const lines = (f: F): string[] => f.codes().filter((c) => !c.startsWith('tiller-sick'));
+
+  test('a pull request that was merged meanwhile raises no alert', async () => {
+    const f = restarted();
+    await f.go(0);
+    expect([lines(f), f.asks]).toEqual([[], []]);
+    f.put(1, pull('merged'), { kind: 'arrived', ref: 'staging', data: { repo: WEB, merge: sha('b'), build: sha('c') } });
+    f.seen(SOURCE, 1, true, 0, 1);
+    await f.go(2);
+    expect(lines(f)).toEqual([]);
+  });
+
+  test.each([['answered again', 1], ['gave no answer for ten minutes', 11]] as const)('one that is still open is named once the source %s', async (what, min) => {
+    const f = factory({ [`pull:${WEB}#1`]: [] });
+    f.card('A-1');
+    f.put(-150, pull('open'));
+    f.seen(SOURCE, -20, true, 0, -20);
+    f.put(0, { kind: 'self', ref: 'start', data: {} });
+    await f.go(0);
+    expect(lines(f)).toEqual([]);
+    if (what === 'answered again') f.seen(SOURCE, min, true, 0, min);
+    await f.go(min);
+    expect(lines(f)).toEqual([`line-stuck@pr:${WEB}#1`]);
+  });
+});
+
 describe('a card that waits for the coordinator', () => {
   const ID = 'card-stuck@item:A-1';
   /** A worker stopped with a question at noon. */

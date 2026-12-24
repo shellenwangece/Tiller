@@ -219,6 +219,34 @@ test('a linked pull request nobody ever saw is asked for, as long as its card is
   expect(f.log.one(`SELECT state FROM card WHERE card = 'A-1'`)?.state).toBe('to_verify');
 });
 
+test('a day GitHub did not answer for is not known, and the next round asks for what is left', async () => {
+  const f = factory(...card('A-1'), ...card('A-2'), [-50, pull('A-1', 'open')], [-50, pull('A-2', 'open')]);
+  const asked: string[] = [];
+  const down = new Set([`pull:${WEB}#1`, `pull:${WEB}#2`]);
+  Object.assign(f.env.outside, { alive: () => true, ask: async (source: string) => {
+    asked.push(source);
+    if (down.has(source)) throw new Error('no answer');
+    const id = `A-${source.at(-1)}`;
+    f.log.append({ ...pull(id, 'merged'), at: at(-30) });
+    return { source, asked_at: '', answered_at: f.env.clock.now(), late_ms: 0, ok: true, events: [] };
+  } });
+  const round = async (min: number): Promise<number | undefined> => {
+    f.later(min);
+    await f.part.rounds?.find((r) => r.name === 'check')?.run();
+    return f.view('cockpit.accuracy')?.days.at(-1)?.wrong?.n;
+  };
+  expect(await round(0)).toBeUndefined();
+  expect(f.view('check')?.at).toBeUndefined();
+  down.delete(`pull:${WEB}#1`);
+  // one of two answered: what it found wrong is told, the day is not done
+  expect(await round(30)).toBe(1);
+  down.clear();
+  expect(await round(60)).toBe(2);
+  asked.length = 0;
+  expect(await round(90)).toBe(2);
+  expect(asked).toEqual([]);
+});
+
 test('the page says when the next day is measured', async () => {
   const f = factory(...card('A-1'));
   Object.assign(f.env.outside, { alive: () => true });

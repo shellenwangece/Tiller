@@ -2,7 +2,8 @@
 // What stands where comes from the same facts as on the cockpit; this file only puts the page's words on it. Pure.
 import { BENCH_CAP, HOLDER_COLOR, multiLineLayout, toolOf, type HolderLamp, type Layout, type WorldInput } from '@tiller/world';
 import { bayIds } from '../room/bays.ts';
-import { bayTips, fanTip, fxWords, jobTip, queueTip, rackTip, slotHead } from '../room/jobs.ts';
+import { deskOf } from '../room/desk.ts';
+import { bayTips, fanTip, fxWords, jobTip, queueTip, rackTip, slotHead, waitTips } from '../room/jobs.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { T } from './parts.tsx';
 import type { RoView, RoWorker } from './view.ts';
@@ -58,6 +59,12 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   const auto = v.versions?.auto ? v.versions : undefined;
   const stations: WorldInput['stations'] = {};
   const at = new Map(v.items.map((i) => [i.key, `${i.line}/${i.station}`]));
+  // a verifier stands at the acceptance desk of its card's line
+  const atDesk = (station: string): string => {
+    const line = station.split('/')[0] as string;
+    const desk = deskOf(v.lines.find((l) => l.id === line)?.stations ?? []);
+    return desk ? `${line}/${desk}` : station;
+  };
   const waiting = new Map<string, number>();
   for (const l of layout.lines) {
     // the release road carries the main line's release steps
@@ -108,6 +115,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     racks: v.runners.rows.map((r) => ({ id: r.name, host: r.host, name: short(r.name), state: !r.online ? 'off' : r.busy ? 'busy' : 'idle', ...(r.what ? { job: r.what } : {}), ...(r.card ? { card: r.card } : {}), tip: rackTip(t, now, r) })),
     ...(v.release.steps.some((s) => s.state === 'running' && !gates.has(s.id)) ? { releasing: true } : {}),
     fxWords: fxWords(t),
+    leaving: t('交活'),
     workers: workerIds(v.workers).map(([id, w]) => {
       const role = t(roleOf(w));
       const card = w.lead ? t('在线') : w.cards.join(' ');
@@ -118,7 +126,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
         tool: toolOf(w.tool ?? ''),
         state: w.state === 'running' ? ('work' as const) : w.state === 'stalled' ? ('stalled' as const) : w.state === 'lost' ? ('lost' as const) : ('wait' as const),
         ...(card ? { card } : {}),
-        ...(!w.lead && w.cards[0] && at.has(w.cards[0]) ? { station: at.get(w.cards[0]) as string } : {}),
+        ...(!w.lead && w.cards[0] && at.has(w.cards[0]) ? { station: w.review ? atDesk(at.get(w.cards[0]) as string) : (at.get(w.cards[0]) as string) } : {}),
         ...(w.testing ? { testing: t('跑测试') } : {}),
         nocard: t('没挂卡'),
         title: [role, w.tool, w.model, card || t('没挂卡')].filter(Boolean).join(' · '),
@@ -132,6 +140,6 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     waiting: gate?.waiting ?? 0,
     ...(gate ? { tray: { title: '', batch: [...Array.from({ length: gate.waiting }, (_, i) => ({ key: `w${i}`, ok: true })), ...Array.from({ length: gate.held }, (_, i) => ({ key: `h${i}`, ok: false }))], outside: [], outsideLabel: '' }, ...(gate.waiting ? { cage: { waits: !auto, label: `${t(auto ? '待上线' : '待放行')} ${gate.waiting}`, ...(gate.since ? { since: span(gate.since, v.at, t) } : {}) } } : {}) } : {}),
     ...(v.release.landed ? { launch: { id: `${v.release.landed.version}@${v.release.landed.at}`, ago_s: Math.max(0, (Date.parse(v.at) - Date.parse(v.release.landed.at)) / 1000) }, landed: Date.parse(v.at) - Date.parse(v.release.landed.at) < 3_600_000 ? v.release.landed.cards : 0 } : {}),
-    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: heavy.queued ? `${t('排队')} ${heavy.queued}` : '' } } : {}),
+    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: heavy.queued ? `${t('排队')} ${heavy.queued}` : '' } } : {}),
   };
 }

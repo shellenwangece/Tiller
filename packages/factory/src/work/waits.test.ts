@@ -67,7 +67,8 @@ test('a wait on a time holds both until then, and "none" only with a time; clear
 
 test.each([['a person', { person: 'designer' }], ['a card', { cards: ['A-9'] }], ['nothing at all', {}], ['nothing, with a note', { note: 'later', cards: [] }]])('a wait on %s holds both, whatever the time, until it ends', slow, async (_name, data) => {
   await two();
-  s.card('A-9', 'tool', { verify: '' });
+  // a card without a text never starts by itself
+  s.card('A-9', 'tool', { verify: '', text: '' });
   s.log.append(...CARDS.map((card): EventIn => ({ kind: 'wait', card, data: { by: 'person', ...data } })));
   s.clock.ahead = 100 * HOUR;
   expect(await started()).toEqual([]);

@@ -5,10 +5,15 @@ import type { Workers } from './attempts.ts';
 import type { Role } from './claude.ts';
 import type { Refusal } from './place.ts';
 import { needsLine } from '../state/done-when.ts';
+import { seatsFree } from '../state/idle.ts';
 import { PASSES } from '../front/questions.ts';
 
 /** After an end or a refused start the card rests, so that what it left arrives first and the place goes to the next one. */
 export const REST_MS = 60_000;
+/** A round waits this long for its starts. A worktree that takes minutes to prepare must not leave the other places empty. */
+const HOLD_MS = 10_000;
+/** Says in the card itself that nobody but Tiller wrote the line. */
+export const DRAFTED = '(drafted by Tiller)';
 /** The same run is asked to go again this often; then somebody has to look at the machines. */
 const REPEATS = 3;
 
@@ -16,8 +21,10 @@ export type Next = { card: string; role: Role; why?: Refusal };
 
 export class Dispatcher {
   private readonly tried = new Map<string, number>();
+  /** Starts that have not come to an end yet. */
+  private readonly going = new Set<string>();
 
-  constructor(private readonly d: { log: Log; effects: Effects; settings: Settings; workers: Workers; machine: () => Machine; now: () => string; uptime: () => number; rest_ms: number; fault(where: string, error: unknown): void }) {}
+  constructor(private readonly d: { log: Log; effects: Effects; settings: Settings; workers: Workers; machine: () => Machine; now: () => string; uptime: () => number; rest_ms: number; hold_ms?: number; fault(where: string, error: unknown): void }) {}
 
   room(): Room {
     return roomFor(this.d.log, this.d.settings, this.d.machine(), this.d.now());
@@ -52,18 +59,60 @@ export class Dispatcher {
     this.passed();
     this.redispatch();
     const room = this.room();
-    const next = this.next();
-    const starts = next.filter((n) => !n.why).slice(0, room.free);
-    await Promise.all(starts.map(async ({ card, role }) => {
-      try {
-        if (!(await this.d.workers.start(card, role))) this.tried.set(card, this.d.uptime());
-      } catch (e) {
-        this.tried.set(card, this.d.uptime());
-        this.d.fault(`start:${card}`, e);
-      }
-    }));
+    let next = this.waiting();
+    const free = this.places(room.free);
+    if (this.draft(free - next.filter((n) => !n.why).length)) next = this.waiting();
+    const starts = next.filter((n) => !n.why).slice(0, free);
+    await this.held(starts.map((n) => this.launch(n)));
     // only a start, tried or done, has changed the queue and the room: else both are still what they were
-    this.record(room.blocks, starts.length ? { next: this.next(), free: this.room().free } : { next, free: room.free });
+    this.record(room.blocks, starts.length ? { next: this.waiting(), free: this.places(this.room().free) } : { next, free });
+  }
+
+  /** The queue without the cards a start is under way for. */
+  private waiting(): Next[] {
+    return this.next().filter((n) => !this.going.has(n.card));
+  }
+
+  /** A start that has no lease yet holds its place all the same. */
+  private places(free: number): number {
+    const unleased = [...this.going].filter((card) => !this.d.log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card));
+    return Math.max(0, free - unleased.length);
+  }
+
+  private async launch({ card, role }: Next): Promise<void> {
+    this.going.add(card);
+    try {
+      if (!(await this.d.workers.start(card, role))) this.tried.set(card, this.d.uptime());
+    } catch (e) {
+      this.tried.set(card, this.d.uptime());
+      this.d.fault(`start:${card}`, e);
+    } finally {
+      this.going.delete(card);
+    }
+  }
+
+  private async held(starts: Promise<void>[]): Promise<void> {
+    if (!starts.length) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all(starts), new Promise<void>((done) => (timer = setTimeout(done, this.d.hold_ms ?? HOLD_MS)))]);
+    clearTimeout(timer);
+  }
+
+  /**
+   * A place would stay empty beside cards that lack only the line that says when they are done: Tiller writes the drafted one,
+   * marked as such, and the card starts. Not at once: whoever made the card has a minute to write the line. A note is the
+   * person's own work and is never drafted for.
+   */
+  private draft(spare: number): boolean {
+    const { log, settings, effects } = this.d;
+    if (spare <= 0 || effects.mode !== 'live' || seatsFree(log, settings) <= 0) return false;
+    const now = Date.parse(this.d.now());
+    const only = settings.drive.only;
+    const lines = needsLine(log)
+      .filter((l) => (!only || only.includes(l.item)) && now - Date.parse(l.since) >= this.d.rest_ms && !log.one(`SELECT 1 AS yes FROM field WHERE card = ? AND name = 'intent' AND value = 'note'`, l.item))
+      .slice(0, spare);
+    for (const l of lines) log.append({ kind: 'field', card: l.item, ref: 'verify', data: { value: `${l.draft} ${DRAFTED}`, by: 'tiller' } });
+    return lines.length > 0;
   }
 
   /**
@@ -75,7 +124,7 @@ export class Dispatcher {
     const last = log.latest('reading', { ref: ROOM_REF })?.data.value as (RoomValue & { idle?: boolean }) | undefined;
     // a card that rests for a minute is on its way; one that lacks only its line holds a free place too, and must be seen
     const waits = now.next.some((n) => n.why?.code !== 'rests') || needsLine(log).length > 0;
-    const idle = now.free > 0 && waits;
+    const idle = now.free > 0 && waits && seatsFree(log, this.d.settings) > 0;
     const kinds = (b: Room['blocks']): string => b.map((x) => x.kind).join();
     if (last && kinds(last.blocks) === kinds(blocks) && last.idle === idle) return;
     log.append({ kind: 'reading', ref: ROOM_REF, data: { ok: true, value: { blocks, idle } } });

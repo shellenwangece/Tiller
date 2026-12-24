@@ -2,7 +2,7 @@
 // release journey): a title, a row of numbers, then a list. The numbers are the daemon's; this file formats them.
 import type { AgentsView, CockpitView, FlowLine, Holder, MachineCard, MachinesView, SessionRow, StationStats } from '../views.ts';
 import { agentName, stateText, stepText } from '../agents/Agents.tsx';
-import { fxWords, ranFor } from '../room/jobs.ts';
+import { fxWords, ranFor, waitedFor } from '../room/jobs.ts';
 import { aiOn, ROLE } from '../room/who.ts';
 import { FX_COLOR } from '@tiller/world';
 import { Readout } from '../readout/Readout.tsx';
@@ -226,6 +226,8 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
     const local = p.machines?.machines.find((x) => x.name === p.machines?.local) ?? p.machines?.machines[0];
     title = t('重任务位');
     const jobs = local?.heavy && known(local.heavy) ? (local.heavy.v.jobs ?? []) : [];
+    const waiting = local?.heavy && known(local.heavy) ? (local.heavy.v.waiting ?? []) : [];
+    const what = (j: { kind: keyof ReturnType<typeof fxWords>; card?: string; repo?: string }) => [fxWords(t)[j.kind], j.card ?? `${t('卡')}: ${t('看不出')}`, j.repo].filter(Boolean).join(' · ');
     body = (
       <>
         <div className="dnums">
@@ -240,13 +242,31 @@ export function Drawer(p: { t: T; now: number; of: DrawerOf; ck?: CockpitView; l
               <button disabled={!j.card} onClick={() => j.card && p.openTicket(j.card)}>
                 <i style={{ background: FX_COLOR[j.kind] }} />
                 <b>{j.slot}</b>
-                <span>{`${fxWords(t)[j.kind]} · ${j.card ?? `${t('卡')}: ${t('看不出')}`}`}</span>
+                <span>{what(j)}</span>
                 <em>{`AI: ${aiOn(t, p.live ?? [], local?.name ?? '', j.card) ?? t('看不出')}`}</em>
                 <small>{ranFor(t, j.since, p.now)}</small>
               </button>
             </li>
           ))}
         </ul>
+        {waiting.length ? (
+          <>
+            <div className="dsub">{t('等重任务位')}</div>
+            <ul className="dlist" data-testid="drawer-waiting">
+              {waiting.map((j, i) => (
+                <li key={i}>
+                  <button disabled={!j.card} onClick={() => j.card && p.openTicket(j.card)}>
+                    <i style={{ background: FX_COLOR[j.kind] }} />
+                    <b>{i + 1}</b>
+                    <span>{what(j)}</span>
+                    <em>{`AI: ${aiOn(t, p.live ?? [], local?.name ?? '', j.card) ?? t('看不出')}`}</em>
+                    <small>{waitedFor(t, j.since, p.now)}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </>
     );
   } else {

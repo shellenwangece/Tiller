@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Two kinds of false alert about cards and merges (REQ-675). One no longer lights within half an hour after you or the coordinator dealt with the card, and after a start none lights before GitHub and the branches were read again (ten minutes at most). Commits that wait in no merge are counted from the end of the last run on the card.
 - The efficiency page says when the daily comparison of the states runs next (`下次测量`), and shows that block also before the first measure (REQ-516).
 - A card is judged by the version the test site runs now, not by one it ran before: after a rollback or a deploy that does not hold its merge, no verifier starts until that version is read to hold it. Older checks are refused, and `tiller status` says that the merge was there but is not known of the version now (REQ-666).
 - A copy of a live home, or a Tiller in shadow, can no longer act outside itself: it stopped the reviews and coordinator turns of the live Tiller and removed review worktrees. With the effects withheld every part may only run commands that look, so it also does not `git fetch`, ask other machines over ssh or refresh the Claude quota file (REQ-663).

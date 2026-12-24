@@ -67,14 +67,12 @@ describe('machines', () => {
     expect([mountOf(mounts, '/mnt/wsl/fast/trees'), mountOf(mounts, '/mnt/wsl/faster'), mountOf(mounts, '/home/a')]).toEqual(['/mnt/wsl/fast', '/mnt/wsl', '/']);
     expect([inodes('/x', 1000, 200), inodes('/x', 0, 0)]).toEqual([{ 'disk:/x:inodes_pct': 80 }, {}]);
   });
-  test('a slot of a dead process is free;without the mark the queue is unknown', () => {
+  test('a slot of a dead process is free; without a process list the queue is unknown', () => {
     const dir = makeTemp('heavy');
     const put = (name: string, text = ''): void => writeFileSync(join(dir, name), text);
     for (const [n, t] of [['slot.1.lock', ''], ['slot.2.lock', ''], ['slot.1.meta', `pid=${process.pid}\n`], ['slot.2.meta', 'pid=999999999\n']] as const) put(n, t);
     // a slot whose job cannot be read is in use all the same
-    expect(heavySlots(dir)).toEqual({ heavy_used: 1, heavy_total: 2, 'heavy_job:1:unknown:-': 0 });
-    put('queue.on');
-    expect(heavySlots(dir).heavy_queued).toBe(0);
+    expect(heavySlots(dir, join(dir, 'none'))).toEqual({ heavy_used: 1, heavy_total: 2, 'heavy_job:1:unknown:-': 0 });
     expect(heavySlots(join(dir, 'none'))).toEqual({});
   });
 });

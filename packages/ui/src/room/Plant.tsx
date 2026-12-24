@@ -1,7 +1,7 @@
 // The plant behind everything: which rows, benches and buildings it has (the layout), and what stands where (the input).
 // The drawing is the world package's; station labels are the stage groups.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, ONE_REPO_ONE_MACHINE, SPRITES_1X, SPRITES_2X, toolOf, World,type Layout, type WorldInput } from '@tiller/world';
+import { BENCH_CAP, HOLDER_COLOR, MEET_CAP, multiLineLayout, isSolo, oneMachineWithBays, SPRITES_1X, SPRITES_2X, toolOf, World,type FigureSnapshot, type Layout, type WorldInput } from '@tiller/world';
 import { BEACON, keyOf } from '../decisions/words.ts';
 import { numbered } from '../decisions/Decisions.tsx';
 import type { DemoState } from '../demo/Demo.tsx';
@@ -10,9 +10,10 @@ import { ago, known, pct, since } from '../format.ts';
 import { shortNames } from '../readonly/words.ts';
 import { waitedFor } from '../release/Journey.tsx';
 import { bayIds } from './bays.ts';
+import { deskOf } from './desk.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { FlowLine, HealthView, ListId, ServicesView } from '../views.ts';
-import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackTip, slotHead } from './jobs.ts';
+import { bayTips, fanTip, fxLegend, fxWords, jobTip, queueTip, rackTip, slotHead, waitTips } from './jobs.ts';
 import { lineLabel, lineName, machineTone, type Room } from './room.tsx';
 import { aiName, aiOn, ROLE } from './who.ts';
 
@@ -98,13 +99,13 @@ export function useLayout({ flow, ck, meta, lines: defs, live, health, services,
   const many = lines.length > 1 || runners.length > 0 || of.machines.length > 1 || !!meta?.scope;
   const key = JSON.stringify([of, many]);
   const auto = !!ck?.release_journey?.versions?.auto;
-  return useMemo(() => (many && stations.length ? multiLineLayout({ ...of, auto }) : ONE_REPO_ONE_MACHINE), [key, auto]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => (many && stations.length ? multiLineLayout({ ...of, auto }) : oneMachineWithBays(heavy)), [key, auto]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Everything that stands in the plant right now. */
 export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined): WorldInput {
   const { flow, ck, live, lines: defs, machines, health, services, decisions, local, t, now, sh } = room;
-  const multi = layout !== ONE_REPO_ONE_MACHINE;
+  const multi = !isSolo(layout);
   const main = flow?.line;
   const at = (line: string, station: string) => (multi ? `${line}/${station}` : station);
   // the one-line plate has its own station names: a card stands at the one of the same kind
@@ -213,8 +214,16 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
   const here = room.local?.name ?? '';
   const who = (card: string | undefined) => aiOn(t, live, here, card);
 
+  // a verifier stands at the acceptance desk of its card's line, wherever the card waits for it
+  const atDesk = (card: string, station: string): string => {
+    const line = multi ? (station.split('/')[0] as string) : (main?.id ?? '');
+    const desk = deskOf((defs.find((d) => d.id === line) ?? main)?.stations ?? []);
+    return desk && placeOf.has(card) ? (multi ? at(line, desk) : onPlate(desk)) : station;
+  };
+
   return {
     stations, items, beacons, zones, meetings,
+    leaving: t('交活'),
     // one entry per physical machine: the plant with platforms also shows a host that is known only by its runners
     machines: bayIds((machines?.machines ?? []).map((m) => m.name), layout.bays ? (ck?.runners?.rows ?? []).map((r) => r.host) : [], machines?.local).map((id) => {
       const m = machines?.machines.find((x) => x.name === id);
@@ -267,7 +276,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
         tool,
         state: r.state === 'running' ? ('work' as const) : r.state === 'stalled' ? ('stalled' as const) : r.state === 'unknown' ? ('lost' as const) : ('wait' as const),
         ...(r.item ? { card: r.item } : {}),
-        ...(r.item && r.role !== 'coordinator' && r.role !== 'meeting' && placeOf.has(r.item) ? { station: placeOf.get(r.item) as string } : {}),
+        ...(r.item && r.role !== 'coordinator' && r.role !== 'meeting' && placeOf.has(r.item) ? { station: r.role === 'review' ? atDesk(r.item, placeOf.get(r.item) as string) : (placeOf.get(r.item) as string) } : {}),
         ...(r.role === 'meeting' ? { meeting: true } : {}),
         ...(r.testing ? { testing: t('跑测试') } : {}),
         nocard: t('没挂卡'),
@@ -278,7 +287,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     ...(toRelease === undefined ? {} : { waiting: toRelease }),
     ...(layout.cage && j && (j.gate?.waiting || j.gate?.held) ? { cage: { waits: !auto && !!j.gate.waiting, label: `${t(auto ? '待上线' : '待放行')} ${j.gate.waiting ?? 0}`, ...(j.gate.since ? { since: `${t('最久等了')} ${waitedFor(j.gate.since, now, t)}` } : {}), sub: `${t('待验收')} ${j.gate.held ?? 0} · ${t('框外')} ${j.outside.length}` } } : {}),
     ...(j?.landed ? { launch: { id: `${j.landed.sha}@${j.landed.at}`, ago_s: Math.max(0, (now - flown) / 1000) }, landed: now - flown < 3_600_000 ? j.landed.cards.length : 0 } : {}),
-    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
+    ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who), label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
     ...(j ? { tray: { title: t('这一批'), batch: j.batch.filter((b) => !b.verified || !b.step || b.step === gateId).map((b) => ({ key: b.key, ok: b.verified })), outside: j.outside.map((b) => ({ key: b.key })), outsideLabel: t('框外'), okLabel: t('已验收'), todoLabel: t('待验收') } } : {}),
     // real equipment of the right-hand platforms: the sites (test, production) and the connected services
     equipment: [
@@ -296,6 +305,9 @@ export function Plant({ room, layout, view, demo }: { room: Room; layout: Layout
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<World | null>(null);
   const [gen, setGen] = useState(0);
+  // the people of a plant that is built anew (a bench more or less) go on from where they were, not of another project
+  const people = useRef<{ scope: string; figures: FigureSnapshot[] }>({ scope: '', figures: [] });
+  const scope = JSON.stringify(room.meta?.scope ?? null);
   // the world keeps its callbacks: they read the newest page through this
   const latest = useRef(room);
   latest.current = room;
@@ -323,6 +335,7 @@ export function Plant({ room, layout, view, demo }: { room: Room; layout: Layout
       onLegend: (l) => go({ list: l as ListId }),
       avoid: hudPanels,
       frame: worldFrame,
+      ...(people.current.scope === JSON.stringify(latest.current.meta?.scope ?? null) ? { figures: people.current.figures } : {}),
     });
     world.current = w;
     setGen((n) => n + 1);
@@ -340,9 +353,17 @@ export function Plant({ room, layout, view, demo }: { room: Room; layout: Layout
     const ro = new ResizeObserver(fit);
     for (const el of document.querySelectorAll('#stage, #console, #rail, #bar2')) ro.observe(el);
     addEventListener('resize', fit);
-    return () => (ro.disconnect(), removeEventListener('resize', fit), w.destroy());
+    return () => {
+      ro.disconnect();
+      removeEventListener('resize', fit);
+      people.current = { ...people.current, figures: w.snapshot() };
+      w.destroy();
+    };
   }, [layout]);
   useEffect(() => world.current?.setView(view), [view, gen]);
-  useEffect(() => world.current?.update(inputOf(room, layout, demo)));
+  useEffect(() => {
+    people.current.scope = scope;
+    world.current?.update(inputOf(room, layout, demo));
+  });
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} />;
 }

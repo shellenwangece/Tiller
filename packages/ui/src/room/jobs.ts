@@ -20,14 +20,27 @@ export function ranFor(t: T, since: string | undefined, now: number): string {
  * What the pointer is told over one job: where, what, for which card, how long, and which AI runs it. `who` null: the
  * job has an AI that cannot be told; left out: no AI is asked for (a CI job).
  */
-export function jobTip(t: T, now: number, head: string, job: { kind: FxKind; card?: string; since?: string }, who?: string | null): string {
-  return [`${head} · ${t(WORDS[job.kind])}`, `${t('卡')}: ${job.card ?? t('看不出')}`, ranFor(t, job.since, now), ...(who === undefined ? [] : [`AI: ${who ?? t('看不出')}`])].join('\n');
+export function jobTip(t: T, now: number, head: string, job: Call, who?: string | null, lasted = ranFor): string {
+  return [`${head} · ${t(WORDS[job.kind])}`, `${t('卡')}: ${job.card ?? t('看不出')}`, ...(job.repo ? [`${t('仓库')}: ${job.repo}`] : []), lasted(t, job.since, now), ...(who === undefined ? [] : [`AI: ${who ?? t('看不出')}`])].join('\n');
 }
+
+export type Call = { kind: FxKind; card?: string; repo?: string; since?: string };
+
+/** How long a call has waited for a slot. */
+export function waitedFor(t: T, since: string | undefined, now: number): string {
+  const ms = since ? now - Date.parse(since) : NaN;
+  if (Number.isNaN(ms)) return t('等了多久：看不出');
+  return ms < 60_000 ? t('已经等了不到 1 分钟') : t('已经等了 {n} 分钟').replace('{n}', String(Math.floor(ms / 60_000)));
+}
+
+/** One for each waiting call, in the order of the line: what the pointer is told over its parcel. */
+export const waitTips = <C extends Call>(t: T, now: number, waiting: C[], who: (card: string | undefined) => string | null): { kind: C['kind']; tip: string }[] =>
+  waiting.map((w, i) => ({ kind: w.kind, tip: jobTip(t, now, t('等重任务位第 {n} 个').replace('{n}', String(i + 1)), w, who(w.card), waitedFor) }));
 
 export const slotHead = (t: T, slot: number): string => t('重任务位 {n}').replace('{n}', String(slot));
 
 /** One line for each bay: what runs in it, or that it is empty, or that its job cannot be read. */
-export function bayTips(t: T, now: number, heavy: { used: number; total: number; jobs?: { slot: number; kind: FxKind; card?: string; since?: string }[] }, who: (card: string | undefined) => string | null): string[] {
+export function bayTips(t: T, now: number, heavy: { used: number; total: number; jobs?: (Call & { slot: number })[] }, who:(card: string | undefined) => string | null): string[] {
   return Array.from({ length: heavy.total }, (_, i) => {
     const job = heavy.jobs?.find((j) => j.slot === i + 1);
     if (job) return jobTip(t, now, slotHead(t, i + 1), job, who(job.card));

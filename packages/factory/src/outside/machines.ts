@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import { cpus, homedir, loadavg } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { EventIn } from '../contract/events.ts';
 import { cardOf, commandKind } from './job-kind.ts';
 import { Refused, Source, type Transport } from './net.ts';
@@ -123,28 +123,100 @@ const alive = (file: string): boolean => {
     return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
 };
+/** What a `heavy` call was given (`bash …/heavy npm test`); nothing for another program or a call that only asks `heavy` something. */
+function heavyArgs(proc: string, pid: string): string[] | undefined {
+  const args = readFileSync(join(proc, pid, 'cmdline'), 'utf8').split('\0').filter(Boolean);
+  const at = args.slice(0, 2).findIndex((a) => basename(a) === 'heavy');
+  if (at < 0 || (at === 1 && !/^(ba|da)?sh$/.test(basename(args[0] as string)))) return undefined;
+  const rest = args.slice(at + 1);
+  return rest.length && !['--gate', '-h', '--help'].includes(rest[0] as string) ? rest : undefined;
+}
 /**
- * What the `heavy` call holding a slot runs, as the name of one number: `heavy_job:<slot>:<kind>:<card or ->`, its value
- * the second the slot was taken (0: not said). Read from its process; a slot whose process is not a `heavy` call or
- * cannot be read is in use all the same, its kind `unknown`.
+ * The `heavy` calls that wait: live, and no slot file names them. `heavy` leaves no mark of a waiting call, and it holds a
+ * slot's lock already while it looks whether it may start, so only the slot file tells. Its own forks bear its command line.
+ * The answer is their process numbers.
+ */
+function heavyWaiting(proc: string, holders: Set<string>): string[] | undefined {
+  let pids: string[];
+  try {
+    pids = readdirSync(proc).filter((n) => /^\d+$/.test(n));
+  } catch {
+    return undefined;
+  }
+  const parents = new Map<string, string>();
+  for (const pid of pids) {
+    try {
+      if (!heavyArgs(proc, pid)) continue;
+      readlinkSync(join(proc, pid, 'cwd')); // fails for another user's call, which waits for slots of its own
+      const stat = readFileSync(join(proc, pid, 'stat'), 'utf8');
+      parents.set(pid, stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1] as string);
+    } catch {
+      // ended meanwhile
+    }
+  }
+  return [...parents].filter(([pid, parent]) => !holders.has(pid) && !parents.has(parent)).map(([pid]) => pid);
+}
+/** The name of the repository a folder lies in, also through a worktree; the home folder and what is above it name none. */
+function repoOf(folder: string): string | undefined {
+  for (let d = folder; d !== dirname(d) && d !== homedir(); d = dirname(d)) {
+    const git = join(d, '.git');
+    if (!existsSync(git)) continue;
+    let at = d;
+    try {
+      at = /^gitdir: (.+?)\/\.git\/worktrees\//.exec(readFileSync(git, 'utf8'))?.[1] ?? d;
+    } catch {
+      // a folder, not the file of a worktree
+    }
+    return /^[\w.-]{1,40}$/.exec(basename(at))?.[0];
+  }
+  return undefined;
+}
+/** Kind, card and repository of the `heavy` call of a process; its kind `unknown` when it is none or cannot be read. */
+function heavyCall(proc: string, pid: string): string {
+  try {
+    const args = heavyArgs(proc, pid);
+    if (args) {
+      // the worktree is named after the card: the nearest folder that names one. Another user's process: unknown
+      const cwd = readlinkSync(join(proc, pid, 'cwd'));
+      const repo = repoOf(cwd);
+      return `${commandKind(args.join(' '))}:${cwd.split('/').reverse().map(cardOf).find(Boolean) ?? '-'}${repo ? `:${repo}` : ''}`;
+    }
+  } catch {
+    // ended meanwhile
+  }
+  return 'unknown:-';
+}
+/**
+ * What the `heavy` call holding a slot runs, as the name of one number: `heavy_job:<slot>:<kind>:<card or ->[:<repo>]`,
+ * its value the second the slot was taken (0: not said). Read from its process; a slot whose process is not a `heavy` call
+ * or cannot be read is in use all the same, its kind `unknown`.
  */
 function heavyJob(dir: string, file: string, proc: string): Numbers {
-  let [kind, card, start] = ['unknown', undefined as string | undefined, 0];
+  let [call, start] = ['unknown:-', 0];
   try {
     const meta = readFileSync(join(dir, file), 'utf8');
     start = Number(/^start=(\d+)$/m.exec(meta)?.[1] ?? 0);
-    const pid = /^pid=(\d+)$/m.exec(meta)?.[1] ?? '-';
-    const args = readFileSync(join(proc, pid, 'cmdline'), 'utf8').split('\0').filter(Boolean);
-    const at = args.slice(0, 2).findIndex((a) => basename(a) === 'heavy');
-    if (at >= 0 && at + 1 < args.length) {
-      kind = commandKind(args.slice(at + 1).join(' '));
-      // the worktree is named after the card: the nearest folder that names one. Another user's process: unknown
-      card = readlinkSync(join(proc, pid, 'cwd')).split('/').reverse().map(cardOf).find(Boolean);
-    }
+    call = heavyCall(proc, /^pid=(\d+)$/m.exec(meta)?.[1] ?? '-');
   } catch {
     // what could be read stays
   }
-  return { [`heavy_job:${file.split('.')[1]}:${kind}:${card ?? '-'}`]: start };
+  return { [`heavy_job:${file.split('.')[1]}:${call}`]: start };
+}
+/**
+ * One waiting call, as `heavy_wait:<pid>:<kind>:<card or ->[:<repo>]`: the second it started to wait, which is when its
+ * process started (0: not said). The kernel counts that in hundredths of a second from the boot.
+ */
+function heavyWait(proc: string, pid: string): Numbers {
+  let start = 0;
+  try {
+    const boot = Number(/^btime (\d+)$/m.exec(readFileSync(join(proc, 'stat'), 'utf8'))?.[1]);
+    const stat = readFileSync(join(proc, pid, 'stat'), 'utf8');
+    const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+    if (boot > 0 && ticks >= 0) start = Math.floor(boot + ticks / 100);
+  } catch {
+    // not said
+  }
+  return { [`heavy_wait:${pid}:${heavyCall(proc, pid)}`]: start };
 }
 /** The slots of the `heavy` tool. A killed `heavy` leaves its file: a slot counts while its process lives. */
 export function heavySlots(dir: string, proc = '/proc'): Numbers {
@@ -154,11 +226,18 @@ export function heavySlots(dir: string, proc = '/proc'): Numbers {
   } catch {
     return {};
   }
-  const live = (re: RegExp): number => names.filter((n) => re.test(n) && alive(join(dir, n))).length;
   const total = names.filter((n) => /^slot\.\d+\.lock$/.test(n)).length;
-  const counted = names.includes('queue.on') || names.some((n) => /^queue\.\d+\.wait$/.test(n));
-  const jobs = names.filter((n) => /^slot\.\d+\.meta$/.test(n) && alive(join(dir, n))).map((n) => heavyJob(dir, n, proc));
-  return total ? Object.assign({ heavy_used: live(/^slot\.\d+\.meta$/), heavy_total: total, ...(counted ? { heavy_queued: live(/^queue\.\d+\.wait$/) } : {}) }, ...jobs) : {};
+  if (!total) return {};
+  const used = names.filter((n) => /^slot\.\d+\.meta$/.test(n) && alive(join(dir, n)));
+  const holders = new Set(used.map((n) => {
+    try {
+      return /^pid=(\d+)$/m.exec(readFileSync(join(dir, n), 'utf8'))?.[1] ?? '';
+    } catch {
+      return '';
+    }
+  }));
+  const queued = heavyWaiting(proc, holders);
+  return Object.assign({ heavy_used: used.length, heavy_total: total, ...(queued === undefined ? {} : { heavy_queued: queued.length }) }, ...used.map((n) => heavyJob(dir, n, proc)), ...(queued ?? []).map((pid) => heavyWait(proc, pid)));
 }
 
 let before: Ticks | undefined;

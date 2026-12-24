@@ -8,6 +8,7 @@ import { heavySlots } from './machines.ts';
 test('a command and a CI job are told apart by what they do', () => {
   expect(['npm test', 'pnpm check', 'pnpm --filter @tiller/ui test', 'npx vitest run', 'scripts/test.sh', 'npx tsc --noEmit', 'npm run build', './gradlew assembleRelease', 'npx playwright test', 'biome check .', 'sleep 5'].map(commandKind))
     .toEqual(['test', 'test', 'test', 'test', 'test', 'typecheck', 'build', 'build', 'e2e', 'lint', 'other']);
+  expect(['scripts/accept-run.sh e2e/room.mjs', 'node ./e2e/room'].map(commandKind)).toEqual(['e2e', 'e2e']);
   expect(['CI unit tests', 'Deploy test site deploy', 'E2E nightly all', 'CI typecheck', 'Phone build apk', 'Docs spelling'].map(ciKind)).toEqual(['test', 'deploy', 'e2e', 'typecheck', 'build', 'other']);
 });
 
@@ -28,6 +29,6 @@ test('a slot in use says what its heavy call runs and on which card, never the c
   writeFileSync(join(slots, 'slot.2.meta'), `pid=${own}\nstart=1800000000\n`);
   writeFileSync(join(proc, own, 'cmdline'), 'bash\0/home/x/.local/bin/heavy\0npx\0vitest\0--secret=1\0');
   symlinkSync(join(root, 'worktrees', 'req-12-1', 'packages'), join(proc, own, 'cwd'));
-  expect(heavySlots(slots, proc)).toEqual({ heavy_used: 1, heavy_total: 2, 'heavy_job:2:test:REQ-12': 1800000000 });
+  expect(heavySlots(slots, proc)).toEqual({ heavy_used: 1, heavy_total: 2, heavy_queued: 0, 'heavy_job:2:test:REQ-12': 1800000000 });
   expect(['pnpm lint', 'pnpm e2e', 'pnpm --filter web e2e:nightly'].map(commandKind)).toEqual(['lint', 'e2e', 'e2e']);
 });

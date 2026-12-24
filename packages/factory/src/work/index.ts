@@ -15,7 +15,7 @@ export type WorkOptions = {
   home: string; clock: Clock; log: Log; outside: Outside; settings: Settings; mode: 'live' | 'withheld'; url: string;
   fault(where: string, error: unknown): void;
   /** Stand-ins of a test. */
-  units?: Units; run?: Run; machine?: () => Machine; rest_ms?: number; uptime?: () => number;
+  units?: Units; run?: Run; machine?: () => Machine; rest_ms?: number; hold_ms?: number; uptime?: () => number;
 };
 
 /** The part `work`, and the two ports it owns: main.ts puts them into the `Env` of the others and registers their doers. */
@@ -25,7 +25,7 @@ export function makeWork(o: WorkOptions): { effects: EffectPort; attempts: Worke
   const uptime = o.uptime ?? ((): number => performance.now());
   const attempts = new Workers({ ...o, uptime, run, effects, units: o.units ?? systemd(run) });
   const machine = o.machine ?? ((): Machine => ({ mem_gb: freemem() / 2 ** 30, disk_gb: freeGb(o.home) }));
-  const dispatcher = new Dispatcher({ log: o.log, effects, settings: o.settings, workers: attempts, machine, now: () => o.clock.now(), uptime, rest_ms: o.rest_ms ?? REST_MS, fault: o.fault });
+  const dispatcher = new Dispatcher({ log: o.log, effects, settings: o.settings, workers: attempts, machine, now: () => o.clock.now(), uptime, rest_ms: o.rest_ms ?? REST_MS, ...(o.hold_ms === undefined ? {} : { hold_ms: o.hold_ms }), fault: o.fault });
   const seen = { log: o.log, clock: o.clock, settings: o.settings, workers: attempts, dispatcher, machine: hostname() };
   const part: Part = {
     name: 'work',
