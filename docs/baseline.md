@@ -1,0 +1,61 @@
+# The baseline (REQ-706)
+
+What Tiller costs today, on data that does not change. Every change of the architecture is held against it.
+
+```
+pnpm baseline --json after.json                 # all datasets, about 20 minutes
+pnpm baseline --only cards-1000 --replays 5     # one dataset, seconds
+pnpm baseline --against before.json             # each number beside that of before
+```
+
+Exit code 1: two replays of one dataset differ, or with `--against` the digest or the decisions changed. A change that means to
+alter what is decided says so and keeps new numbers. `--against` needs numbers of the same machine: times and memory do not
+carry over to another.
+
+## Datasets
+
+Made by `tools/measure/src/data.ts`, the same on every run. A tenth of the cards is in each stage.
+
+| name | cards | events |
+|---|---:|---:|
+| cards-100 | 100 | 894 |
+| cards-1000 | 1,000 | 8,904 |
+| cards-10000 | 10,000 | 89,004 |
+| events-100k | 1,000 | 100,000 |
+| events-1m | 1,000 | 1,000,000 |
+
+## What is measured
+
+Each dataset is replayed 100 times, four processes at once, and the digests are compared. Then one process of its own runs:
+
+| phase | what it does |
+|---|---|
+| start | open the log as the service does |
+| first | make the parts, one dispatch round, every view of the pages once |
+| rounds | 5 times: two events, stored, a dispatch round, every view that the events changed |
+| files | twice the four compatibility files |
+| judge_all | judge every card anew |
+
+`SQL` counts statements run on the main thread. `loop delay` is the longest the event loop stood. `disk bytes` is
+`write_bytes` of `/proc/self/io`, all threads; `written chars` is `wchar`. On a RAM file system `disk bytes` is `unknown`.
+
+Not measured: the web server and its thread, the readers of outside and what they show, the rounds by the clock, workers, idle
+CPU of a running service. The data is made up: it has no long texts, links, goals or alerts.
+
+## Numbers of 2026-12-24
+
+Base `7c04b818`, node v26.15.1, 24 x AMD Ryzen 9 7900X, WSL2 with other work running. Times vary with that work (cards-10000
+`rounds` gave 265 s and 408 s); SQL counts and digests do not.
+
+| dataset | start ms | first ms | rounds ms | files ms | judge ms | peak RSS MB | SQL in rounds | disk bytes in rounds | longest loop delay ms | replay digest |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| cards-100 | 77 | 203 | 939 | 73 | 9 | 181 | 2,695 | 294,912 | 204 | `d56b770b4fb5` |
+| cards-1000 | 125 | 1,673 | 7,793 | 826 | 79 | 259 | 18,895 | 335,872 | 1,670 | `22cc82832529` |
+| cards-10000 | 406 | 53,328 | 264,653 | 54,628 | 3,508 | 508 | 180,895 | 162,213,888 | 54,622 | `99f0455e581d` |
+| events-100k | 473 | 1,935 | 9,154 | 1,018 | 119 | 313 | 18,895 | 327,680 | 1,933 | `df13fd15462b` |
+| events-1m | 4,550 | 4,611 | 21,261 | 2,314 | 525 | 1,030 | 18,895 | 144,707,584 | 4,609 | `e510a241888a` |
+
+All 100 replays of every dataset gave one digest.
+
+What stands out: with 10,000 cards one dispatch round with its views takes about 50 s, and the main thread answers nothing
+for as long. With a million events the process takes 1 GB.

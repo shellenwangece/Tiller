@@ -26,7 +26,8 @@
     "tiller": "node --import ./tools/ts.mjs packages/factory/src/cli.ts",
     "drill": "node --import ./tools/ts.mjs tools/drill/src/cli.ts",
     "size": "node --import ./tools/ts.mjs tools/size/src/cli.ts",
-    "measure": "node --import ./tools/ts.mjs tools/measure/src/cli.ts"
+    "measure": "node --import ./tools/ts.mjs tools/measure/src/cli.ts",
+    "baseline": "node --import ./tools/ts.mjs tools/measure/src/baseline.ts"
   },
   "devDependencies": {
     "@google/design.md": "0.5.0",

@@ -14,8 +14,14 @@ export type Replayed = { events: number; cards: Judged[]; changes: Change[]; dif
 /** The same answer as the reference gives, read from the views. */
 function shown(log: EventLog): Judged[] {
   const merges = log.all('SELECT card, merge_sha, in_production, on_test FROM merged ORDER BY merge_sha');
+  const byCard = new Map<unknown, typeof merges>();
+  for (const m of merges) {
+    const had = byCard.get(m.card);
+    if (had) had.push(m);
+    else byCard.set(m.card, [m]);
+  }
   return log.all('SELECT card, state, round FROM card ORDER BY card').map((c) => {
-    const own = merges.filter((m) => m.card === c.card);
+    const own = byCard.get(c.card) ?? [];
     const shas = (of: typeof own): string[] => of.map((m) => String(m.merge_sha));
     return { card: String(c.card), state: c.state as Judged['state'], round: Number(c.round), merges: shas(own), unreleased: shas(own.filter((m) => !m.in_production)), untested: shas(own.filter((m) => !m.on_test)) };
   });
@@ -29,8 +35,12 @@ function differences(rules: Judged[], ref: Judged[]): Omit<Difference, 'by'>[] {
   });
 }
 
-/** `steps`: how often on the way the cards are looked at. `rules`: see `EventLog`. */
-export function replay(rows: readonly EventRow[], o: { steps?: number; rules?: string } = {}): Replayed {
+/**
+ * `steps`: how often on the way the cards are looked at. `rules`: see `EventLog`. `check: false`: the digest alone, without the
+ * reference model and the full judging, which are too slow to repeat often on a large log; `differences` and `unnoticed` stay empty.
+ */
+export function replay(rows: readonly EventRow[], o: { steps?: number; rules?: string; check?: boolean } = {}): Replayed {
+  const check = o.check ?? true;
   let now = '1970-01-01T00:00:00.000Z';
   const log = new EventLog(':memory:', { now: () => now }, o.rules);
   const facts: Fact[] = [];
@@ -43,7 +53,7 @@ export function replay(rows: readonly EventRow[], o: { steps?: number; rules?: s
     const step = rows.slice(from, from + size);
     const by = (step.at(-1) as EventRow)[0];
     for (const [, pos, at, kind, card, ref, data] of step) {
-      facts.push({ pos, at, kind, card, ref, data: JSON.parse(data) });
+      if (check) facts.push({ pos, at, kind, card, ref, data: JSON.parse(data) });
       if (at > now) now = at;
     }
     log.restore(step);
@@ -54,9 +64,9 @@ export function replay(rows: readonly EventRow[], o: { steps?: number; rules?: s
       states.set(c.card, c.state);
     }
     // each card once: where it first went apart
-    for (const d of differences(cards, reference(facts))) if (!differs.has(d.card)) differs.set(d.card, { by, ...d });
+    if (check) for (const d of differences(cards, reference(facts))) if (!differs.has(d.card)) differs.set(d.card, { by, ...d });
   }
-  const unnoticed = log.judgeAll();
+  const unnoticed = check ? log.judgeAll() : [];
   const rest = log.all('SELECT card, role, priority, goal_rank, created FROM queue');
   const labels = log.all('SELECT card, label, about FROM label ORDER BY card, label, about');
   const digest = createHash('sha256').update(JSON.stringify([cards, changes, rest, labels])).digest('hex');

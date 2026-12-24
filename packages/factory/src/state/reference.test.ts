@@ -112,6 +112,8 @@ test('a record replayed twice gives the same, and is only read', () => {
   const [first, second] = [replay(recorded(file)), replay(recorded(file))];
   expect(second).toEqual(first);
   expect([first.differences, first.unnoticed, first.changes.length > 0]).toEqual([[], [], true]);
+  // without the reference model, as the baseline repeats it (tools/measure/src/baseline.ts)
+  expect(replay(recorded(file), { check: false }).digest).toBe(first.digest);
   expect(readFileSync(file).equals(before)).toBe(true);
 });
 
