@@ -187,11 +187,15 @@ describe('processes', { timeout: SPAWN_TIMEOUT }, () => {
   });
 
   test('previews of an agent: one nobody opened for a day ends, a used one, one of a person and an unknown server stay', async () => {
-    const w = world();
+    // what an earlier client leaves for a minute when a new server then gets the port it had: it is no visitor
+    let left = '';
+    const w = world({ files: { text: async (p: string) => (await PROC.text(p)) + (p === '/proc/net/tcp' ? left : '') } });
     const AI = { CLAUDECODE: '1' };
     const server = (file: string): string => `echo "require(\\"http\\").createServer((q,r)=>r.end()).listen(0,function(){require(\\"fs\\").writeFileSync(\\"port\\",String(this.address().port))})" > ${file}; exec node ${file}`;
     const [idle, used, person, other] = [await w.plant('idle', server('preview.cjs'), { env: AI }), await w.plant('used', server('preview.cjs'), { env: AI }), await w.plant('person', server('preview.cjs')), await w.plant('other', server('thing.cjs'), { env: AI })];
     for (const x of [idle, used, person, other]) await waitFor(() => existsSync(join(x.dir, 'port')) && readFileSync(join(x.dir, 'port'), 'utf8') !== '', 'a port');
+    const hex = Number(readFileSync(join(idle.dir, 'port'), 'utf8')).toString(16).toUpperCase().padStart(4, '0');
+    left = `   0: 0100007F:0050 0100007F:${hex} 06 00000000:00000000 03:00000000 00000000     0        0 0\n`;
     await w.left.sample();
     // a look now and then, else the hole may have hidden a visitor
     for (let i = 0; i < 149; i++) {

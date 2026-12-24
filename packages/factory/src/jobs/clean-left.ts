@@ -51,21 +51,31 @@ async function folderOf(files: Files, pid: number): Promise<Got<Pick<Proc, 'cwd'
   return { v: { cwd: raw, gone: run !== null && !alive(Number(run[1])), path_back: false } };
 }
 
-/** Our listening sockets, and the ports with a connection, also those closed within the last minute. undefined: not all could be read. */
-async function sockets(files: Files): Promise<{ listening: Map<string, number>; busy: Set<number> } | undefined> {
+/**
+ * Our listening sockets, and the ports with a connection, also those closed within the last minute. undefined: not all could be read.
+ * A closed one that `before` has is no news. It may be older than the server: the port of an earlier client, now listened on.
+ */
+async function sockets(files: Files, before: Set<string>): Promise<{ listening: Map<string, number>; busy: Set<number>; closed: Set<string> } | undefined> {
   const listening = new Map<string, number>();
   const busy = new Set<number>();
+  const closed = new Set<string>();
   const port = (a = ''): number => parseInt(a.slice(a.lastIndexOf(':') + 1), 16);
   for (const t of ['tcp', 'tcp6']) {
     const text = await got(() => files.text(`/proc/net/${t}`));
     // a machine may do without IPv6
     if (text === 'failed' || (text === 'gone' && t === 'tcp')) return undefined;
     for (const f of (text === 'gone' ? '' : text.v).split('\n').slice(1).map((l) => l.trim().split(/\s+/)).filter((x) => x.length >= 10)) {
-      if (f[3] !== '0A') busy.add(port(f[1])).add(port(f[2]));
-      else if (Number(f[7]) === uid()) listening.set(f[9] as string, port(f[1]));
+      if (f[3] === '0A') {
+        if (Number(f[7]) === uid()) listening.set(f[9] as string, port(f[1]));
+        continue;
+      }
+      // 01: established
+      const gone = f[3] === '01' ? undefined : `${f[1]} ${f[2]}`;
+      if (gone) closed.add(gone);
+      if (!gone || !before.has(gone)) busy.add(port(f[1])).add(port(f[2]));
     }
   }
-  return { listening, busy };
+  return { listening, busy, closed };
 }
 
 const AI = /(?:^|\0)(CLAUDECODE|CLAUDE_CODE_SESSION_ID|CODEX_[A-Z_]+|OPENCODE[A-Z_]*|TILLER_ATTEMPT)=/;
@@ -89,6 +99,8 @@ export class Leftovers {
   private readonly file: string;
   private saved = 0;
   private looking: Promise<void> | undefined;
+  /** The closed connections of the last look. */
+  private closed = new Set<string>();
 
   constructor(private readonly d: Omit<CleanDeps, 'files'> & { /** Stand-ins of a test. */ pids?: () => Promise<number[]>; files?: Partial<Files>; grace_ms?: number }) {
     this.file = join(d.home, 'clean-idle.json');
@@ -118,7 +130,8 @@ export class Leftovers {
   }
   private async look(): Promise<void> {
     const { m, now } = this;
-    const s = await sockets(this.files);
+    const s = await sockets(this.files, this.closed);
+    if (s) this.closed = s.closed;
     const hole = now - m.at > HOLE_MS || now < m.at;
     m.used = Object.fromEntries([...(s?.listening ?? [])].map(([inode, port]) => [inode, hole || s?.busy.has(port) ? now : (m.used[inode] ?? now)]));
     const gone: Memory['gone'] = {};
@@ -147,7 +160,7 @@ export class Leftovers {
     const { m, now, files } = this;
     const running = s.scratch ? await sessionsNow(s.scratch.sessions) : { pids: [] as number[] };
     const roots = [...s.repos.flatMap((r) => r.worktree_roots), ...(s.scratch ? [s.scratch.root] : [])];
-    const net = await sockets(files);
+    const net = await sockets(files, this.closed);
     const view = await got(() => files.link('/proc/self/ns/mnt'));
     if (running === 'unknown' || !net || typeof view === 'string') return { procs: [], blind: 'the sessions, the connections or our own view' };
     const out: Proc[] = [];
