@@ -277,7 +277,15 @@ export type CockpitView = {
     series: { t: string; v: number }[];
   };
   overhead_pct: Readout<number>;
-  overhead?: { usd_today: Readout<number>; tokens_today: Readout<number>; days7: { day: string; usd: number; tokens: number }[] };
+  overhead?: {
+    usd_today: Readout<number>;
+    tokens_today: Readout<number>;
+    days7: { day: string; usd: number; tokens: number }[];
+    /** Why, over the same 7 days, the most first. `turns`: the biggest ones, `ids` their calls in the transcript. */
+    reasons: { why: string; tokens: number; pct: number; n: number; turns: { session: string; turn: string; at: string; tokens: number; calls: number; ids: string[] }[] }[];
+    /** Of all tokens of the 7 days. */
+    pct7: Readout<number>;
+  };
   trend30?: { live: number[]; overhead: number[] };
   spend?: { today: Readout<number>; month: Readout<number>; frac?: number; days: { day: string; usd: number }[] };
   p0_open: Readout<number>;

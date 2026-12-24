@@ -107,7 +107,7 @@ describe('cards', () => {
     const s = stand();
     await s.night({ failed: ['breaks', 'other'] });
     expect(s.cards()).toEqual(['E2E-1 to_start Nightly E2E fails: breaks', 'E2E-2 to_start Nightly E2E fails: other']);
-    expect([s.field('E2E-1', 'priority'), s.field('E2E-1', 'repo'), s.field('E2E-1', 'verify')]).toEqual(['P1', 'me/web', 'The next nightly run: the test passes']);
+    expect([s.field('E2E-1', 'priority'), s.field('E2E-1', 'repo'), s.field('E2E-1', 'verify')]).toEqual(['P1', 'me/web', 'Run the test by hand 5 times without retries on the branch with the fix: it passes each time']);
     // no goal holds them, and still their fixes are taken first
     const put = (card: string, ref: string, value: string): EventIn => ({ kind: 'field', card, ref, data: { value, by: 'person' } });
     s.log.append({ kind: 'card', card: 'G-1', data: { by: 'person', kind: 'goal' } }, put('G-1', 'rank', '1'), { kind: 'card', card: 'A-1', data: { by: 'person' } }, put('A-1', 'verify', 'x'), put('A-1', 'priority', 'P0'), { kind: 'card', card: 'A-2', data: { by: 'person' } }, put('A-2', 'verify', 'x'), put('A-2', 'priority', 'P1'), put('A-2', 'goal', 'G-1'));
@@ -137,7 +137,7 @@ describe('cards', () => {
     await s.night({ passed: ['breaks'] });
     expect(s.cards()[0]).toContain('E2E-1 to_verify');
     expect(s.nightly.view()?.items[0]?.fix).toBe('in_review');
-    s.log.append({ kind: 'verdict', card: 'E2E-1', ref: 'v', data: { merges: ['b'.repeat(40)], verify: 'The next nightly run: the test passes', pass: true, runner: 'agent', clauses: [] } });
+    s.log.append({ kind: 'verdict', card: 'E2E-1', ref: 'v', data: { merges: ['b'.repeat(40)], verify: 'Run the test by hand 5 times without retries on the branch with the fix: it passes each time', pass: true, runner: 'agent', clauses: [] } });
     await s.night({ failed: ['breaks'] });
     expect(s.cards()).toEqual(['E2E-1 done Nightly E2E fails: breaks', 'E2E-2 to_start Nightly E2E fails: breaks']);
   });

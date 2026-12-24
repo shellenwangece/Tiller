@@ -22,6 +22,8 @@ export interface Log {
   all(sql: string, ...values: SQLInputValue[]): Row[];
   one(sql: string, ...values: SQLInputValue[]): Row | undefined;
   events<K extends Kind>(kind: K, where?: { card?: string; ref?: string; since?: string }): Stored<K>[];
+  /** The last of `events`, without reading those before it. */
+  latest<K extends Kind>(kind: K, where?: { card?: string; ref?: string }): Stored<K> | undefined;
   seen(s: Seen): void;
   alone<T>(work: () => T): T;
   /**
@@ -206,4 +208,6 @@ export type RepoSettings = {
   node_bin: string;
   env: Record<string, string>;
   allow: { build: string[]; verify: string[]; script: string[] };
+  /** More that a verifier of this repository may never do, as CLI rules. */
+  deny?: string[];
 };

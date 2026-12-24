@@ -28,13 +28,14 @@ export class Dispatcher {
     const { log, settings, workers } = this.d;
     const now = Date.parse(this.d.now());
     const ended = new Map(log.all('SELECT card, max(end_at) AS at FROM lease WHERE end_pos IS NOT NULL GROUP BY card').map((r) => [r.card, Date.parse(String(r.at))]));
+    const lacks = workers.lacking();
     return log.all('SELECT card, role FROM queue').map((q) => {
       const [card, role] = [String(q.card), q.role as Role];
       const only = settings.drive.only;
       // an end that lies ahead was stored before the clock was set back: it holds nobody
       const end = ended.get(card) ?? 0;
       const rests = (end <= now && now - end < this.d.rest_ms) || this.d.uptime() - (this.tried.get(card) ?? -Infinity) < this.d.rest_ms;
-      const why = only && !only.includes(card) ? { code: 'not_in_only', step: 'drive.only names other cards' } : (workers.lacks(card, role) ?? (rests ? (workers.refusals.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
+      const why = only && !only.includes(card) ? { code: 'not_in_only', step: 'drive.only names other cards' } : (lacks(card, role) ??(rests ? (workers.refusals.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
       return { card, role, ...(why ? { why } : {}) };
     });
   }
@@ -51,7 +52,8 @@ export class Dispatcher {
     this.passed();
     this.redispatch();
     const room = this.room();
-    const starts = this.next().filter((n) => !n.why).slice(0, room.free);
+    const next = this.next();
+    const starts = next.filter((n) => !n.why).slice(0, room.free);
     await Promise.all(starts.map(async ({ card, role }) => {
       try {
         if (!(await this.d.workers.start(card, role))) this.tried.set(card, this.d.uptime());
@@ -60,19 +62,20 @@ export class Dispatcher {
         this.d.fault(`start:${card}`, e);
       }
     }));
-    this.record(room.blocks);
+    // only a start, tried or done, has changed the queue and the room: else both are still what they were
+    this.record(room.blocks, starts.length ? { next: this.next(), free: this.room().free } : { next, free: room.free });
   }
 
   /**
    * Why nobody starts, and whether places are empty beside cards that could: stored when that changes. The numbers are the
    * ones of the moment it changed, since free memory moves all the time.
    */
-  private record(blocks: Room['blocks']): void {
+  private record(blocks: Room['blocks'], now: { next: Next[]; free: number }): void {
     const { log } = this.d;
-    const last = log.events('reading', { ref: ROOM_REF }).at(-1)?.data.value as (RoomValue & { idle?: boolean }) | undefined;
+    const last = log.latest('reading', { ref: ROOM_REF })?.data.value as (RoomValue & { idle?: boolean }) | undefined;
     // a card that rests for a minute is on its way; one that lacks only its line holds a free place too, and must be seen
-    const waits = this.next().some((n) => n.why?.code !== 'rests') || needsLine(log).length > 0;
-    const idle = this.room().free > 0 && waits;
+    const waits = now.next.some((n) => n.why?.code !== 'rests') || needsLine(log).length > 0;
+    const idle = now.free > 0 && waits;
     const kinds = (b: Room['blocks']): string => b.map((x) => x.kind).join();
     if (last && kinds(last.blocks) === kinds(blocks) && last.idle === idle) return;
     log.append({ kind: 'reading', ref: ROOM_REF, data: { ok: true, value: { blocks, idle } } });

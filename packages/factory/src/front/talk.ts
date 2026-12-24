@@ -15,7 +15,7 @@ const TEXT_MAX = 4000;
 const PAGE = 'page';
 
 export function talkView(log: Log, wakes: Talk['wakes']): Talk {
-  const seen = log.events('message_seen', { ref: PAGE }).at(-1)?.at ?? '';
+  const seen = log.latest('message_seen', { ref: PAGE })?.at ?? '';
   const posts = new Map<string, Post>();
   const all = log.events('message');
   for (const m of all) if (shownBy(m.data.by) === 'local' && (m.data.kind === 'message' || m.data.kind === 'answer' || m.data.kind === 'comment')) posts.set(m.ref, { id: m.ref, kind: m.data.kind, text: m.data.text, at: m.at, ...(m.card ? { item: m.card } : {}), by: shownBy(m.data.by), replies: [], unread: 0, open: true });
@@ -82,7 +82,7 @@ export function talkCommands(log: Log, now: () => string) {
   /** The alerts a reader has not seen yet. */
   function unread(b: Body): Answer {
     const reader = isText(b.reader) ? b.reader : 'coordinator';
-    const from = log.events('message_seen', { ref: `inbox:${reader}` }).at(-1)?.pos ?? '';
+    const from = log.latest('message_seen', { ref: `inbox:${reader}` })?.pos ?? '';
     const rows = log.all(`SELECT * FROM (SELECT ref AS id, at, data ->> 'code' AS code, data ->> 'text' AS text, data ->> 'phase' AS phase, max(pos) AS pos FROM event WHERE kind = 'alert' GROUP BY ref) WHERE phase <> 'cleared' AND pos > ? ORDER BY pos`, from);
     return { status: 200, body: { reader, rows: rows.map((r) => ({ id: r.id, sev: 'err', code: r.code, text: r.text, at: r.at })), wake: rows.length > 0 } };
   }

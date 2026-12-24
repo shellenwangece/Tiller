@@ -129,7 +129,8 @@ export async function start(o: StartOptions): Promise<Running> {
     port: o.port, version: o.version, startedAt: Date.now(), controlSecret: serving.control_secret, home: o.home, uiDir: o.uiDir ?? UI_DIR,
     factory: { id: o.factory.id, name: o.factory.name, ...(o.factory.key ? { key: o.factory.key } : {}) }, ...(o.heartbeatMs ? { heartbeatMs: o.heartbeatMs } : {}), ...(o.takeMs ? { takeMs: o.takeMs } : {}), ...(o.phone ? { phone: o.phone } : {}), ...(o.gapMs === undefined ? {} : { gapMs: o.gapMs }),
     beat: () => ({ last_tick: lastTick, ...(log?.trouble() ? { trouble: `记录写不进磁盘：${log.trouble()} · The log is not written` } : {}) }),
-    board, command, fault, onAge: (a) => void (age = a),
+    // only the installed service can be started again, and it is given the way to
+    ...(o.restart ? { service: true } : {}), board, command, fault, onAge: (a) => void (age = a),
   });
   const timers: ReturnType<typeof setInterval>[] = [];
   /** A start that did not get the home leaves the files of the one that has it. */

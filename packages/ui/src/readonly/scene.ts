@@ -6,7 +6,7 @@ import { fxWords } from '../room/jobs.ts';
 import { yardGroup } from '../services/yard.ts';
 import type { T } from './parts.tsx';
 import type { RoView } from './view.ts';
-import { shortNames, span } from './words.ts';
+import { shortNames, span, stationWord } from './words.ts';
 
 /** The number of benches grows in steps, so the plant is not built again for every AI that comes or goes. */
 const seats = (n: number) => Math.min(BENCH_CAP, Math.max(6, Math.ceil(n / 6) * 6));
@@ -53,7 +53,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     for (const s of def?.stations ?? []) {
       const state = ['running', 'failed', 'done', 'unknown'].includes(s.state ?? '') ? { state: s.state as 'running' | 'failed' | 'done' | 'unknown' } : {};
       const only = l.id === v.main || l.road;
-      const label = auto && s.release === 'gate' ? t('自动进 {branch}').replace('{branch}', auto.names.main) : t(s.name);
+      const label = stationWord(v, s, t);
       const daily = auto?.production_at && s.release === 'env' ? { sub: t('每天 {time}').replace('{time}', auto.production_at) } : {};
       stations[`${l.id}/${s.id}`] = s.off ? { label, count: null, off: t('未接上') } : { label, ...daily,count: s.release && !only ? 0 : l.road && s.kind === 'done' ? v.lines.filter((x) => x.stations.some((y) => y.release === 'gate')).reduce((n, x) => n + (x.stations.find((y) => y.id === s.id)?.count ?? 0), 0) : s.count, ...(only ? state : {}) };
     }

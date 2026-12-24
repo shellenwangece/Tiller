@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { RoView } from './view.ts';
 import { pick, renderPhone, REST } from './phone.tsx';
 import { layoutOf, sceneOf, spritesOf } from './scene.ts';
-import { shortNames, stationName } from './words.ts';
+import { placeWord, shortNames } from './words.ts';
 import art from './art.json' with { type: 'json' };
 
 const none = { in_progress: null, ai_cards: null, done_today: null, done_yesterday: null, waiting_for_you: null, waits: null, agents_running: null, benches: null, alerts_open: null, alerts_assigned: null, alerts_acked: null, p0_open: null, per_day: null, lead_min: null, first_right_pct: null };
@@ -93,5 +93,16 @@ describe('the drawing', () => {
 test('names: what most runners share is left out, and a card at a station of another line keeps its words', () => {
   const s = shortNames(['me-local-pc', 'me-local-pc-2', 'me-local-ci-1', 'me-local-ci-2', 'phone-ci-1']);
   expect(['me-local-pc-2', 'me-local-ci-1', 'phone-ci-1'].map(s)).toEqual(['pc-2', 'ci-1', 'phone-ci-1']);
-  expect([stationName(plant, 'own', 'dev'), stationName(plant, 'own', 'nowhere')]).toEqual(['dev', 'nowhere']);
+  expect([placeWord(plant, 'own', 'dev', (x) => x), placeWord(plant, 'own', 'nowhere', (x) => x)]).toEqual(['dev', 'nowhere']);
+});
+
+test('release by itself: the phone page shows no gate that waits for the person (REQ-649, REQ-650)', async () => {
+  const release = { ...empty.release, envs: [{ name: 'p', label: 'production', role: 'production', status: 'ok', version: 'abc', ms: 1 }], gate: { waiting: 14, held: 0 } };
+  const versions = { auto: true, production_at: '03:00', names: { main: 'main', dev: 'dev' }, tonight: [], ready: [], verifying: [], queued: [] };
+  const s = body(await renderPhone({ ...plant, release, versions } as RoView, 'zh'));
+  const gate = s.slice(s.indexOf('data-testid="ro-gate"') - 120, s.indexOf('data-testid="ro-gate"') + 200);
+  expect(gate).toContain('ro-gate zero');
+  expect(gate).toContain('<b>待上线</b>');
+  expect(s).not.toContain('待放行');
+  expect(s).toContain('验过的改动自动进 main，每天 03:00 上生产');
 });

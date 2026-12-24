@@ -40,7 +40,7 @@ export type FrontDeps = {
 
 export function makeFront(env: Env, d: FrontDeps): Part {
   const { log, clock, effects, settings } = env;
-  const setting = (ref: string): unknown => log.events('setting', { ref }).at(-1)?.data.value;
+  const setting = (ref: string): unknown => log.latest('setting', { ref })?.data.value;
   const mode = (): string => String(setting('mode') ?? settings.drive.mode);
   const ceiling = (): number => Number(setting('ceiling') ?? settings.drive.ceiling);
   const live = (): boolean => effects.mode === 'live';

@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { removeTree } from './remove-tree.ts';
 import { startDaily } from './daily.ts';
+import { publish } from './publish.ts';
 import { stepEnv } from './env.ts';
 import { killUnder, pidsUnder } from './procs.ts';
 import { firstErrors } from './errors.ts';
@@ -131,6 +132,7 @@ export async function land(branch: string, say: (line: string) => void): Promise
     l.tip();
     lock = await takeLock(join(l.state, 'lock'), () => say(`waiting: ${l.holder()} is landing`), abort.signal);
     await l.run(lock);
+    publish(common, l.state, say);
     startDaily(common, l.state);
     return 0;
   } catch (e) {

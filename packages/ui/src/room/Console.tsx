@@ -67,6 +67,8 @@ export function Console({ room }: { room: Room }) {
   const e2e = ck?.ci?.e2e_last;
   const wait = sh(as(ck?.release_journey?.gate?.waiting ?? ck?.lists?.release.length), String);
   const waitMax = scaleTop(wait.at, 20);
+  // accepted changes go on by themselves (REQ-649, REQ-650): what waits is no warning
+  const auto = !!ck?.release_journey?.versions?.auto;
   const eas = gateway?.eas;
   const built = eas && known(eas) ? eas.v : undefined;
   const spend = sh(cost?.today, usd);
@@ -103,7 +105,7 @@ export function Console({ room }: { room: Room }) {
             {scope && !ck?.release ? null : dial(ahead, t('未进 main'), { max: aheadMax, zones: bands('ok', 20, 'warn', 40, 'bad', aheadMax), sub: t('个提交') })}
             {scope && !e2e ? null : dial(sh(or(e2e), (v) => t(END[v.conclusion]?.[0] ?? v.conclusion), { draw: (v) => (v.conclusion === 'success' ? 100 : 0) }), t('E2E 全量'), { zones: bands('bad', 90, 'ok', 100), sub: e2e && known(e2e) ? since(e2e.v.at, now, t) : '' })}
             {dial(sh(or(ck?.first_time_right_pct), pct), t('一次做对'), { zones: bands('bad', 60, 'warn', 80, 'ok', 100), sub: t('30 天') })}
-            {scope && !ck?.release ? null : dial(wait, t('待放行'), { max: waitMax, zones: bands(wait.at ? 'warn' : 'info', waitMax), sub: t('项') })}
+            {scope && !ck?.release ? null : dial(wait, t(auto ? '待上线' : '待放行'), { max: waitMax, zones: bands(wait.at && !auto ? 'warn' : 'info', waitMax), sub: t('项') })}
             {scope && !eas ? null : dial(sh(eas, (v) => t(END[v.status]?.[0] ?? '进行中'), { draw: (v) => END[v.status]?.[1] ?? 50 }), t('EAS 构建'), { raw: failing(eas), zones: bands('bad', 40, 'warn', 90, 'ok', 100), sub: built?.completed_at ? since(built.completed_at, now, t) : (built?.platform ?? '') })}
             {dial(sh(gateway?.remote, (v) => (v.remaining >= 1000 ? `${(v.remaining / 1000).toFixed(1)}k` : String(v.remaining)), { ...polled, draw: (v) => (v.limit ? (100 * v.remaining) / v.limit : 0) }), t('GitHub API'), { raw: failing(gateway?.remote), zones: LEFT, sub: t('本小时剩余') })}
           </>

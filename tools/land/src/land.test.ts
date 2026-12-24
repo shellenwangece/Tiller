@@ -344,3 +344,37 @@ describe('the hook', { timeout: SPAWN_TIMEOUT }, () => {
     expect(s.tryGit(s.repo, 'commit', '--allow-empty', '-qm', 'x').code).not.toBe(0);
   });
 });
+
+describe('publishing', { timeout: SPAWN_TIMEOUT }, () => {
+  test('main goes to the remote `public` only when nothing new is private, a token or an unseen binary', async () => {
+    const s = scratch();
+    const there = join(s.root, 'public.git');
+    s.git('init', '-q', '--bare', '-b', 'main', there);
+    s.git('remote', 'add', 'public', there);
+    s.git('push', '-q', 'public', 'main');
+    s.git('config', 'publish.name', 'p');
+    s.git('config', 'publish.email', 'p@p');
+    const published = () => s.git('--git-dir', there, 'rev-parse', 'main');
+    const first = s.main();
+    // without the list of words nothing leaves
+    s.agent('one', { 'b.txt': 'b' });
+    expect((await s.land('one')).out).toContain('NOT PUBLISHED');
+    expect(published()).toBe(first);
+    writeFileSync(join(s.repo, '.git/tiller-land/private-words'), 'hush[n]ame\n');
+    expect((await s.land('main')).out).toContain('published main');
+    const same = () => expect(s.git('--git-dir', there, 'rev-parse', 'main^{tree}')).toBe(s.git('rev-parse', 'main^{tree}'));
+    same();
+    // one commit of its own on what was there: nothing of the local history
+    expect(s.git('--git-dir', there, 'log', '--format=%an %p', '-1', 'main')).toBe(`p ${first.slice(0, 7)}`);
+    const before = published();
+    s.agent('two', { 'c.txt': 'for Hushname', 'd.bin': '\0' });
+    const r = await s.land('two');
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('c.txt: Hushname');
+    expect(r.out).toContain('d.bin: a binary file');
+    expect(published()).toBe(before);
+    writeFileSync(join(s.repo, '.git/tiller-land/publish-ok'), `Hushname\n${s.git('rev-parse', 'main:d.bin')}\n`);
+    expect((await s.land('main')).out).toContain('published main');
+    same();
+  });
+});

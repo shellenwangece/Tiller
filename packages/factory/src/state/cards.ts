@@ -23,13 +23,19 @@ export const MOVES = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease
 export class Cards {
   private made = '';
   private all = new Map<string, Place>();
-  /** Goes up when something happened after which a card can stand elsewhere. */
-  moves = 0;
+  private moved = 0;
   readonly log: Log;
-  /** `of`: only the cards of one project, taken from the places of `whole`, so that they are made once. */
+  /**
+   * `of`: only the cards of one project, taken from the places of `whole`, so that they are made once. Those of a project
+   * listen to nothing: one is made for every daily report, and a listener would stay for as long as the log.
+   */
   constructor(private readonly env: Env, private readonly of?: { project: string; whole: Cards }) {
     this.log = env.log;
-    this.log.onChange((kinds) => void (this.moves += MOVES.some((k) => kinds.has(k)) ? 1 : 0));
+    if (!of) this.log.onChange((kinds) => void (this.moved += MOVES.some((k) => kinds.has(k)) ? 1 : 0));
+  }
+  /** Goes up when something happened after which a card can stand elsewhere. */
+  get moves(): number {
+    return this.of ? this.of.whole.moves : this.moved;
   }
   get settings(): Env['settings'] {
     return this.env.settings;

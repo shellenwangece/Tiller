@@ -7,6 +7,7 @@ import type { CockpitView, MetricsView, Tile, TileId } from '../views.ts';
 import { WhyNotMoreLine } from '../dispatch/Why.tsx';
 import { IdleLines } from '../dispatch/Blocks.tsx';
 import { Accuracy } from './Accuracy.tsx';
+import { Overhead } from './Overhead.tsx';
 import { TILE_LABEL, dur, fmtTile } from './words.ts';
 import './efficiency.css';
 
@@ -241,6 +242,7 @@ export function Efficiency({ t, ck, close, openReport }: { t: T; ck?: CockpitVie
           </div>
         </>
       )}
+      {ck?.overhead?.reasons?.length ? <Overhead t={t} o={ck.overhead} /> : null}
     </section>
   );
 }

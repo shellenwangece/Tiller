@@ -5,17 +5,16 @@ import { LABEL } from '../alerts/labels.ts';
 import { splitWords, ticketTitle } from '../format.ts';
 import { Mark } from '../mark.tsx';
 import { Versions } from '../release/Versions.tsx';
-import { STAGE_WORD } from '../release/words.ts';
 import { SIDE_BY_SIDE } from '../stream.ts';
 import { Control, Runners, Safety, Trends } from './Control.tsx';
 import { Records, Targets, Today } from './Done.tsx';
 import { Goals } from './Goals.tsx';
 import { Fold, Panel, Row, Time, type T } from './parts.tsx';
+import { Release } from './Release.tsx';
 import type { RoItem, RoNeed, RoView } from './view.ts';
 import { Patrol, Running } from './Work.tsx';
-import { HOLDER_WORD, NEED_WORD, span, stationName, waitsWords } from './words.ts';
+import { HOLDER_WORD, NEED_WORD, placeWord, span, stationWord, waitsWords } from './words.ts';
 
-const RUN: Record<string, string> = { check: 'CI', deploy: '测试部署', e2e: 'E2E' };
 const REST = ['queued', 'step', 'stuck', 'parked', 'backlog', 'none'];
 
 function Need({ n, at, t }: { n: RoNeed; at: string; t: T }) {
@@ -81,7 +80,7 @@ function Lines({ v, t }: { v: RoView; t: T }) {
             if (lit)
               return (
                 <button key={s.id} className={`rel ${lit}`} data-station={s.id} data-open={`station:${l.id}/${s.id}`}>
-                  {t(s.name)}
+                  {stationWord(v, s, t)}
                   {s.count ? <b>{s.count}</b> : null}
                 </button>
               );
@@ -89,7 +88,7 @@ function Lines({ v, t }: { v: RoView; t: T }) {
             const ai = here.some((i) => i.holder === 'ai');
             return here.length ? (
               <button key={s.id} className={you ? 'you' : ai ? 'ai' : ''} data-station={s.id} data-open={`station:${l.id}/${s.id}`}>
-                {t(s.name)}
+                {stationWord(v, s, t)}
                 <b>{here.length}</b>
               </button>
             ) : (
@@ -100,62 +99,6 @@ function Lines({ v, t }: { v: RoView; t: T }) {
       </div>
     );
   });
-}
-
-function Release({ v, t }: { v: RoView; t: T }) {
-  const r = v.release;
-  if (!r.envs.length && !r.runs.length && !r.steps.length) return null;
-  return (
-    <Panel id="release" name={t('上线')} note={r.ahead === null ? null : `${t('测试站领先生产')} ${r.ahead} ${t('个提交')}`}>
-      {r.gate ? (
-        <button className={`ro-env ro-gate${r.gate.waiting ? '' : ' zero'}`} data-testid="ro-gate" data-open={`station:${v.main}/${v.lines.find((l) => l.id === v.main)?.stations.find((s) => s.release === 'gate')?.id ?? 'gate'}`}>
-          <i />
-          <b>{t('待放行')}</b>
-          <span>{r.gate.waiting}</span>
-          <small>{[r.gate.since ? `${t('最久等了')} ${span(r.gate.since, v.at, t)}` : '', r.gate.held ? `${t('扣住')} ${r.gate.held}` : ''].filter(Boolean).join(' · ')}</small>
-        </button>
-      ) : null}
-      {r.steps.length ? (
-        <ol className="ro-release" data-testid="ro-steps">
-          {r.steps.map((s) => (
-            <li key={s.id} className={s.state} data-step={s.id} data-state={s.state}>
-              <i />
-              <span>{`${(v.lines.find((l) => l.id === v.main)?.stations.findIndex((x) => x.id === s.id) ?? -1) + 1} ${t(s.name)}`}</span>
-              <b>{t(STAGE_WORD[s.state as keyof typeof STAGE_WORD] ?? s.state)}</b>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      {r.landed ? (
-        <div className="ro-env ok">
-          <i />
-          <b>{t('上次上线')}</b>
-          <span>{r.landed.version}</span>
-          <small>
-            <Time iso={r.landed.at} /> · {r.landed.cards} {t('张卡')}
-          </small>
-        </div>
-      ) : null}
-      {r.envs.map((e) => (
-        <div key={e.name} className={`ro-env ${e.status}`}>
-          <i />
-          <b>{t(e.label === 'production' ? '生产' : e.label)}</b>
-          <span>{e.version ?? '—'}</span>
-          <small>{e.ms === null ? '—' : `${Math.round(e.ms)} ms`}</small>
-        </div>
-      ))}
-      {r.runs.map((x) => (
-        <div key={x.id} className={`ro-env ${x.ok ? 'ok' : 'error'}`}>
-          <i />
-          <b>{t(RUN[x.id] ?? x.id)}</b>
-          <span>{x.ok ? t('通过') : t('没通过')}</span>
-          <small>
-            <Time iso={x.at} />
-          </small>
-        </div>
-      ))}
-    </Panel>
-  );
 }
 
 const LEGEND = ['ai', 'machine', 'queued', 'step', 'parked'];
@@ -261,12 +204,12 @@ export function Board({ v, t, live }: { v: RoView; t: T; live?: boolean }) {
   const c = v.counts;
   const machine = v.items.filter((i) => i.holder === 'machine').sort((a, b) => ((a.waits?.at ?? '9') < (b.waits?.at ?? '9') ? -1 : 1));
   const rest = REST.map((id) => [id, v.items.filter((i) => i.holder === id).length] as const).filter(([, n]) => n);
-  const place = (i: RoItem) => t(stationName(v, i.line, i.station));
+  const place = (i: RoItem) => placeWord(v, i.line, i.station, t);
   const tiles: [id: string, name: string, n: number | null, unit: string, tone: string, sub: string, go: string][] = [
     ['needs', '等你', c.waiting_for_you, '件', c.waiting_for_you ? 'you' : '', '', 'needs'],
     ['running', '在做', c.ai_cards, '张卡', 'ai', c.agents_running === null ? '' : [`${c.agents_running} ${t('个 AI')}`, ...(v.split ? splitWords(v.split, t).slice(1) : [])].join(' · '), 'running'],
     ['machine', '等时间', c.waits, '张卡', '', '', 'waits'],
-    ['alerts', '告警未确认',c.alerts_open, '条',c.alerts_open ? 'bad' : '', [c.alerts_assigned ? `${t('归协调员')} ${c.alerts_assigned}` : '', c.alerts_acked ? `${t('已知晓')} ${c.alerts_acked}` : ''].filter(Boolean).join(' · '), 'alerts'],
+    ['alerts', '告警未确认',c.alerts_open, '条',c.alerts_open ? 'bad' : '', [c.alerts_assigned ? `${t('归协调员')} ${c.alerts_assigned}` : '', c.alerts_acked ? `${t('已知晓')} ${c.alerts_acked}` : ''].filter(Boolean).join(' · '), 'alerts'],
   ];
   return (
     <main className={`rop ${live === false ? 'offline' : ''}`} data-testid="ro-page" data-at={v.at} data-tab="factory">

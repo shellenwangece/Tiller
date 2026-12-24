@@ -50,6 +50,7 @@ describe('cards', () => {
     const said = async (body: Record<string, unknown>): Promise<string> => String((await cli('drive/new_item', { text: 'x', done_when: 'y', intent: 'dispatch', ...body })).body.error);
     await newCard();
     expect(await said({ done_when: '' })).toContain('needs a Verify line');
+    expect(await said({ done_when: 'seven nightly runs in a row pass' })).toContain('must not wait on the calendar');
     expect(await said({ priority: 'high' })).toBe('priority is P0, P1, P2 or P3');
     expect(await said({ goal: 'G-9' })).toContain('no goal "G-9"');
     expect(await said({ repo: 'nope' })).toContain('repo is web');

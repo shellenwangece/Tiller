@@ -17,6 +17,11 @@ const plus = (a: Use, b: Use): Use => {
 };
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 const r2 = (x: number): number => Math.round(x * 100) / 100;
+/** What one turn of one session used for one reason. */
+type OfTurn = { session: string; turn: string; why: string; at: string; tokens: number; usd: number; calls: number; ids: string[] };
+type Judged = { all: number; usd: number; turns: Map<string, OfTurn> };
+/** Turns listed per reason. */
+const LISTED = 20;
 /** The session that started this one; only a coordinator has such children. */
 const parentOf = (ref: string): string | undefined => (ref.includes('/') ? ref.slice(0, ref.indexOf('/')) : undefined);
 
@@ -44,6 +49,9 @@ export class CostViews {
   private readonly parents = new Set<string>();
   private readonly inLog = new Set<string>();
   private seq = 0;
+  /** day -> all tokens that were judged, and the overhead among them by session, turn and reason. */
+  private readonly judged = new Map<string, Judged>();
+  private judgedSeq = 0;
   private made: { at: number; said: number; v: Cost } | undefined;
   private whose: { said: number; card: Map<string, string>; out: Set<string>; boss: Set<string> } | undefined;
   private readonly day: (t: string | number) => string;
@@ -68,6 +76,58 @@ export class CostViews {
       this.parents.add(parentOf(ref) ?? '');
       if (Date.parse(at) > this.o.now() - 2 * 3_600_000) this.inLog.add(`${ref} ${u.model} ${at.slice(0, 15)}`);
     }
+  }
+
+  /** The overhead, only from what the reader judged by its turn (docs/overhead.md): who made a call says nothing. */
+  private overhead(today: string, days: string[], at: string): { pct: Shapes['cockpit.overhead_pct']; view: NonNullable<Shapes['cockpit.overhead']> } {
+    const from = new Date(this.o.now() - 45 * DAY).toISOString();
+    for (const e of this.o.log.all(`SELECT seq, at, ref, data FROM event WHERE seq > ? AND kind = 'turn_use' AND at >= ? ORDER BY seq`, this.judgedSeq, from)) {
+      this.judgedSeq = Number(e.seq);
+      const u = JSON.parse(String(e.data)) as Data<'turn_use'>;
+      const day = this.day(String(e.at));
+      const d = this.judged.get(day) ?? { all: 0, usd: 0, turns: new Map<string, OfTurn>() };
+      this.judged.set(day, d);
+      const tokens = u.input + u.output + u.cache_read + u.cache_create;
+      d.all += tokens;
+      if (!u.why) continue;
+      d.usd += u.usd;
+      const key = `${String(e.ref)} ${u.turn} ${u.why}`;
+      const t = d.turns.get(key) ?? { session: String(e.ref), turn: u.turn, why: u.why, at: String(e.at), tokens: 0, usd: 0, calls: 0, ids: [] };
+      d.turns.set(key, { ...t, at: t.at < String(e.at) ? t.at : String(e.at), tokens: t.tokens + tokens, usd: t.usd + u.usd, calls: t.calls + u.calls, ids: [...new Set([...t.ids, ...u.ids])].sort() });
+    }
+    const of = (wanted: string[]): { all: number; over: number; usd: number; turns: OfTurn[] } => {
+      const got = wanted.flatMap((d) => this.judged.get(d) ?? []);
+      const turns = got.flatMap((d) => [...d.turns.values()]);
+      return { all: got.reduce((n, d) => n + d.all, 0), over: turns.reduce((n, t) => n + t.tokens, 0), usd: got.reduce((n, d) => n + d.usd, 0), turns };
+    };
+    const share = (x: { all: number; over: number }): Readout<number> => (x.all > 0 ? { v: r1((100 * x.over) / x.all), at } : { unknown: 'no_data_yet' });
+    const [now, week] = [of([today]), of(days)];
+    // a turn that goes over midnight is one turn
+    const merged = new Map<string, OfTurn>();
+    for (const t of week.turns) {
+      const key = `${t.session} ${t.turn} ${t.why}`;
+      const had = merged.get(key);
+      merged.set(key, had ? { ...had, at: had.at < t.at ? had.at : t.at, tokens: had.tokens + t.tokens, calls: had.calls + t.calls, ids: [...new Set([...had.ids, ...t.ids])].sort() } : t);
+    }
+    const reasons = [...new Set([...merged.values()].map((t) => t.why))].map((why) => {
+      const turns = [...merged.values()].filter((t) => t.why === why).sort((a, b) => b.tokens - a.tokens || (`${a.session} ${a.turn}` < `${b.session} ${b.turn}` ? -1 : 1));
+      const tokens = turns.reduce((n, t) => n + t.tokens, 0);
+      return { why, tokens, pct: week.all > 0 ? r1((100 * tokens) / week.all) : 0, n: turns.length, turns: turns.slice(0, LISTED).map(({ session, turn, at: began, tokens: used, calls, ids }) => ({ session, turn, at: began, tokens: used, calls, ids: ids.slice(0, 20) })) };
+    }).sort((a, b) => b.tokens - a.tokens || (a.why < b.why ? -1 : 1));
+    const known = <T>(x: T): Readout<T> => (now.all > 0 ? { v: x, at } : { unknown: 'no_data_yet' });
+    return {
+      pct: share(now),
+      view: {
+        usd_today: known(r2(now.usd)),
+        tokens_today: known(now.over),
+        days7: days.map((day) => {
+          const x = of([day]);
+          return { day, usd: r2(x.usd), tokens: x.over };
+        }),
+        reasons,
+        pct7: share(week),
+      },
+    };
   }
 
   /** One count serves all its readouts. */
@@ -129,20 +189,17 @@ export class CostViews {
       for (const map of [this.days, live]) for (const [d, sessions] of map) if (days(d)) for (const [ref, u] of sessions) if (who(ref)) plus(out, u);
       return out;
     };
-    const boss = (ref: string): boolean => this.parents.has(ref);
     const today = this.day(now);
     const last = (n: number): string[] => Array.from({ length: n }, (_, i) => this.day(Date.parse(`${today}T12:00:00Z`) - (n - 1 - i) * DAY));
     const t = sum((d) => d === today);
     const month = sum((d) => d.slice(0, 7) === today.slice(0, 7)).usd;
-    const bossToday = sum((d) => d === today, boss);
-    const bossSeen = sum(() => true, boss).calls > 0;
+    const over = this.overhead(today, last(7), at);
 
     const cost = this.summary(today, live, said);
     const any = this.days.size + live.size > 0;
     const broken = ['agents:claude-code', 'agents:codex'].some((k) => reader.now.get(k)?.ok === false);
     const unknown = { unknown: broken ? ('parser_failed' as const) : ('not_connected' as const) };
     const v = <T>(x: T): Readout<T> => (any && !broken ? { v: x, at } : unknown);
-    const unseen = { unknown: 'out_of_view' as const, fix: { label: '看不到协调者自己的用量，只看到它的子代理' } };
     const five = minutes.filter((m) => m.ago >= 0 && m.ago < 5);
     const rate = (f: (u: Data<'usage'>) => number): Readout<number> => v(r1(five.reduce((n, m) => n + f(m.u), 0) / 300));
     const perMinute = (f: (m: (typeof minutes)[number]) => number): number[] => {
@@ -151,9 +208,6 @@ export class CostViews {
       return bins;
     };
     const fed = t.cache_read + t.input + t.cache_create;
-    let [all, bosses] = [0, 0];
-    const bossUsd = perMinute((m) => (boss(m.ref) ? m.u.usd : 0));
-    const share = perMinute((m) => m.u.usd).flatMap((usd, i) => ((all += usd), (bosses += bossUsd[i] as number), bossSeen && all > 0 ? [r1((100 * bosses) / all)] : []));
     const alive = livedIn(minutes);
     return {
       cost: { ...cost, today: any ? v(cost.total.usd) : { ...unknown, fix: { label: '在 settings.json 里打开 agents' } } },
@@ -164,16 +218,10 @@ export class CostViews {
         cache_hit_pct: fed > 0 ? v(r1((100 * t.cache_read) / fed)) : any ? { unknown: 'no_data_yet' } : unknown,
         series: perMinute((m) => m.u.output).map((x, i) => ({ t: new Date(now - (29 - i) * MIN).toISOString(), v: x })),
       },
-      'cockpit.overhead_pct': !any ? unknown : !bossSeen ? { unknown: 'out_of_view' } : t.usd > 0 ? v(r1((100 * bossToday.usd) / t.usd)) : { unknown: 'no_data_yet' },
-      'cockpit.overhead': {
-        usd_today: any && !bossSeen ? unseen : v(r2(bossToday.usd)),
-        tokens_today: any && !bossSeen ? unseen : v(bossToday.input + bossToday.output + bossToday.cache_read + bossToday.cache_create),
-        days7: last(7).map((day) => {
-          const b = sum((d) => d === day, boss);
-          return { day, usd: r2(b.usd), tokens: b.input + b.output + b.cache_read + b.cache_create };
-        }),
-      },
-      'cockpit.trend30': { live: alive, overhead: share },
+      'cockpit.overhead_pct': any && !broken ? over.pct : unknown,
+      'cockpit.overhead': over.view,
+      // turns are judged in steps of ten minutes: there is no line by the minute
+      'cockpit.trend30': { live: alive, overhead: [] },
       'cockpit.spend': {
         today: v(r2(t.usd)), month: v(r2(month)), ...(any && (cap || month > 0) ? { frac: Math.min(1, cap ? month / cap : t.usd / month) } : {}), ...(cap ? { cap } : {}),
         days: last(14).map((day) => ({ day, usd: r2(sum((d) => d === day).usd) })),

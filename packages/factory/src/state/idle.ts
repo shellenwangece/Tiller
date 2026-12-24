@@ -2,7 +2,7 @@
 import { needsLine } from './done-when.ts';
 import { ROOM_REF, type Env, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
 
-const said = (log: Log, name: string): unknown => log.events('setting', { ref: name }).at(-1)?.data.value;
+const said = (log: Log, name: string): unknown => log.latest('setting', { ref: name })?.data.value;
 /** What a person set on the page wins over the file. */
 export const ceilingOf = (log: Log, s: Settings): number => Number(said(log, 'ceiling') ?? s.drive.ceiling);
 
@@ -14,7 +14,7 @@ export function idleNow({ log, settings, effects }: Pick<Env, 'log' | 'settings'
   const ready = Number(log.one('SELECT count(*) AS n FROM queue')?.n);
   const drives = effects.mode === 'live' && (said(log, 'mode') ?? settings.drive.mode) === 'drive' && !settings.drive.only;
   // with a reason not to start (quota, memory, disk) a free place is no fault
-  const room = log.events('reading', { ref: ROOM_REF }).at(-1)?.data.value as RoomValue | undefined;
+  const room = log.latest('reading', { ref: ROOM_REF })?.data.value as RoomValue | undefined;
   const open = drives && free > 0 && !room?.blocks?.length;
   const lines = open && !ready ? needsLine(log).length : 0;
   return { idle: open && ready > 0, free, ready, ...(lines ? { lines } : {}) };

@@ -140,7 +140,7 @@ function sendFile(res: ServerResponse, file: string, body: string | Buffer): voi
   res.end(body);
 }
 
-const builds = new BuildWatch(fileURLToPath(new URL('../../../../', import.meta.url)), data.uiDir, data.started);
+const builds = new BuildWatch(fileURLToPath(new URL('../../../../', import.meta.url)), data.uiDir, data.started, data.service);
 let toldAge = '';
 async function lookAtBuilds(): Promise<void> {
   try {

@@ -37,8 +37,10 @@ html:not(.taps) .rop :is(.ro-all,.ro-rest,.ro-tabs,.ro-views,.ro-zoom){display:n
 .rop.old .ro-cols:has(.wide){filter:none;opacity:1}
 
 .ro-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
-.rop .ro-kpis>*{min-width:0;height:84px;padding:8px 10px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.03));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),inset 0 0 0 1px rgba(255,255,255,.05)}
+.rop .ro-kpis>*{min-width:0;min-height:84px;padding:8px 7px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.03));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),inset 0 0 0 1px rgba(255,255,255,.05)}
 .ro-kpis span,.ro-kpis>*>small{display:block;color:var(--ink2);font-size:11.5px;line-height:16px;white-space:nowrap}
+/* a long second line breaks between its parts and the row grows: never cut at the edge */
+.ro-kpis>*>small{white-space:normal}
 .ro-kpis b{display:block;font-size:28px;line-height:34px;font-weight:700}
 .ro-kpis .ai b{color:#a9c1ff}
 .ro-kpis .bad b{color:var(--red)}
@@ -170,12 +172,14 @@ html:not(.taps) .rop button::after{display:none}
 .ro-zoom{position:absolute;right:8px;bottom:56px;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.88);box-shadow:0 1px 6px rgba(28,34,51,.16)}
 .rop .ro-zoom button{display:grid;place-items:center;width:40px;height:40px;font-size:20px;line-height:1;font-weight:500;color:#1c2233}
 .rop .ro-zoom button+button{border-top:1px solid rgba(28,34,51,.1)}
-.ro-legend{display:flex;overflow-x:auto;background:rgba(255,255,255,.72);border-top:1px solid rgba(28,34,51,.08)}
+.ro-legend{display:flex;flex-wrap:wrap;background:rgba(255,255,255,.72);border-top:1px solid rgba(28,34,51,.08)}
 .ro-legend .parked{background:#9aa3b5}
 .rop .ro-legend button{flex:1 0 auto;padding:0 8px;display:flex;align-items:center;justify-content:center;gap:5px;width:auto;height:44px;font-size:12px;color:#42506e;white-space:nowrap}
 .ro-legend i{width:8px;height:8px;border-radius:50%}
 .ro-legend .ai{background:#2f62e0}.ro-legend .machine{background:#17b3c9}.ro-legend .queued{background:#8a63e6}.ro-legend .step{background:#6f8f7a}
 .ro-legend b{color:#1c2233}
+/* phone: smaller, so the five English words stay in one row (a second row only if the counts grow) */
+@media (max-width:430px){.rop .ro-legend button{font-size:11px;padding:0 1px;gap:3px}.ro-legend i{width:7px;height:7px}}
 .ro-plant.wide{position:fixed;inset:0;z-index:20;border-radius:0;display:flex;flex-direction:column}
 .ro-plant.wide .ro-frame{flex:1;height:auto}
 .ro-plant.wide .ro-views{top:max(8px,env(safe-area-inset-top))}
@@ -285,7 +289,7 @@ html body .ro-day1 .ring b{font-size:22px}
 @media (min-width:1100px){
   .rop{padding:16px 20px 40px}
   .ro-tabs{display:none}
-  .rop .ro-kpis>*{height:88px;padding:10px 16px}
+  .rop .ro-kpis>*{min-height:88px;padding:10px 16px}
   .ro-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;grid-template-rows:auto 1fr}
   .ro-hero{grid-area:1/1/2/4}
   .ro-side{grid-area:1/4/3/5}

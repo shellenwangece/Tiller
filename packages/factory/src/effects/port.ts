@@ -17,7 +17,7 @@ export class EffectPort implements Effects {
     if (going) return going;
     const store = (phase: 'asked' | EffectResult['phase'], result: Record<string, unknown> = {}): void =>
       void this.log.append({ kind: 'effect', card, ref: id, data: { kind, phase, args: phase === 'asked' || phase === 'withheld' ? args : {}, result } });
-    const last = this.log.events('effect', { ref: id }).at(-1) as Stored<'effect'> | undefined;
+    const last = this.log.latest('effect', { ref: id }) as Stored<'effect'> | undefined;
     if (last && last.data.phase !== 'asked') return Promise.resolve({ id, phase: last.data.phase, result: last.data.result });
     const ended = (phase: EffectResult['phase'], result: Record<string, unknown>): EffectResult => {
       store(phase, result);

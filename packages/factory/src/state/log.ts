@@ -172,9 +172,17 @@ export class EventLog implements Log {
   }
 
   events<K extends Kind>(kind: K, where: { card?: string; ref?: string; since?: string } = {}): Stored<K>[] {
-    const rows = this.all(
-      `SELECT * FROM event WHERE kind = ?1 AND (?2 IS NULL OR card = ?2) AND (?3 IS NULL OR ref = ?3) AND (?4 IS NULL OR at >= ?4) ORDER BY pos`,
-      kind, where.card ?? null, where.ref ?? null, where.since ?? null);
+    return this.select<K>(kind, where, 'ORDER BY pos');
+  }
+
+  latest<K extends Kind>(kind: K, where: { card?: string; ref?: string } = {}): Stored<K> | undefined {
+    return this.select<K>(kind, where, 'ORDER BY pos DESC LIMIT 1')[0];
+  }
+
+  /** Only what is named stands in the query: a condition that may be left out keeps SQLite from using an index for it. */
+  private select<K extends Kind>(kind: K, where: { card?: string; ref?: string; since?: string }, order: string): Stored<K>[] {
+    const named = [['card = ?', where.card], ['ref = ?', where.ref], ['at >= ?', where.since]].filter((c): c is [string, string] => c[1] !== undefined);
+    const rows = this.all(`SELECT * FROM event WHERE ${['kind = ?', ...named.map(([c]) => c)].join(' AND ')} ${order}`, kind, ...named.map(([, v]) => v));
     return rows.map((r) => ({ ...r, data: JSON.parse(String(r.data)) }) as unknown as Stored<K>);
   }
 

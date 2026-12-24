@@ -3,7 +3,7 @@ import { LABEL } from '../alerts/labels.ts';
 import { shortModel, splitWords, ticketTitle } from '../format.ts';
 import { Fold, Panel, Row, Time, type T } from './parts.tsx';
 import type { RoView, RoWorker } from './view.ts';
-import { span, stationName } from './words.ts';
+import { placeWord, span } from './words.ts';
 
 /** Who works: one row for each AI with every card it holds; cards no AI is seen on; the coordinator apart (REQ-551). */
 export function Running({ v, t }: { v: RoView; t: T }) {
@@ -13,7 +13,7 @@ export function Running({ v, t }: { v: RoView; t: T }) {
   const quiet = v.items.filter((i) => i.holder === 'ai' && !seen.has(i.key));
   const place = (k: string) => {
     const x = v.cards[k];
-    return x ? t(stationName(v, x.l, x.s)) : '';
+    return x ? placeWord(v, x.l, x.s, t) : '';
   };
   const meta = (w: RoWorker) => (
     <>

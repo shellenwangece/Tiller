@@ -22,7 +22,7 @@ export type Machine = { mem_gb: number; disk_gb: number };
 type Block = { kind: string; reading?: number; limit?: number; until?: string };
 export type Room = { mode: 'observe' | 'drive'; ceiling: number; running: number; free: number; blocks: Block[] };
 
-const setting = (log: Log, name: string): unknown => log.events('setting', { ref: name }).at(-1)?.data.value;
+const setting = (log: Log, name: string): unknown => log.latest('setting', { ref: name })?.data.value;
 export const modeOf = (log: Log, s: Settings): 'observe' | 'drive' => {
   const said = setting(log, 'mode');
   return said === 'drive' || said === 'observe' ? said : s.drive.mode;
@@ -37,7 +37,7 @@ const ceilingOf = (log: Log, s: Settings): number => {
 function lowQuota(log: Log, s: Settings, now: string): Block[] {
   return s.tools.flatMap((t) =>
     ['5h', 'week'].flatMap((w) => {
-      const r = log.events('reading', { ref: quotaRef(t.id, w) }).at(-1);
+      const r = log.latest('reading', { ref: quotaRef(t.id, w) });
       const q = r?.data.value as QuotaValue | undefined;
       if (!r?.data.ok || !q || q.remaining_pct > QUOTA_FLOOR_PCT || (q.resets_at !== undefined && q.resets_at <= now)) return [];
       return [{ kind: 'usage_floor', reading: q.remaining_pct, limit: QUOTA_FLOOR_PCT, ...(q.resets_at ? { until: q.resets_at } : {}) }];

@@ -16,7 +16,7 @@ import { brief, commandsOf, untold } from './brief.ts';
 import { blocked, claudeArgv, fullModel, noCode, outOfPlan, permissionProblem, RunOutput, sameModel, SESSION_ENV, type Role } from './claude.ts';
 import { Fleet, sentTo } from './fleet.ts';
 import { ASK_MS, handedOver } from './hand-over.ts';
-import { folders, leftBy, passed, placeOf, repoOf, siteOfBrief, type Place, type Refusal } from './place.ts';
+import { folders, leftBy, passed, placeOf, repoOf, reposOf, siteOfBrief, type Place, type Refusal } from './place.ts';
 import { mergeProblem, scriptClauses } from './script.ts';
 import { changed } from './verify.ts';
 
@@ -122,7 +122,21 @@ export class Workers implements Attempts {
 
   /** What is missing in the settings, known before anything is tried: it is the fault of no card and costs no try. */
   lacks(card: string, role: Role): Refusal | undefined {
-    const repo = repoOf(this.d, card);
+    return this.missing(card, role, repoOf(this.d, card), (tool) => this.loggedIn(tool));
+  }
+
+  /** `lacks` for a whole queue: what the cards share is read once, however long it is. It holds only until the next event. */
+  lacking(): (card: string, role: Role) => Refusal | undefined {
+    const repo = reposOf(this.d);
+    let login: boolean | undefined;
+    return (card, role) => this.missing(card, role, repo(card), (tool) => (login ??= this.loggedIn(tool)));
+  }
+
+  private loggedIn(tool: string): boolean {
+    return this.d.log.latest('setting', { ref: `login:${tool}` })?.data.value === true;
+  }
+
+  private missing(card: string, role: Role, repo: RepoSettings | undefined, loggedIn: (tool: string) => boolean): Refusal | undefined {
     if (!repo) return { code: 'no_repository', step: `settings.json does not list the repository of ${card}` };
     const browser = this.noBrowser.get(repo.id);
     if (browser && this.d.uptime() - browser.at < BROWSER_MS) return { code: 'no_browser', step: noBrowserText(repo.id, browser.why) };
@@ -135,7 +149,7 @@ export class Workers implements Attempts {
     const tool = this.d.settings.tools[0];
     if (!tool) return { code: 'no_tool', step: 'settings.json lists no tool' };
     if (tool.driver !== 'claude-code') return undefined;
-    if (this.d.log.events('setting', { ref: `login:${tool.id}` }).at(-1)?.data.value !== true) return { code: 'no_login', step: `the login of ${tool.id} is switched off (tiller drive login on)` };
+    if (!loggedIn(tool.id)) return { code: 'no_login', step: `the login of ${tool.id} is switched off (tiller drive login on)` };
     if (!fullModel(tool.model)) return { code: 'no_model', step: `tools[${tool.id}].model must be a full name like claude-opus-5-6, not "${tool.model ?? ''}"` };
     const no = permissionProblem(repo, role, commandsOf(repo, role));
     return no ? { code: 'no_permissions', step: no } : undefined;
@@ -228,7 +242,7 @@ export class Workers implements Attempts {
     const byScript = role === 'verify' && (await this.scriptMay(card, p));
     const busy = this.open();
     // "another AI" on the page
-    const wanted = log.events('setting', { ref: `tool:${card}` }).at(-1)?.data.value;
+    const wanted = log.latest('setting', { ref: `tool:${card}` })?.data.value;
     const tool = byScript ? { id: SCRIPT, model: undefined } : [...settings.tools].sort((a, b) => Number(b.id === wanted) - Number(a.id === wanted)).find((t) => busy.filter((l) => l.tool === t.id).length < t.at_once);
     if (!tool) return { code: 'tool_full', step: 'every tool has as many sessions as it may have' };
     const unit = `tiller-${settings.factory}-${attempt}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');

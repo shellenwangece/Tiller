@@ -76,6 +76,8 @@ export const EVENTS = {
   reading: z.strictObject({ ok: z.boolean(), value: z.record(z.string(), z.unknown()), error: text.optional() }),
   /** What a session used, added up in steps of ten minutes, per model. ref: the session. */
   usage: z.strictObject({ tool: id, model: id.optional(), input: z.number(), output: z.number(), cache_read: z.number(), cache_create: z.number(), calls: z.number(), usd: z.number() }),
+  /** The same use by the turn that caused it, for the overhead of orchestration (outside/overhead.ts). `why`: the reason it is overhead, none when it is work asked for. `ids`: the first calls of it. ref: the session. */
+  turn_use: z.strictObject({ tool: id, model: id.optional(), turn: text, why: z.enum(['inbox', 'notice', 'hook', 'alert', 'peer', 'retry', 'bookkeeping', 'fault']).optional(), ids: z.array(text).default([]), input: z.number(), output: z.number(), cache_read: z.number(), cache_create: z.number(), calls: z.number(), usd: z.number() }),
   /** The nightly tests. ref: the run. `passed_tests`: of the tests that have an open card, those that ran and passed. Counts are not enough: a skipped or removed test proves nothing. */
   nightly: z.strictObject({ suite: id, repo: id, sha, full: z.boolean(), crashed: z.boolean(), url: text.optional(), passed: z.number(), skipped: z.number(), passed_tests: z.array(text).default([]), failed: z.array(z.strictObject({ test: text, note: text })), flaky: z.array(z.strictObject({ test: text, note: text })) }),
 
@@ -123,7 +125,7 @@ export const RepoSetting = z.strictObject({ local: z.boolean(), production: z.st
 export type RepoSetting = z.infer<typeof RepoSetting>;
 
 const NEEDS_CARD: ReadonlySet<Kind> = new Set<Kind>(['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'told', 'verdict', 'wait', 'wait_end']);
-const NEEDS_REF: ReadonlySet<Kind> = new Set<Kind>(['field', 'lease', 'lease_end', 'told', 'verdict', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'review', 'build', 'arrived', 'run', 'reading', 'usage', 'nightly', 'question', 'answer', 'message', 'ruling', 'alert', 'effect', 'release', 'cleaned', 'turn', 'setting', 'self']);
+const NEEDS_REF: ReadonlySet<Kind> = new Set<Kind>(['field', 'lease', 'lease_end', 'told', 'verdict', 'pull', 'branch', 'link', 'excluded', 'link_check', 'session', 'review', 'build', 'arrived', 'run', 'reading', 'usage', 'turn_use', 'nightly', 'question', 'answer', 'message', 'ruling', 'alert', 'effect', 'release', 'cleaned', 'turn', 'setting', 'self']);
 
 export class BadEvent extends Error {}
 

@@ -88,7 +88,7 @@ export class Reviews {
     const { log, effects, clock, units } = this.d;
     const files = this.at(pull, head);
     const id = `pr.review:${pull}:${head}`;
-    const asked = log.events('effect', { ref: id }).at(-1);
+    const asked = log.latest('effect', { ref: id });
     // no end of the start: a Tiller ended while it was being done
     if (asked?.data.phase !== 'done') {
       const r = await effects.ask('pr.review', id, asked?.data.args ?? {});

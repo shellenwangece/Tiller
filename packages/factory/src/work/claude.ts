@@ -24,6 +24,21 @@ const alwaysDenied = (bases: string[]): string[] => [
 ];
 const VERIFIER_NEVER = ['NotebookEdit', 'Bash(git add *)', 'Bash(git commit *)', 'Bash(git push *)', 'Bash(gh pr create *)', 'Bash(tiller verify skip *)'];
 /**
+ * A verifier runs any command (the owner decided so, 2026-12-23), so what does harm outside its own copy is named here:
+ * publishing, another machine, the services of this one, the factory's own records and the usual places of secrets.
+ */
+const VERIFIER_DANGER = [
+  ...[
+    'git * push *', 'git * commit *',
+    ...['pr close', 'pr edit', 'pr comment', 'pr review', 'pr ready', 'issue', 'release', 'secret', 'variable', 'repo', 'auth', 'run cancel', 'run rerun', 'run delete', 'workflow enable', 'workflow disable'].map((c) => `gh ${c} *`),
+    'ssh *', 'scp *', 'sftp *', 'rsync *', 'sudo *', 'fly *', 'flyctl *', 'wrangler *', 'eas *', 'npx eas *',
+    'systemctl *', 'pkill *', 'killall *',
+    ...['card', 'goal', 'inbox', 'wait', 'ack', 'answer'].map((c) => `tiller ${c} *`),
+    ...['.ssh/', '.git-credentials', '.fly/', '.codex/auth', '.config/gh', '.config/tiller'].map((p) => `*${p}*`),
+  ].map((c) => `Bash(${c})`),
+  ...['.ssh/**', '.git-credentials', '.fly/**', '.codex/**', '.config/gh/**', '.config/tiller/**'].map((p) => `Read(~/${p})`),
+];
+/**
  * What every verifier may run, beside the owner's list: take the fix out of its own copy and put it back (the verdict is
  * refused from a changed copy), an emulator of its own, and the nightly tests.
  */
@@ -31,8 +46,8 @@ const VERIFIER_OWN = [
   'git status *', 'git revert --no-commit *', 'git revert --quit', 'git restore *', 'git checkout --detach *', 'git clean -fd *',
   'emu up', 'emu down', 'emu adb *', 'emu shot *', 'emu install *', 'gh run list *', 'gh run view *',
 ].map((c) => `Bash(${c})`);
-const rulesOf = (repo: RepoSettings, role: Role): string[] => (role === 'verify' ? [...new Set([...repo.allow.verify, ...VERIFIER_OWN])] : repo.allow.build);
-export const denied = (repo: RepoSettings, role: Role): string[] => [...alwaysDenied([...new Set([repo.base, 'main', 'dev'])]), ...(role === 'verify' ? VERIFIER_NEVER : [])];
+const rulesOf = (repo: RepoSettings, role: Role): string[] => (role === 'verify' ? [...new Set([...repo.allow.verify, ...VERIFIER_OWN, 'Bash'])] : repo.allow.build);
+export const denied = (repo: RepoSettings, role: Role): string[] => [...alwaysDenied([...new Set([repo.base, 'main', 'dev'])]), ...(role === 'verify' ? [...VERIFIER_NEVER, ...VERIFIER_DANGER, ...(repo.deny ?? [])] : [])];
 
 const RULE = /^[A-Za-z_][\w-]*(\([^\n]+\))?$/;
 /** Does a rule match one simple command, the way the CLI reads it: `*` is any text, a last ` *` also matches nothing. */
@@ -70,8 +85,10 @@ export function permissionProblem(repo: RepoSettings, role: Role, commands: stri
 
 /** `work.verify_strict`: why a command of a check is not on the verifier's list or the script list; '' when it is. */
 export function notListed(repo: RepoSettings, command: string): string {
-  const rules = [...rulesOf(repo, 'verify'), ...repo.allow.script.map((c) => `Bash(${c})`)];
-  const no = /\$\(|`/.test(command) ? command : simple(command).find((c) => !rules.some((r) => ruleMatches(r, c)));
+  // what Tiller runs for a check itself stays on the list: the session's bare `Bash` does not count here
+  const rules = [...rulesOf(repo, 'verify').filter((r) => r !== 'Bash'), ...repo.allow.script.map((c) => `Bash(${c})`)];
+  const never = denied(repo, 'verify');
+  const no = /\$\(|`/.test(command) ? command : simple(command).find((c) => !rules.some((r) => ruleMatches(r, c)) || never.some((r) => ruleMatches(r, c)));
   return no ? `\`${no}\` is not on the list of a verifier in ${repo.id}. Without it the clause cannot be checked: end with BLOCKED and say so` : '';
 }
 

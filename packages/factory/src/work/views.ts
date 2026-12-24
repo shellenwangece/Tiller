@@ -243,7 +243,7 @@ export const driveView = (d: ViewDeps, live: boolean): Record<string, unknown> =
     mode: modeOf(d.log, d.settings), effects: live ? 'live' : 'shadow', ceiling, running, only: d.settings.drive.only ?? null,
     workers: d.workers.open().map((l) => ({ item: l.card, attempt: l.attempt, verify: l.role === 'verify', state: 'running', since: l.at, ...(l.machine ? { machine: l.machine } : {}) })),
     next: d.dispatcher.next().filter((n) => n.why?.code !== 'not_in_only').map((n) => ({ item: n.card, verify: n.role === 'verify', ...(n.why ? { why: `${n.why.code}: ${n.why.step}` } : {}) })),
-    login: d.settings.tools.every((t) => d.log.events('setting', { ref: `login:${t.id}` }).at(-1)?.data.value === true),
+    login: d.settings.tools.every((t) => d.log.latest('setting', { ref: `login:${t.id}` })?.data.value === true),
   };
 };
 
@@ -252,7 +252,7 @@ export const driveView = (d: ViewDeps, live: boolean): Record<string, unknown> =
 export const PATTERNS = ['single', 'research_subagents', 'planner_worker_judge', 'writer_reviewer', 'map_reduce'];
 export type Chosen = { pattern: string; reason: string; trial: boolean };
 export const chosenFor = (log: Log, card: string): (Chosen & { by: string; at: string }) | undefined => {
-  const e = log.events('setting', { ref: `pattern:${card}` }).at(-1);
+  const e = log.latest('setting', { ref: `pattern:${card}` });
   return e && { ...(e.data.value as Chosen), by: e.data.by, at: e.at };
 };
 /** What the sessions of a card cost, by tool: those Tiller started on it, and those that belong to it by a lease or a link. */

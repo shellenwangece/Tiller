@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import type { Age } from './wire.ts';
 
 export const UI_INPUTS = ['packages/ui/src', 'packages/ui/index.html', 'packages/ui/vite.config.ts', 'packages/ui/phone-app.ts', 'packages/world/src', 'packages/world/assets', 'packages/protocol/src'];
@@ -41,6 +41,22 @@ export class SourceHash {
   }
 }
 
+/**
+ * The commit of the checkout, read from git's own files: a landing moves it, after the files it brings are in place.
+ * Undefined: not known.
+ */
+async function commitOf(root: string): Promise<string | undefined> {
+  const text = (path: string): Promise<string | undefined> => readFile(path, 'utf8').then((t) => t.trim(), () => undefined);
+  const dot = join(root, '.git');
+  // a worktree has a file that names its folder, and that one names the folder of the repository
+  const dir = resolve(root, (await text(dot))?.replace(/^gitdir: /, '') ?? dot);
+  const head = await text(join(dir, 'HEAD'));
+  if (!head?.startsWith('ref: ')) return head;
+  const ref = head.slice(5);
+  const common = resolve(dir, (await text(join(dir, 'commondir'))) ?? '.');
+  return (await text(join(dir, ref))) ?? (await text(join(common, ref))) ?? (await text(join(common, 'packed-refs')))?.split('\n').find((l) => l.endsWith(` ${ref}`))?.split(' ')[0];
+}
+
 export class BuildWatch {
   age: { ui: Age; code: Age } = { ui: 'unknown', code: 'unknown' };
   /** The sources the page that is served was built from. */
@@ -50,14 +66,29 @@ export class BuildWatch {
   private readonly ui: SourceHash;
   private readonly code: SourceHash;
   private readonly uiDir: string;
-  constructor(root: string, uiDir: string, started?: string) {
+  private readonly root: string;
+  private readonly service: boolean;
+  /** The hashes of the last look at the sources, and the commit they were taken at. */
+  private sources: { commit: string | undefined; ui: string | undefined; code: string | undefined } | undefined;
+  /**
+   * `service`: the installed one, which only ever takes what was landed: it reads the sources again after the commit moved.
+   * In development, and where the commit is not known, they are looked at every time.
+   */
+  constructor(root: string, uiDir: string, started?: string, service = false) {
+    this.root = root;
+    this.service = service;
     this.started = started;
     this.uiDir = uiDir;
     this.ui = new SourceHash(root, UI_INPUTS);
     this.code = new SourceHash(root, CODE_INPUTS);
   }
   async look(): Promise<{ ui: Age; code: Age }> {
-    const [ui, code] = await Promise.all([this.ui.read(), this.code.read()]);
+    const commit = this.service ? await commitOf(this.root) : undefined;
+    if (commit === undefined || commit !== this.sources?.commit) {
+      const [ui, code] = await Promise.all([this.ui.read(), this.code.read()]);
+      this.sources = { commit, ui, code };
+    }
+    const { ui, code } = this.sources;
     const built = await readFile(join(this.uiDir, 'build.json'), 'utf8').then((t) => (JSON.parse(t) as { source?: unknown }).source).catch(() => undefined);
     this.started ??= code;
     this.built = typeof built === 'string' ? built : undefined;

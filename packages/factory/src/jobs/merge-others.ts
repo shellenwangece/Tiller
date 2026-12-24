@@ -27,7 +27,7 @@ function ruleOf(jobs: JobSettings, p: { repo: string; fork: boolean }): 'auto' |
 }
 
 const lastSaid = (log: Log, id: string): string | undefined => {
-  const q = log.events('question', { ref: id }).at(-1);
+  const q = log.latest('question', { ref: id });
   return q && log.events('answer', { ref: id }).find((a) => a.pos > q.pos && a.data.outcome !== 'defer')?.data.outcome;
 };
 

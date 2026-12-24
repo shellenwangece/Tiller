@@ -58,11 +58,11 @@ export class Nightly {
     if (!r.ok && r.error) this.d.fault('nightly', r.error);
     if (this.d.effects.mode === 'live') return this.cards();
     // beside the old Tiller its cards come over: these nights are done
-    const last = log.events('nightly').at(-1);
+    const last = log.latest('nightly');
     if (last && this.marked() !== last.pos) this.mark(last.pos);
   }
   private marked(): string {
-    return String(this.d.log.events('reading', { ref: 'nightly:cards' }).at(-1)?.data.value.pos ?? '');
+    return String(this.d.log.latest('reading', { ref: 'nightly:cards' })?.data.value.pos ?? '');
   }
 
   /** Each night becomes cards once, in order. */
@@ -97,7 +97,8 @@ export class Nightly {
       const slot = { suite, kind, test };
       const n = Number(this.d.log.one(`SELECT max(cast(substr(card, 5) AS INTEGER)) AS n FROM event WHERE kind = 'card' AND card GLOB 'E2E-[0-9]*'`)?.n ?? 0) + 1;
       const card = `E2E-${n}`;
-      const verify = kind === 'flaky' ? 'Seven nightly runs in a row: the test passes each time without a retry' : `The next nightly run: ${kind === 'crash' ? 'the whole suite runs without a crash' : 'the test passes'}`;
+      // each is run by hand today: a card never waits for a night to come
+      const verify = kind === 'flaky' ? 'Run the test by hand 10 times without retries on the branch with the fix: it passes each time' : kind === 'crash' ? 'Start the whole suite by hand on the branch with the fix: it runs without a crash' : 'Run the test by hand 5 times without retries on the branch with the fix: it passes each time';
       const text = [what, kind === 'crash' ? '' : `Test: ${test}`, this.note(slot), `Seen in ${where}.`, 'Fix the test or the code it covers. Open the pull request into the test branch; production is not touched.'].filter(Boolean).join('\n');
       const fields = { title: titleOf(slot), text, verify, priority: kind === 'flaky' ? 'P3' : 'P1', repo: data.repo, source: 'e2e' };
       this.d.log.append({ kind: 'card', card, data: { by: 'tiller' }, src: `nightly:${night.ref}:card:${kind}|${test}` }, ...Object.entries(fields).map(([ref, value]): EventIn => ({ kind: 'field', card, ref, data: { value, by: 'tiller' } })));

@@ -8,8 +8,14 @@ export const NEED_WORD: Record<string, string> = { accept: '要你验收', only_
 export const HOLDER_WORD: Record<string, string> = Object.fromEntries(Object.entries(CARD_WORD).map(([k, w]) => [k, w.zh]));
 export const TYPE_WORD: Record<string, string> = { bug: '修错', feature: '功能', chore: '杂务', decision: '决定', debt: '还债', test: '测试' };
 
-/** A station's name; a card may stand at one that only another line names. */
-export const stationName = (v: RoView, line: string, id: string): string => [...v.lines].sort((a, b) => Number(b.id === line) - Number(a.id === line)).flatMap((l) => l.stations).find((s) => s.id === id)?.name ?? id;
+/** A station's word. Where accepted changes go on by themselves, the gate is no gate for a person (REQ-649, REQ-650). */
+export const stationWord = (v: RoView, s: { name: string; release?: string | undefined }, t: T): string => (v.versions?.auto && s.release === 'gate' ? t('自动进 {branch}').replace('{branch}', v.versions.names.main) : t(s.name));
+
+/** The word of the station a card stands at; it may be one that only another line names. */
+export const placeWord = (v: RoView, line: string, id: string, t: T): string => {
+  const s = [...v.lines].sort((a, b) => Number(b.id === line) - Number(a.id === line)).flatMap((l) => l.stations).find((x) => x.id === id);
+  return s ? stationWord(v, s, t) : t(id);
+};
 
 /** A length of time: "12 分", "3 小时", "5 天". */
 export function span(from: string | undefined, to: string, t: T): string {

@@ -1,6 +1,6 @@
 // What a person or the coordinator does to a card or a goal: new, changed, sent back, dropped, waiting, put in order. Each
 // is one or a few events in one step. There is no command that sets a state: a state follows from the events.
-import { splitVerify } from '@tiller/protocol';
+import { calendarWait, splitVerify } from '@tiller/protocol';
 import type { CardRow } from '../contract/states.ts';
 import type { EventIn } from '../contract/events.ts';
 import type { Answer, Attempts, Caller, Clock, Log, Settings } from '../contract/ports.ts';
@@ -43,6 +43,11 @@ function goalsOf(log: Log): Goal[] {
 
 const FIELDS = ['priority', 'goal', 'labels', 'depends_on', 'deploy', 'repo', 'hold'] as const;
 type Write = { name: (typeof FIELDS)[number] | 'verify'; value: string | string[] | null };
+/** A Verify line is something to check today: one that waits for days to pass is not taken. */
+function waits(verify: string): Answer | undefined {
+  const hit = calendarWait(verify);
+  return hit ? bad(`a Verify line must not wait on the calendar ("${hit}"): say how to check it today (run it N times now, replay recorded logs, run the job by hand, inject the fault)`) : undefined;
+}
 const words = (x: unknown): x is string[] => Array.isArray(x) && x.every(isText);
 
 /** The fields a body sets, checked in one place for a new card and for a change; or what is wrong and what to write instead. */
@@ -101,6 +106,8 @@ export function cardCommands(d: CardDeps) {
     const verify = splitVerify(typeof b.done_when === 'string' ? scrub(b.done_when).text : '').join('\n');
     // the page's dialog asks for it as its next step; a terminal has no next step
     if (who.from === 'cli' && !verify) return bad('a card needs a Verify line: what must hold when it is done, one clause per line or ;');
+    const late = waits(verify);
+    if (late) return late;
     const set = fields(log, settings, b);
     if (!Array.isArray(set)) return set;
     const src = `new_item:${b.request}`;
@@ -130,6 +137,8 @@ export function cardCommands(d: CardDeps) {
     if (b.acceptance !== undefined) {
       const verify = splitVerify(scrub(String(b.acceptance)).text).join('\n');
       if (!verify) return bad('acceptance needs at least one clause: what must hold when the card is done, one per line or ;');
+      const late = waits(verify);
+      if (late) return late;
       set.push({ name: 'verify', value: verify });
     }
     if (who.token && b.hold !== undefined) return no(409, 'no_right', 'an agent does not put a card on hold or take it off');
@@ -144,7 +153,10 @@ export function cardCommands(d: CardDeps) {
   function doneWhen(b: Body, who: Caller): Answer {
     if (!isText(b.item) || !isText(b.done_when) || !isText(b.request)) return bad('item, done_when and request are required');
     if (!cardOf(log, b.item)) return noCard(log, b.item);
-    log.append(put(b.item, 'verify', splitVerify(scrub(b.done_when).text).join('\n'), who, `done_when:${b.request}`));
+    const verify = splitVerify(scrub(b.done_when).text).join('\n');
+    const late = waits(verify);
+    if (late) return late;
+    log.append(put(b.item, 'verify', verify, who, `done_when:${b.request}`));
     return ok({ item: b.item });
   }
 

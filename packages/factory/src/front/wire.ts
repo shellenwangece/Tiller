@@ -15,6 +15,8 @@ export type ThreadData = {
   takeMs?: number;
   /** Hash of the sources this process runs, when an earlier HTTP thread read it. */
   started?: string;
+  /** The installed service: the sources are looked at only after a commit landed (age.ts). */
+  service?: boolean;
   /** The read-only copy: its own port, GET only, behind its own token. */
   phone?: { port: number; token: string; allowHosts?: string[] };
 };

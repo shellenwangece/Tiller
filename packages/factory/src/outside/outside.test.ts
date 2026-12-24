@@ -356,9 +356,13 @@ describe('what the pages get', () => {
     take([use('claude-code:boss', 0, 1, 'u1'), use('claude-code:boss/w', 0, 3, 'u2')]);
     // minute 0 is in the log already, minute 19 is not
     take([use('claude-code:boss', 0, 1), use('claude-code:boss/w', 1140, 4)]);
+    // an agent's inbox turn is overhead, the coordinator's work asked for is not: who made it says nothing
+    const judged = (ref: string, turn: string, tokens: number, why?: 'inbox'): EventIn => ({ kind: 'turn_use', ref, at: time(0), src: turn, data: { tool: 'claude-code', turn, ids: [`${turn}-m`], ...(why ? { why } : {}), input: tokens, output: 0, cache_read: 0, cache_create: 0, calls: 1, usd: 1 } });
+    take([judged('claude-code:boss', 't1', 700), judged('claude-code:boss/w', 't2', 100, 'inbox')]);
     expect(part.views.cost?.()).toMatchObject({ calls: 3, today: { v: 8 } });
     expect(part.views['cockpit.tokens']?.()).toMatchObject({ out_per_s: { v: 1 }, cache_hit_pct: { v: 90 }, codex_per_s: { unknown: 'not_connected' } });
     expect(part.views['cockpit.overhead_pct']?.()).toMatchObject({ v: 12.5 });
+    expect(part.views['cockpit.overhead']?.()).toMatchObject({ tokens_today: { v: 100 }, pct7: { v: 12.5 }, reasons: [{ why: 'inbox', tokens: 100, n: 1, turns: [{ session: 'claude-code:boss/w', turn: 't2', ids: ['t2-m'] }] }] });
     expect(part.views['cockpit.trend30']?.()?.live.slice(-1)).toEqual([1]);
     expect(part.views['cockpit.spend']?.()?.days.at(-1)).toEqual({ day: '2026-05-20', usd: 8 });
   });

@@ -20,8 +20,17 @@ export function siteOf(log: Log, card: string, repo: RepoSettings): string | und
 }
 
 export function repoOf(d: { log: Log; settings: Settings }, card: string): RepoSettings | undefined {
-  const name = d.log.one(`SELECT value FROM field WHERE card = ? AND name = 'repo'`, card)?.value;
-  return name ? d.settings.repos.find((r) => r.id === name || r.aliases.includes(String(name))) : d.settings.repos[0];
+  return listed(d.settings, d.log.one(`SELECT value FROM field WHERE card = ? AND name = 'repo'`, card)?.value);
+}
+
+/** `repoOf` for many cards: all are read at once, so it holds only until the next event. */
+export function reposOf(d: { log: Log; settings: Settings }): (card: string) => RepoSettings | undefined {
+  const names = new Map(d.log.all(`SELECT card, value FROM field WHERE name = 'repo'`).map((r) => [String(r.card), r.value]));
+  return (card) => listed(d.settings, names.get(card));
+}
+
+function listed(settings: Settings, name: unknown): RepoSettings | undefined {
+  return name ? settings.repos.find((r) => r.id === name || r.aliases.includes(String(name))) : settings.repos[0];
 }
 
 /** Folders for worktrees: the fast disk when it is there and has room, then the factory's own. */
@@ -67,7 +76,7 @@ export async function placeOf(d: Deps, card: string, role: Role, n: number): Pro
 export function siteOfBrief(d: Deps, env: string | undefined): { env?: string; site?: string; build?: string } {
   if (!env) return {};
   const url = (d.settings.outside.probes as { env: string; url: string }[] | undefined)?.find((p) => p.env === env)?.url;
-  const build = d.log.events('build', { ref: env }).at(-1)?.data.sha;
+  const build = d.log.latest('build', { ref: env })?.data.sha;
   return { env, ...(url ? { site: new URL(url).origin } : {}), ...(build ? { build } : {}) };
 }
 

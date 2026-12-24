@@ -34,7 +34,7 @@ async function leftChanged(d: VerifyDeps, item: string, who: Caller): Promise<st
   const git = (...args: string[]): ReturnType<Run> => d.run('git', ['-C', String(lease.worktree), ...args]);
   const [status, head] = [await git('status', '--porcelain', '--untracked-files=all'), await git('rev-parse', 'HEAD')];
   if (status.exit !== 0 || head.exit !== 0) return `your copy ${lease.worktree} could not be read: ${(status.err || head.err).trim().slice(-300)}`;
-  const was = (d.log.events('effect', { ref: `${caller.attempt}:tree` }).at(-1)?.data.result as { head?: string } | undefined)?.head;
+  const was = (d.log.latest('effect', { ref: `${caller.attempt}:tree` })?.data.result as { head?: string } | undefined)?.head;
   if (was && head.out.trim() !== was) return `your copy stands on ${head.out.trim().slice(0, 12)}, not on the merge: \`git checkout --detach ${was.slice(0, 12)}\`, then check again`;
   const changes = status.out.split('\n').filter(Boolean);
   return changes.length ? `your copy is not clean: ${changes.slice(0, 5).join(', ')}${changes.length > 5 ? `, and ${changes.length - 5} more` : ''}. Put it back (\`git restore --source=HEAD --staged --worktree .\`, \`git clean -fd\`), then check again` : '';
@@ -66,7 +66,7 @@ function judge(d: VerifyDeps, b: Asked, who: Caller): Ready | string {
   const env = sites[0];
   if (b.env !== undefined && b.env !== env) return env ? `it is checked on ${env}, not on ${b.env}` : 'it needs no test site: leave out --env';
   if (env && card.on_test !== 1) return `${env} does not run a build with the merge yet`;
-  const build = env ? log.events('build', { ref: env }).at(-1)?.data.sha : undefined;
+  const build = env ? log.latest('build', { ref: env })?.data.sha : undefined;
   const at = env ? log.all(`SELECT a.at FROM arrived a WHERE a.env = ? AND a.merge_sha IN (SELECT merge_sha FROM merged WHERE card = ?)`, env, b.item).map((r) => String(r.at)) : [];
   return { attempt: caller.attempt, merges, verify, clauses, ...(env ? { env } : {}), ...(build ? { build } : {}), since: [...merged.map((m) => String(m.at)), ...at].sort().at(-1) ?? '' };
 }
@@ -133,7 +133,7 @@ export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/p
     return d.log.alone(() => {
       // sent again because the answer got lost: what was recorded stands
       const mine = who.token ? d.workers.whoIs(who.token) : undefined;
-      const had = mine && d.log.events('verdict', { card: b.item, ref: mine.attempt }).at(-1);
+      const had = mine && d.log.latest('verdict', { card: b.item, ref: mine.attempt });
       if (had) return { status: 200, body: { accepted: had.data.pass, failed: had.data.clauses.filter((c) => !c.pass).length } };
       const r = judge(d, b, who);
       if (typeof r === 'string') return refuse(r);

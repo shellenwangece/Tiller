@@ -63,3 +63,11 @@ test('the output of a run is read on from where the last look ended, also in the
   expect(o.said.refused).toEqual(['node -e 1']);
   expect(outOfPlan(o.said)).toBe(true);
 });
+
+test('a verifier runs what is not on any list, and nothing that does harm', () => {
+  const mine = { ...repo, deny: ['Bash(*prod.example*)'] };
+  const no = (c: string): boolean => denied(mine, 'verify').some((r) => ruleMatches(r, c));
+  for (const c of ['python3 count.py --since x', 'E2E=1 npx playwright test', 'gh run view 1', 'gh workflow view ci']) expect(no(c)).toBe(false);
+  for (const c of ['git push', 'git -C /a push origin x', 'gh pr merge 1', 'gh workflow run deploy', 'ssh root@host ls', 'cat /home/a/.ssh/id', 'systemctl --user restart x', 'tiller card drop A-1', 'curl https://prod.example/x']) expect(no(c)).toBe(true);
+  expect(denied(mine, 'build').some((r) => ruleMatches(r, 'curl https://prod.example/x'))).toBe(false);
+});

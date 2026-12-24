@@ -45,6 +45,16 @@ It needs what `pnpm check` needs: the Node of `engines`, and `LD_LIBRARY_PATH` w
   agent's or a process in it, stay; the command says so. Run it again to clean up later. Ignored files in the
   worktree go with it.
 
+## Publishing
+
+With a remote named `public`, a landing then pushes the files of `main` there, as one commit on top of what is there,
+signed as the repository's `publish.name` and `publish.email`. The local history never leaves. First the message and
+every new file are read.
+The push is held, and the command says why, when one matches a line (a regular expression) of
+`.git/tiller-land/private-words`, looks like a token, or is a binary file. `.git/tiller-land/publish-ok` excuses a
+matched text or the hash of a binary file that was looked at. Without `private-words` nothing is pushed.
+`pnpm land main` tries again. The landing itself never fails because of this.
+
 ## Tiller lands by itself (REQ-638)
 
 Name the command in `settings.json`, in the entry of a repository with `local: true`. The branch is added as the last word.

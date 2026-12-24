@@ -44,7 +44,7 @@ export class Waker {
   }
   /** The one the person chose last, else the one of the settings. A turn that runs keeps its own. */
   private model(): string | undefined {
-    const chosen = this.d.log.events('setting', { ref: 'model' }).at(-1)?.data.value;
+    const chosen = this.d.log.latest('setting', { ref: 'model' })?.data.value;
     return typeof chosen === 'string' ? chosen : this.set?.model;
   }
   private list(): Turn[] {
@@ -89,7 +89,7 @@ export class Waker {
 
   /** The reason nobody is woken, stored when it changes. */
   private hold(why = ''): void {
-    if ((this.d.log.events('turn', { ref: 'held' }).at(-1)?.data.why ?? '') !== why) this.d.log.append({ kind: 'turn', ref: 'held', data: { phase: 'held', why } });
+    if ((this.d.log.latest('turn', { ref: 'held' })?.data.why ?? '') !== why) this.d.log.append({ kind: 'turn', ref: 'held', data: { phase: 'held', why } });
   }
   /** One look. A turn that runs is watched to its end also when waking was switched off meanwhile. */
   async round(): Promise<void> {
@@ -163,7 +163,7 @@ export class Waker {
     for (const a of today.flatMap(about)) reasons.set(a.reason, (reasons.get(a.reason) ?? 0) + 1);
     const sum = (k: 'read' | 'cached' | 'written'): number => today.reduce((n, t) => n + (t.end?.data[k] ?? 0), 0);
     const waiting = this.rowsFor(turns);
-    const held = this.d.log.events('turn', { ref: 'held' }).at(-1)?.data.why;
+    const held = this.d.log.latest('turn', { ref: 'held' })?.data.why;
     const urgent = (t: Turn): boolean => t.rows.some((r) => /^(message|answer):|production-down/.test(r));
     return {
       state: this.set.enabled === true && this.d.effects.mode === 'live' ? 'on' : 'off', ...(model ? { model } : {}), models: this.models(),

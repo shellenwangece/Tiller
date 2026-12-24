@@ -30,7 +30,7 @@ export function ticketView(d: ViewDeps, key: string): TicketView | undefined {
   const verdict = verdicts.filter((v) => v.data.runner !== 'person').at(-1);
   // a person's pass has no clauses: the page shows who gave it and when (the answer to the question says who, an old one names them in ref)
   const nod = verdicts.filter((v) => v.data.runner === 'person' && v.data.pass).at(-1);
-  const approved = nod && { at: nod.at, by: String(log.events('answer', { ref: nod.ref }).at(-1)?.data.by ?? nod.ref) };
+  const approved = nod && { at: nod.at, by: String(log.latest('answer', { ref: nod.ref })?.data.by ?? nod.ref) };
   const rows = (verdict?.data.clauses ?? []).map((c): AcceptanceRow => ({
     ok: c.pass, kind: c.run !== undefined ? 'command' : 'agent', text: c.run === undefined ? (c.look ?? c.clause) : c.clause,
     ...(c.run === undefined ? {} : { cmd: c.run }), ...(c.exit === undefined ? {} : { exit: c.exit }), ...(c.file ? { file: c.file } : {}),

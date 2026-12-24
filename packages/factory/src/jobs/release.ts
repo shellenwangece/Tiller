@@ -74,7 +74,7 @@ export class Releases {
   private raise(t: Target): void {
     const { log, questions } = this.d;
     const id = this.question(t);
-    const last = log.events('question', { ref: id }).at(-1);
+    const last = log.latest('question', { ref: id });
     const answers = last ? log.events('answer', { ref: id }).filter((a) => a.pos > last.pos && a.data.outcome !== 'defer') : [];
     const about = this.record(t);
     if (!about) {
@@ -88,7 +88,7 @@ export class Releases {
     questions.ask({ kind: 'release', by: 'tiller', text: `${String(about.version).slice(0, 7)} to ${t.env}`, options: [], about: about as Record<string, unknown> }, id);
   }
   private record(t: Target): ReturnType<typeof recordOf> {
-    const had = this.d.log.events('question', { ref: this.question(t) }).at(-1)?.data.about;
+    const had = this.d.log.latest('question', { ref: this.question(t) })?.data.about;
     return this.seen && recordOf(this.d.log, this.seen.p, t, this.d.jobs().release, this.now, had);
   }
 
