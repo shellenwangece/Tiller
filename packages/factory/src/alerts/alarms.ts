@@ -10,7 +10,7 @@ import { boardOf, idleNow, refusedBy, startable } from '../state/decide.ts';
 import type { WaitFor } from '../state/places.ts';
 import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
-import { agentHeld, coordinatorWaits, movedAt } from './coordinator.ts';
+import { agentHeld, coordinatorWaits, movedAt, parked } from './coordinator.ts';
 import { hung } from './hung.ts';
 import { PHONE_PUSH } from '../outside/phone-push.ts';
 
@@ -234,7 +234,7 @@ export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)):
       if (b.list === 'ai' && attempt) row(p.key, p.since, `shows as worked on, and ${attempt} has no living process`, attempt, 'gone');
       else if (loose.has(p.key)) row(p.key, p.since, 'shows as worked on, and nobody holds it', '', 'unheld');
       // `none` holds what Tiller itself could not place (no_rule); a parked card is left to what it waits for
-      if ((b.list !== 'stuck' && b.list !== 'queued' && b.list !== 'step' && why !== 'no_rule') || !why || waiting.has(p.key)) continue;
+      if ((b.list !== 'stuck' && b.list !== 'queued' && b.list !== 'step' && why !== 'no_rule') || !why || waiting.has(p.key) || parked(log, p.key)) continue;
       if (b.waits?.why && !refused.has(p.key)) refused.set(p.key, now);
       // what waits on an answer or on more commits has its own alert
       const limit = b.waits?.why ? REFUSED_MS : limitOf(why);

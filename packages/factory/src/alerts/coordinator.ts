@@ -36,6 +36,14 @@ export const movedAt = (log: Log, card: string, since: string): string => [since
 const delayed = (log: Log, card: string, since: string): boolean => !!log.one(`SELECT 1 AS yes FROM event d WHERE d.card = ?1 AND d.kind = 'wait' AND d.data ->> 'person' IS NULL AND d.at >= ?2
   AND NOT EXISTS (SELECT 1 FROM event e WHERE e.card = ?1 AND e.kind = 'wait_end' AND e.pos > d.pos AND e.data ->> 'by' <> 'tiller')`, card, since);
 
+/**
+ * Whether the card is held on the person's own word: a hold written after their latest answer on it. That is their choice to
+ * let it lie (REQ-572), not the coordinator putting its own work off: nothing calls for the coordinator any more.
+ */
+export const parked = (log: Log, card: string): boolean => !!log.one(`SELECT 1 AS yes FROM (SELECT pos, data ->> 'value' AS value FROM event WHERE card = ?1 AND kind = 'field' AND ref = 'hold' ORDER BY pos DESC LIMIT 1) h
+  WHERE coalesce(h.value, '') <> '' AND EXISTS (SELECT 1 FROM event a WHERE a.card = ?1 AND a.kind = 'answer' AND a.data ->> 'by' = 'person' AND a.pos < h.pos
+    AND NOT EXISTS (SELECT 1 FROM event l WHERE l.card = ?1 AND l.kind IN ('lease', 'lease_end') AND l.pos > a.pos))`, card);
+
 /** Writes down which waits began and which are over. One is over when the card moved on, not when it was only put off. */
 export function trackCoordinator(cards: Cards): void {
   const { log } = cards;
@@ -51,7 +59,8 @@ export function trackCoordinator(cards: Cards): void {
     const owed = p.waits?.for === 'coordinator' || (p.holder === 'outside' && mine.some((l) => l.label === 'waits_for_person' && l.about === 'coordinator'));
     // what has no next step is the coordinator's too: why it stands there is kept for the alert
     const why = !owed && b.list === 'stuck' ? (b.waits?.why ?? b.waits?.for) : undefined;
-    const waits = owed || b.list === 'stuck';
+    const rests = parked(log, p.key);
+    const waits = !rests && (owed || b.list === 'stuck');
     const had = open.get(p.key);
     open.delete(p.key);
     if (had && taken.has(p.key) && p.state === had.state) continue;
@@ -59,7 +68,7 @@ export function trackCoordinator(cards: Cards): void {
       // a wait that ran out is the coordinator's from the time it named, not from when it was set or first looked at
       const since = why === 'wait_due' ? String(b.waits?.at) : why ? cards.now : movedAt(log, p.key, p.since);
       if (!had) mark(p.key, false, { state: p.state, since, ...(why ? { why } : {}) });
-    } else if (had && !(p.state === had.state && p.holder !== 'you' && p.holder !== 'ai' && (mine.some((l) => PUT_OFF.has(l.label)) || delayed(log, p.key, had.since)))) mark(p.key, true, {});
+    } else if (had && (rests || !(p.state === had.state && p.holder !== 'you' && p.holder !== 'ai' && (mine.some((l) => PUT_OFF.has(l.label)) || delayed(log, p.key, had.since))))) mark(p.key, true, {});
   }
   // accepted, closed or dropped
   for (const card of open.keys()) mark(card, true, {});

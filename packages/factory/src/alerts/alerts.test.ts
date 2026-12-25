@@ -554,6 +554,17 @@ describe('a card that waits for the coordinator', () => {
     expect([f.codes().includes(ID), waitRings(f)]).toEqual([true, 1]);
   });
 
+  test('a hold on the word of the user ends the alert and the wait', async () => {
+    const f = asks();
+    await f.go(1);
+    await f.go(121);
+    expect(f.codes()).toContain(ID);
+    f.put(122, { kind: 'answer', card: 'A-1', ref: 'ask:A-1:q1', data: { by: 'person', outcome: 'answer', text: 'nobody moves for now', key: 'k' } }, hold);
+    await f.go(123);
+    await f.go(400);
+    expect([f.codes().includes(ID), waitRings(f)]).toEqual([false, 0]);
+  });
+
   test('the phone is silent while a time named for the card is near and not there yet', async () => {
     const f = asks();
     await f.go(1);
