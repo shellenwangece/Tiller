@@ -181,6 +181,29 @@ describe('what the AI tools used', () => {
     expect(told(await u.read())).toEqual([]);
     expect(told(await s.make().read())).toEqual([]);
   });
+  test('small looks tell what one look tells, also over a restart half way (REQ-722)', async () => {
+    const s = setup();
+    for (const [n, min] of [['1', '01'], ['2', '02'], ['3', '03']] as const) {
+      const file = join(s.dir, 'p', `f${n}.jsonl`);
+      writeFileSync(file, row(`m${n}`, `2026-05-20T11:${min}:00.000Z`, 10));
+      const changed = Date.parse(`2026-05-20T11:${min}:00.000Z`) / 1000;
+      utimesSync(file, changed, changed);
+    }
+    const small = (since: string): Usage => new Usage({ home: s.dir, since, atOnce: 1, prefixes: ['/w'], tools: ['claude-code'], roots: { 'claude-code': s.dir, codex: '' }, now: () => Date.parse('2026-05-20T12:05:00.000Z') });
+    const first = small('');
+    const before = await first.read();
+    expect(used(before, true).map((e) => e.ref)).toEqual(['claude-code:f3']);
+    expect(first.behind).toBe(true);
+    // the log has rows of 11:00 now, and the two older files are still to be read
+    const again = small('2026-05-20T11:50:00.000Z');
+    const got: EventIn[] = [];
+    do got.push(...(await again.read()));
+    while (again.behind);
+    expect(used(got, true).map((e) => e.ref).sort()).toEqual(['claude-code:f1', 'claude-code:f2', 'claude-code:f3']);
+    // the newest is read again, since its place was not saved yet, and told under the same name, which the log takes once
+    const srcs = (events: EventIn[]) => events.flatMap((e) => (e.src && e.ref === 'claude-code:f3' ? [e.src] : []));
+    expect(srcs(got)).toEqual(srcs(before));
+  });
   test('an agent that says in its own file that it has finished is told once, and again when it goes on', async () => {
     const s = setup();
     const sub = join(s.dir, 'p', '0'.repeat(8) + '-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'subagents');

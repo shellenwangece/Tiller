@@ -101,7 +101,7 @@ it (`daemon.lock`).
 own, and SQLite's page cache is 2 MB instead of 8. The reading process, a process of its own, runs what was built too, with
 the same settings but no heap limit.
 
-`pnpm measure:service 1000000 <empty folder> [user home]` starts the service the same way and, every 50 ms, adds up it and
+`pnpm measure:service 1000000 <empty folder> [user home | <n>mb]` starts the service the same way and, every 50 ms, adds up it and
 every process it started. A million events, the same machine, two runs:
 
 | whole service, peak at one moment | empty user home | this machine's user home (one run) |
@@ -115,11 +115,23 @@ So **the target of 200 MiB holds for the log**, with shared pages counted once; 
 34 MiB over, mostly the program `node` itself, which both processes map. "Once" counts each process's own pages and the
 largest shared part, so it is a lower bound.
 
-**It does not hold on a machine where the AI tools wrote a lot.** The reading process then reads this month's transcripts
-of Claude Code and Codex, and at its first start it holds what it read of all of them, whatever the log's size. With a heap
-limit of 96 MiB it ran out of memory and was started again and again, so it has none. The production reader, long running
-and not restarted for this, was at 212 MiB. Getting the first read small needs the usage reader (`outside/usage.ts`) to
-hand on and forget as it goes; that is not done.
+**With a month of transcripts: under 250 MiB.** The first read of this month's transcripts used to hold all of them (the
+"this machine's user home" column, measured before the change below and not measured again). The service's usage reader
+now reads 4 MB at a look (a file is always read whole), hands on what it found, drops it, and looks again after half a
+second; it waits while the main process has not taken the lines. Its state says that a first read is unfinished, so a
+restart goes on from the same date. It still has no heap limit, as its state grows with what the tools wrote.
+`pnpm measure:service <events> <empty folder> 568mb` makes an empty user home with 568 MB of made-up Claude Code
+transcripts (files of 2 MB, dated within this month; no Codex rollouts, no agents of a session) and waits until all are
+read.
+
+| whole service with 568 MB of transcripts | a million events, three runs | 1,000 events, two runs |
+|---|---|---|
+| every page counted once | **197, 199, 200 MiB** | 224, 230 MiB |
+| resident sizes summed | 254, 256, 257 MiB | 281, 288 MiB |
+| reading process alone | 100, 101, 102 MiB | 142, 149 MiB |
+
+With few events the main process is free sooner, takes the lines faster and the reader reads faster, so its peak is higher.
+With the same code and a million events an empty user home gave 173 MiB (229 summed, reader 79 MiB).
 
 Before, on this day, the main process alone peaked at 285 MiB. The first views are there in about 145 MiB. The measure
 takes about 320 s. The data has no repositories and no long texts. V8's heap of the main process ends at 96 MB: the

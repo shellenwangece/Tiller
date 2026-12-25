@@ -26,7 +26,7 @@ type Run = { at: string; dir?: string | undefined; names?: string[] | undefined;
 const RUN_MS = 20 * 60_000;
 /** The calls of one turn with one reason, in ten minutes. */
 type Part = { use: Use; ids: string[] };
-type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name, and since when. */ asked: Record<string, string>; runs: Run[]; sent: Record<string, number> };
+type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name, and since when. */ asked: Record<string, string>; runs: Run[]; sent: Record<string, number>; /** The floor of the reading that has still to get to its end. */ behind?: string };
 type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `say`: a message to an agent. */ launches: { id: string; watch: boolean; say?: string | undefined }[]; /** Cards its tools were given. */ names: string[]; /** Codex runs its commands start. */ runs: Pick<Run, 'dir' | 'names'>[] };
 const zero = (): Use => ({ input: 0, output: 0, cache_read: 0, cache_create: 0, calls: 0, usd: 0 });
 
@@ -36,6 +36,8 @@ const KEEP_MS = 45 * MIN;
 const SETTLE_MS = 2 * MIN;
 /** Bytes read in one look: the first one has a month of files before it, and the page should not wait for all of them. */
 const AT_ONCE = 400e6;
+/** The service reads in small looks: what a look found is handed on and let go before the next one (REQ-722). */
+const SERVICE_AT_ONCE = 4e6;
 const num = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : 0);
 
 /** List prices in dollars per million tokens. Writing to the cache costs 1.25 times the input, for an hour 2 times; reading 0.1. */
@@ -138,16 +140,20 @@ async function tail(path: string, place: Place, size: number, row: (line: string
   if (size === place.at) return;
   const file = await open(path, 'r');
   try {
-    for (let want = 1 << 20; place.at < size; ) {
-      const buf = Buffer.alloc(Math.min(want, size - place.at));
-      const { bytesRead } = await file.read(buf, 0, buf.length, place.at);
+    // one buffer and one string per line: a string of a whole piece is let go only by a full collection (REQ-722)
+    for (let buf = Buffer.alloc(Math.min(1 << 18, size - place.at)); place.at < size; ) {
+      const { bytesRead } = await file.read(buf, 0, Math.min(buf.length, size - place.at), place.at);
       const end = buf.subarray(0, bytesRead).lastIndexOf(10);
       if (end < 0) {
         if (bytesRead === 0 || place.at + bytesRead >= size) return;
-        want *= 2; // one line longer than this
+        buf = Buffer.alloc(buf.length * 2); // one line longer than this
         continue;
       }
-      for (const line of buf.toString('utf8', 0, end).split('\n')) if (line) row(line);
+      for (let from = 0; from <= end; ) {
+        const to = buf.indexOf(10, from);
+        if (to > from) row(buf.toString('utf8', from, to));
+        from = to + 1;
+      }
       place.at += end + 1;
     }
   } finally {
@@ -175,9 +181,13 @@ export class Usage {
   private readonly roots: Record<Tool, string>;
   private readonly file: string;
   /** Rows before this are in the log, or older than any page looks back. */
-  private readonly floor: string;
+  private floor: string;
+  /** The last look stopped before the end of what there is to read. */
+  behind = false;
+  /** The newest quota told: a later look reads older files. */
+  private readonly quotaAt: Record<string, string> = {};
 
-  constructor(private readonly o: { home: string; since: string; /** No row is too old; a report reads the same however late it runs. */ whole?: boolean;prefixes: string[]; tools: Tool[]; roots?: Record<Tool, string>; now?: () => number; /** Of the files found, those to read; a report of some sessions. */ only?: (path: string) => boolean }) {
+  constructor(private readonly o: { home: string; since: string; /** Bytes of one look; a file is always read whole. */ atOnce?: number;/** No row is too old; a report reads the same however late it runs. */ whole?: boolean;prefixes: string[]; tools: Tool[]; roots?: Record<Tool, string>; now?: () => number; /** Of the files found, those to read; a report of some sessions. */ only?: (path: string) => boolean }) {
     this.roots = o.roots ?? { 'claude-code': join(homedir(), '.claude/projects'), codex: join(homedir(), '.codex/sessions') };
     this.file = join(o.home, 'usage-read.json');
     const month = new Date(this.now()).toISOString().slice(0, 7);
@@ -256,6 +266,12 @@ export class Usage {
       // a state of an older version has no turns
       if (text) this.state = { turns: {}, launches: {}, asked: {}, runs: [], ...(JSON.parse(text) as Omit<State, 'turns' | 'launches' | 'asked' | 'runs'>) };
       for (const k of Object.keys(this.state.minutes)) this.changed.add(k);
+      // Written before anything is told: after a restart `since` is the time of the newest rows, and what was not read
+      // yet lies before it
+      if (!this.o.whole) {
+        this.floor = this.state.behind ??= this.floor;
+        await this.write(JSON.stringify(this.state));
+      }
       this.started = true;
     } else await this.save();
     if (this.scans++ % 4 === 0) await this.list();
@@ -263,7 +279,8 @@ export class Usage {
     const failed = new Set<Tool>();
     const sessions: EventIn[] = [];
     const next: typeof this.paths = [];
-    let left = AT_ONCE;
+    let left = this.o.atOnce ?? AT_ONCE;
+    const waiting: Place[] = [];
     const looked = await Promise.all(this.paths.map(async (p) => ({ ...p, st: await stat(p.path).catch(() => undefined) })));
     // Claude Code first, as its calls say who started a Codex run; else the newest first: today is right before the month is
     let held = false;
@@ -280,13 +297,14 @@ export class Usage {
       if (place.at === 0 && meta.launch) {
         const from = this.state.launches[meta.launch];
         // its parent may be read after it in this look: what an agent does counts as what launched it
-        if (from === undefined && (place.waited = (place.waited ?? 0) + 1) <= WAITS) {
+        if (from === undefined && (place.waited ?? 0) < WAITS) {
+          waiting.push(place);
           held = true;
           continue;
         }
         place.from = from === 'watch' ? 'inbox' : from || undefined;
       }
-      left -= st.size - place.at;
+      const start = place.at;
       const named = meta.card;
       await tail(path, place, st.size, (line) => {
         try {
@@ -324,10 +342,20 @@ export class Usage {
           if (e instanceof Refused) failed.add(tool); // else a line that is not JSON: cut off by a crash
         }
       });
+      // only what was read: a line still being written counts in no look, or it could use up every one of them
+      left -= place.at - start;
     }
-    if (left > 0) this.paths = next;
+    this.behind = left <= 0;
+    if (!this.behind) {
+      this.paths = next;
+      delete this.state.behind;
+      // a look counts for an agent's wait only when it could have read the parent
+      for (const place of waiting) place.waited = (place.waited ?? 0) + 1;
+    }
+    const newer = [...quota.values()].filter((q) => (q.at as string) >= (this.quotaAt[q.ref as string] ?? ''));
+    for (const q of newer) this.quotaAt[q.ref as string] = q.at as string;
     const agents = this.o.tools.map((tool): EventIn => ({ kind: 'reading', ref: `agents:${tool}`, data: failed.has(tool) ? { ok: false, value: {}, error: 'parser_failed' } : { ok: true, value: {} } }));
-    return [...agents, ...quota.values(), ...sessions, ...(await this.ended(looked)), ...this.news()];
+    return [...agents, ...newer, ...sessions,...(await this.ended(looked)), ...this.news()];
   }
 
   /** Claude Code writes `"finished": true` beside the transcript of an agent when it ends, and takes it back when the agent goes on. */
@@ -365,7 +393,6 @@ export class Usage {
     };
     const time = (key: string): number => Date.parse(key.slice(key.lastIndexOf(' ') + 1));
     for (const k of Object.keys(minutes)) if (time(k) < now - KEEP_MS) delete minutes[k];
-    for (const k of Object.keys(sent)) if (time(k) < now - 2 * 86_400_000) delete sent[k];
     const out = [...this.changed].flatMap((k) => (minutes[k] ? [event(k, minutes[k])] : []));
     this.changed.clear();
     for (const [k, use] of Object.entries(due)) {
@@ -387,19 +414,27 @@ export class Usage {
       sent[told] = n + 1;
       out.push({ kind: 'turn_use', ref, at, src: `${told}${n ? `:${n}` : ''}`, data: { tool: ref.split(':')[0] as string, model, turn, ...(why === '-' ? {} : { why: why as Why }), ids: part.ids.slice(0, 20), ...part.use, usd: Math.round(part.use.usd * 1e6) / 1e6 } });
     }
-    for (const k of Object.keys(this.state.launches).slice(0, -20_000)) delete this.state.launches[k];
-    this.state.runs.splice(0, this.state.runs.length - 2000);
+    // not while behind: a later look still needs the `src` numbers, the launches and the runs of an earlier one
+    if (!this.behind) {
+      for (const k of Object.keys(sent)) if (time(k) < now - 2 * 86_400_000) delete sent[k];
+      for (const k of Object.keys(this.state.launches).slice(0, -20_000)) delete this.state.launches[k];
+      this.state.runs.splice(0, Math.max(0, this.state.runs.length - 2000));
+    }
     return out;
   }
 
   /** Written one look later, when the main process has long stored what came before it. */
   private async save(): Promise<void> {
     if (this.saved && this.now() - this.savedAt >= MIN) {
-      await writeFile(`${this.file}.new`, this.saved);
-      await rename(`${this.file}.new`, this.file);
+      await this.write(this.saved);
       this.savedAt = this.now();
     }
     this.saved = JSON.stringify(this.state);
+  }
+
+  private async write(state: string): Promise<void> {
+    await writeFile(`${this.file}.new`, state);
+    await rename(`${this.file}.new`, this.file);
   }
 }
 
@@ -437,7 +472,7 @@ export function claudeQuota(text: string): { at: number; events: EventIn[] } {
 
 export function usageJobs(s: Start): Job[] {
   const { claude_code, codex, opencode, cwd_prefixes,claude_quota_file, ask_quota, codex_command } = s.settings.agents;
-  const usage = new Usage({ home: s.home, since: s.usage_since, prefixes: cwd_prefixes, tools: [...(claude_code ? (['claude-code'] as const) : []), ...(codex ? (['codex'] as const) : [])] });
+  const usage = new Usage({ home: s.home, since: s.usage_since, atOnce: SERVICE_AT_ONCE, prefixes: cwd_prefixes,tools: [...(claude_code ? (['claude-code'] as const) : []), ...(codex ? (['codex'] as const) : [])] });
   let tries = 0;
   let next = 0;
   /** Asks again when the numbers are 8 minutes old; after a try that brought none in 1, 2, 4, then every 8 minutes. */
@@ -447,7 +482,8 @@ export function usageJobs(s: Start): Job[] {
     await askClaudeQuota(file).then(() => ((tries = 0), (next = 0)), () => undefined);
   };
   return [
-    { source: 'usage', every_ms: () => 15_000, read: () => usage.read() },
+    // nothing more is read while the main process has not taken what was found: it would wait here, in memory
+    { source: 'usage', every_ms: () => (usage.behind ? 500 : 15_000), read: async () => (process.stdout.writableLength > 0 ? [] : usage.read()) },
     ...(opencode ? [{ source: 'opencode', every_ms: () => 15_000, read: opencodeRuns({ copies: join(s.home, 'opencode-copy'), prefixes: cwd_prefixes }) }] : []),
     ...(claude_code ? [{ source: 'quota:claude-code', every_ms: () => MIN, read: async () => {
       const file = home(claude_quota_file);
