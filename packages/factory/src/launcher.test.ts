@@ -37,6 +37,10 @@ test('the service starts built through the launcher and stops when told', { time
   for (const s of [c.stdout, c.stderr]) s.on('data', (b: Buffer) => (out += b.toString()));
   const code = new Promise((r) => c.once('exit', r));
   await waitFor(() => out.includes(' on http://') || c.exitCode !== null);
+  // its reading process runs what was built too (Linux: the children of a process are in /proc)
+  const children = (): string[] => readFileSync(`/proc/${c.pid}/task/${c.pid}/children`, 'utf8').split(' ').filter(Boolean);
+  const commands = (): string => children().map((p) => readFileSync(`/proc/${p}/cmdline`, 'utf8')).join('\n');
+  await waitFor(() => c.exitCode !== null || /tools\/built\.mjs\0[^\n]*reader\.ts/.test(commands()));
   c.kill('SIGTERM');
   expect([await code, out]).toEqual([0, expect.stringContaining(' on http://')]);
 });

@@ -125,6 +125,11 @@ export function askCodexQuota(command = 'codex'): Promise<Record<string, unknown
 
 /** The reading process. It ends by itself when its input closes, so it never outlives us. */
 export function startReader(script = fileURLToPath(new URL('./reader.ts', import.meta.url))): ChildProcess {
-  const typescript = fileURLToPath(new URL('../../../../tools/ts.mjs', import.meta.url));
-  return spawn(process.execPath, ['--import', typescript, script], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const tool = (name: string): string => fileURLToPath(new URL(`../../../../tools/${name}`, import.meta.url));
+  // A service that runs what was built starts its reader the same way and holds it small too (REQ-722). No heap limit: what
+  // the reader holds grows with what the AI tools wrote, and at 96 MiB a machine with a month of transcripts runs out.
+  if (!process.execArgv.some((a) => a.endsWith('tools/built.mjs'))) return spawn(process.execPath, ['--import', tool('ts.mjs'), script], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const small = ['--max-semi-space-size=2', '--optimize-for-size', '--disable-warning=ExperimentalWarning'];
+  const env = { ...process.env, MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072', MALLOC_MMAP_THRESHOLD_: '131072' };
+  return spawn(process.execPath, [...small, '--import', tool('built.mjs'), script], { stdio: ['pipe', 'pipe', 'inherit'], env });
 }

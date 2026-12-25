@@ -98,19 +98,33 @@ it (`daemon.lock`).
 `scripts/tiller up` now builds the server (`tools/build.mjs`, under `.build/`) and runs that without tsx
 (`tools/built.mjs`), with `--max-semi-space-size=2 --max-old-space-size=96 --optimize-for-size` and glibc with
 `MALLOC_ARENA_MAX=2` and both malloc thresholds at 128 KiB. The alerts read the cards of the views instead of holding their
-own, and SQLite's page cache is 2 MB instead of 8. `pnpm measure:service` starts the same way. A million events, the same
-machine, peak of the whole process:
+own, and SQLite's page cache is 2 MB instead of 8. The reading process, a process of its own, runs what was built too, with
+the same settings but no heap limit.
 
-| | peak | after every round |
+`pnpm measure:service 1000000 <empty folder> [user home]` starts the service the same way and, every 50 ms, adds up it and
+every process it started. A million events, the same machine, two runs:
+
+| whole service, peak at one moment | empty user home | this machine's user home (one run) |
 |---|---|---|
-| before (on this day) | 285 MiB | 252 MiB |
-| now, three runs | 183, 183, 184 MiB | 128 to 132 MiB |
+| every page counted once | **168, 178 MiB** | 1,469 MiB |
+| resident sizes summed (shared pages counted twice) | 224, 234 MiB | 1,525 MiB |
+| main process alone | 145, 155 MiB | 191 MiB |
+| reading process alone | 80, 80 MiB | 1,390 MiB |
 
-The first views are there in 136 MiB. The measure takes about 350 s; before it took about 310 s, one run each way on a
-machine with other work, so take that as a sign, not a number. What it does not cover: the reading process (a process of its
-own, still through tsx), as in REQ-709; and the data has no repositories and no long texts. V8's heap now ends at 96 MB:
-the service holds 30 to 50 MB of it in this measure, and one that needs more than 96 ends and is started again. With
-`--max-old-space-size=64` it did so in this measure. Without the glibc settings the peak was 223 and 226 MiB.
+So **the target of 200 MiB holds for the log**, with shared pages counted once; summed per process it is still 24 to
+34 MiB over, mostly the program `node` itself, which both processes map. "Once" counts each process's own pages and the
+largest shared part, so it is a lower bound.
+
+**It does not hold on a machine where the AI tools wrote a lot.** The reading process then reads this month's transcripts
+of Claude Code and Codex, and at its first start it holds what it read of all of them, whatever the log's size. With a heap
+limit of 96 MiB it ran out of memory and was started again and again, so it has none. The production reader, long running
+and not restarted for this, was at 212 MiB. Getting the first read small needs the usage reader (`outside/usage.ts`) to
+hand on and forget as it goes; that is not done.
+
+Before, on this day, the main process alone peaked at 285 MiB. The first views are there in about 145 MiB. The measure
+takes about 320 s. The data has no repositories and no long texts. V8's heap of the main process ends at 96 MB: the
+service holds 30 to 50 MB of it in this measure, and one that needs more than 96 ends and is started again. With
+`--max-old-space-size=64` it did so in this measure. Without the glibc settings the main process peaked at 223 and 226 MiB.
 
 The settings hold only for a service that is started through `scripts/tiller up`. A unit file that starts
 `node ... cli.ts up` itself keeps the old memory until its `ExecStart` names `scripts/tiller`.
