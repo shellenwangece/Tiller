@@ -77,7 +77,7 @@ export async function command(c: Call, name: string, body: Record<string, unknow
 const HELP: Record<string, [string, string][]> = {
   up: [['[--port N] [--readonly-port N]', 'start Tiller on this home; --readonly-port opens the GET-only copy on 127.0.0.1']],
   login: [['', 'open your own browser on the page, signed in; it stays signed in for 90 days after its last use, over restarts (prints no link)'], ['list | login end', 'the browsers that are signed in: since when, last used; or sign all of them out']],
-  readonly: [['token [--rotate]', 'print the token of the read-only copy (--rotate makes a new one)']],
+  readonly: [['token [--rotate]', 'print the token of the read-only copy (--rotate makes a new one)'], ['snapshot --to FILE [--lang zh|en]', 'the read-only copy as one HTML file with the data inside; docs/readonly-copy.md']],
   status: [['[CARD | PR | COMMIT] [--lang zh|en]', 'what runs, what waits for you, what waits for machines, alerts; or: is this card, PR or commit merged, on the test site, in production']],
   doctor: [['', 'the programs Tiller needs, and whether it runs and turns (exit 1 if not)']],
   factory: [['create --name NAME [--id ID] | factory list', 'a new factory: a folder with settings.json to fill in; or the ones there are'], ['rename FACTORY --to NAME', 'the name people see; the old one goes on working']],

@@ -4,12 +4,13 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { delimiter, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { sharedRepo, shownName, type Project } from './contract/projects.ts';
 import type { Shapes } from './contract/shapes.ts';
 import { cmdCard, cmdGoal, textOf } from './front/cli-card.ts';
 import { cmdDecision } from './front/cli-decision.ts';
 import { command, factory, flags, helpText, NoAnswer, only, Refused, send, Usage, type Call } from './front/cli-words.ts';
-import { alive, factoriesOf, factoryOf, isLive, LIVE_FLAG, pageLang, readJson, readServing, tillerHome, tillerLine, writeWhole, type Factory } from './front/home.ts';
+import { alive, factoriesOf, factoryOf, isLive, LIVE_FLAG, pageLang, readJson, readServing, tillerHome, tillerLine, UI_DIR, writeWhole, type Factory } from './front/home.ts';
 import { INBOX_FILE, rowLines, type InboxFile } from './front/rows.ts';
 import { SNAPSHOT_FILE, STATUS_FILE, statusText, stopGate, type GateFile, type StatusFile } from './front/snapshots.ts';
 
@@ -221,10 +222,20 @@ async function login(c: Call): Promise<number> {
 }
 
 async function readonlyCopy(c: Call): Promise<number> {
-  if (c.pos[0] !== 'token') throw new Usage('usage: tiller readonly token [--rotate]');
-  const file = join(c.home, 'readonly.token');
-  if (c.opt.rotate !== undefined || !existsSync(file)) writeWhole(file, `${randomBytes(24).toString('base64url')}\n`, 0o600);
-  return (c.log(readFileSync(file, 'utf8').trim()), 0);
+  if (c.pos[0] === 'token') {
+    const file = join(c.home, 'readonly.token');
+    if (c.opt.rotate !== undefined || !existsSync(file)) writeWhole(file, `${randomBytes(24).toString('base64url')}\n`, 0o600);
+    return (c.log(readFileSync(file, 'utf8').trim()), 0);
+  }
+  if (c.pos[0] !== 'snapshot' || typeof c.opt.to !== 'string') throw new Usage('usage: tiller readonly token [--rotate]   |   tiller readonly snapshot --to FILE [--lang zh|en]');
+  const page = join(UI_DIR, 'phone.js');
+  if (!existsSync(page)) throw new Refused('the page is not built: pnpm --filter @tiller/ui build');
+  // the timer that sends the page runs twice a minute: who takes longer gives no page this time
+  const r = await send(c.home, 'views/ro', undefined, 25_000);
+  if (r.status !== 200 || !r.body.at) throw new Refused(`Tiller gave no view (${r.status})`);
+  const { renderPhone } = (await import(pathToFileURL(page).href)) as { renderPhone: (v: unknown, lang: string) => string | Promise<string> };
+  writeWhole(c.opt.to, await renderPhone(r.body, lang(c)), 0o600);
+  return 0;
 }
 
 async function doctor(c: Call): Promise<number> {

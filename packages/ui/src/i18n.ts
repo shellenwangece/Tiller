@@ -79,9 +79,11 @@ const EN: Record<string, string> = {
   '只读': 'View only',
   '处改动等你放行到生产': 'changes awaiting your release to production',
   '已等': 'waited',
+  '旧数据': 'Old data',
   '没有读数': 'no reading',
   '没结的 P0': 'Open P0',
   '测试部署': 'Test deploy',
+  '停在': 'stopped at',
   '剩': 'left',
   '个 AI': 'agents',
   '告警': 'Alerts',
@@ -1257,6 +1259,9 @@ const ZH: Record<string, string> = {
   check: '检查',
   done: '完成',
 };
+
+/** The table behind `makeT`, for a page that carries its words with it. */
+export const wordsOf = (lang: Lang): Record<string, string> => (lang === 'en' ? EN : ZH);
 
 export function makeT(lang: Lang): (zh: string) => string {
   return lang === 'en' ? (zh) => EN[zh] ?? zh : (zh) => ZH[zh] ?? zh;

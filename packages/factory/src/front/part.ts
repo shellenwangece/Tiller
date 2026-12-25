@@ -209,7 +209,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     views: { meta: () => ({ ...meta(), ...switcher() }), decisions: q.decisions, 'cockpit.needs_you': q.needsYou, talk: () => talkView(log), rulings: () => rulingsView(log), ro: () => phoneView() },
     of: (project) => ({ meta: () => metaOf(project), decisions: () => decisionsOf(project), 'cockpit.needs_you': () => needsOf(project), rulings: () => rulingsOfProject(project), ro: () => phoneView(project) }),
     reads: { meta: ['setting', 'lease', 'lease_end', 'card', 'field', 'question', 'answer', 'wait', 'wait_end', 'verdict', 'dropped', 'arrived', 'build', 'pull'], talk: TALK, rulings: ['ruling'] },
-    doers: { 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('there is no page file any more: the phone opens the read-only copy')) },
+    doers: { 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
     // what an old log left open is closed: it would stay "not known" for ever
     observers: { 'coordinator.wake': () => Promise.resolve({ is: 'failed', error: 'no turn is started any more' }) },
     rounds: [
