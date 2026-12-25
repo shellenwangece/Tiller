@@ -25,15 +25,15 @@ tiller readonly snapshot --to page.html [--lang zh|en]
 
 writes the page with everything inside, about 730 KB, from the running daemon (the daemon cuts the data down, the command only
 draws it). The first 155 KB are the page as text, ready to read; the packed data behind the taps follows, then the script and the
-pictures of the drawing (`packages/ui/src/readonly/art.json`, made by `tools/perf/phone-sprites.ts`). For a place that can hold a file and nothing else: no tunnel, no open port. Run it from a timer and send the file each
+pictures of the drawing (`packages/ui/src/readonly/art.json`). For a place that can hold a file and nothing else: no tunnel, no open port. Run it from a timer and send the file each
 time: the page looks for a newer copy of itself every 20 s and stops reading where the parts that never change begin (about 340 KB), and three minutes after its data was made it says in amber that it is
 old, by the reader's own clock. With no daemon the command writes nothing and exits 1, so the last copy grows old in the open.
 
 What may leave is `packages/factory/src/front/phone.ts`: named fields only. Every free text goes through
-`readonly-text.ts`, which takes out secrets, paths, links, mail and IP addresses, phone and vehicle numbers and session ids; a card that a
+`public-text.ts`, which takes out secrets, paths, links, mail and IP addresses, phone and vehicle numbers and session ids; a card that a
 customer reported shows no words at all. A new field goes into the planted-text test.
 
-Certificates: the daemon looks at the https hosts of `probes` in `sources.json` (or at the hosts in `certs`) every six hours. Backups:
+Certificates: the daemon looks at the https hosts of `outside.probes` in `settings.json` (or at the hosts in `outside.certs`) every six hours. Backups:
 the checks of the connected services whose name says backup.
 
 ## From outside

@@ -45,7 +45,7 @@ The orchestration itself is plain code. It records what happens, derives every s
 
 [Claude Code](https://claude.com/claude-code) agents, git and GitHub. Codex usage is metered next to Claude's.
 
-An optional coordinator model can handle what rules cannot. A script decides when to wake it.
+Tiller starts no coordinator. What rules cannot decide waits for you, or for a session you start that runs `tiller inbox wait` ([coordinator](docs/coordinator.md)).
 
 ## Quick start
 

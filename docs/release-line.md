@@ -73,4 +73,4 @@ With `release.live` and `release.auto` the pages draw no gate a person opens (RE
 
 `release_journey.landed` is the newest change of production's version to one that holds the one before. The rocket flies for that alone, once per page.
 
-Existing factories take the lines with `tiller route apply --factory F`. Cards accepted earlier go to the gate when production lacks their merge; the others stay done.
+Cards accepted earlier go to the gate when production lacks their merge; the others stay done.

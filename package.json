@@ -13,7 +13,7 @@
     "overhead":"node --import ./tools/ts.mjs packages/factory/src/outside/overhead-report.ts",
     "waiting": "node --import ./tools/ts.mjs packages/factory/src/outside/waiting-report.ts",
     "check:all": "pnpm lint && pnpm typecheck && pnpm check:zero && pnpm build && pnpm test",
-    "lint": "pnpm lint:boundaries && pnpm knip:check && pnpm design && oxlint .",
+    "lint": "pnpm lint:boundaries && pnpm knip:check && pnpm design && node tools/doc-check/cli.ts && oxlint .",
     "lint:boundaries": "node --import ./tools/ts.mjs tools/lint-boundaries/src/cli.ts",
     "knip:check": "node --import ./tools/ts.mjs tools/knip-check/src/cli.ts",
     "knip:update": "node --import ./tools/ts.mjs tools/knip-check/src/cli.ts --update",

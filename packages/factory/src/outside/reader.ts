@@ -11,6 +11,7 @@ import { branches, Builds, inOrigin, localJobs, ownHeads, serverHeads } from './
 import { machineJobs } from './machines.ts';
 import { loop, NoAnswer, OnlyOne, Refused, Source } from './net.ts';
 import { ownWork } from './own.ts';
+import { PHONE_PUSH, phonePush } from './phone-push.ts';
 import { ghToken, secret } from './read.ts';
 import { serviceJobs } from './services.ts';
 import type { Start } from './settings.ts';
@@ -93,6 +94,8 @@ export function readings(s: Start, asks: Ask[] = []): { jobs: Job[]; one: (q: Qu
     ...(robot ? [{ source: 'monitors', every_ms: () => 120_000, read: () => robot.read() }] : []),
     ...serviceJobs(o, robot), ...usageJobs(s),
   ];
+  const push = o.phone_push;
+  if (push) jobs.push({ source: PHONE_PUSH, every_ms: () => 60_000, read: () => phonePush(push) });
   // what GitHub says about its own limit came with the last answer; this asks nothing
   if (repos.length) jobs.push({ source: 'gateway:github', every_ms: () => 30_000, read: async () => {
     const [a, b] = [api.used(), graph.used()];

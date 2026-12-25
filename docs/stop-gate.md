@@ -45,7 +45,7 @@ Tiller's side is `packages/factory/src/front/snapshots.ts`.
 
 A turn end cannot wait for the whole log to be derived (over 30 s on 100,000 facts). So:
 
-- After each pass over new facts the daemon writes the state a verdict needs to `stop-gate.json`, beside `facts.db`.
+- After each pass over new facts the daemon writes the state a verdict needs to `stop-gate.json`, beside `log.db`.
 - The command reads that file and, read-only, the facts committed since. It never asks the daemon process, so a busy or stopped daemon does not slow it.
 - Anything a newer fact names (a card, its branch, PR or session, an alert) is left out: its state may be over. After a newer fact about workers, no free slot is assumed. Clock conditions use the reader's clock.
 - A file older than 10 minutes with newer facts behind it is reported on stderr. More than 5,000 newer facts: fail open.
@@ -59,14 +59,14 @@ A daemon from before this version writes no file: restart it first.
 
 The verdict is one pure function in `packages/factory/src/front/snapshots.ts`.
 
-- Tiller: `stopGateSnapshot` (`stopgate/facts.ts`) reads the flow view (stage, holder, wait), the dispatcher's ceiling and running count, the idle view's gate, and the alert view; `inputOf` (`stopgate/snapshot.ts`) adds the newer facts and the clock.
+- Tiller: the daemon writes the state (`packages/factory/src/front/files.ts`) and `stopGate` reads it with the clock.
 - Old board: its `stop-gate` command maps its own cards, slots and alerts and prints the same line. The contract above and the table of waits, not this code, are what the two share.
 
 ## Hook
 
 `scripts/stop-gate-hook.sh` is a Claude Code Stop hook. It reads the hook JSON on stdin, runs the command, and prints `{"decision":"block","reason":"..."}` when `allow` is false. Anti-loop: after 3 blocks in a row with identical reasons, the next stop ends the turn and the reasons are shown to the user (`systemMessage`). Any failure, and a command slower than the limit, lets the turn end, never silently: the reason goes to stderr, to the user (`systemMessage`) and to `gate.log` in the state directory. State is one counter file per session.
 
-Environment: `TILLER_STOP_GATE_CMD` (default: this checkout's `main.ts stop-gate` with plain node), `TILLER_STOP_GATE_STATE` (counters and `gate.log`), `TILLER_STOP_GATE_TIMEOUT` (seconds, default 10). The command reads `TILLER_HOME`.
+Environment: `TILLER_STOP_GATE_CMD` (default: this checkout's `packages/factory/src/cli.ts stop-gate`), `TILLER_STOP_GATE_STATE` (counters and `gate.log`), `TILLER_STOP_GATE_TIMEOUT` (seconds, default 10). The command reads `TILLER_HOME`.
 
 It is not installed by anything in this repo. Hooks are configuration; a person adds it. Example for `~/.claude/settings.json`:
 

@@ -324,6 +324,23 @@ describe('an alert is lit when its witness says yes, and only then', () => {
     expect(f.codes()).toEqual([]);
   });
 
+  test('REQ-723: the phone page not pushed for over ten minutes lights an alert, and a push puts it out', async () => {
+    const down = [reading('push:phone', {}, false)];
+    const f = factory({ 'push:phone': down });
+    f.put(0, ...down);
+    await f.go(9);
+    expect(f.codes()).toEqual([]);
+    await f.go(11);
+    expect(f.codes()).toEqual(['phone-stale@service:phone-page']);
+    f.put(12, reading('push:phone', {}));
+    await f.go(13);
+    expect(f.codes()).toEqual([]);
+    // a later failure has ten minutes of its own
+    f.put(14, ...down);
+    await f.go(20);
+    expect(f.codes()).toEqual([]);
+  });
+
   test('tiller-sick: the reader is silent, or ready cards and a free place go together for ten minutes', async () => {
     const f = factory({}, { reader: undefined });
     f.put(-10, { kind: 'self', ref: 'start', data: {} });

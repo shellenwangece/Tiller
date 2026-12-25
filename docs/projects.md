@@ -6,8 +6,8 @@ collide, and benches, quotas, cleaning and the coordinator exist once.
 
 ## The name
 
-`tiller factory rename FACTORY --to NAME` changes what people see: the page, the phone page, titles, the coordinator's
-turns, printed commands. It writes `name` into `settings.json`; a running Tiller shows it within seconds. The facts, the card
+`tiller factory rename FACTORY --to NAME` changes what people see: the page, the phone page, titles and printed
+commands. It writes `name` into `settings.json`; a running Tiller shows it within seconds. The facts, the card
 numbers, `cards.json` and `coordinator-inbox.json` keep the word the factory was made with, and every `--factory` takes the
 id, that word or the new name. Back: rename it to the word it was made with.
 

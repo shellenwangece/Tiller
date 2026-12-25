@@ -1,6 +1,6 @@
 # The janitor: forgotten background work (REQ-546)
 
-The `janitor` key of `sources.json` also covers what was started in the background and forgotten. It is on wherever the
+The `outside.janitor` key of `settings.json` also covers what was started in the background and forgotten. It is on wherever the
 janitor is on. In a dry run (`"dry_run": true`) and in a shadow factory it only lists.
 
 | Kind | Ended when | How |
@@ -26,7 +26,7 @@ nothing ends them but the rule for idle previews.
 ## How idle is measured
 
 Every 30 s the daemon reads the kernel's socket table, which keeps a closed connection for a minute. The clocks are in
-`janitor-idle.json` beside the facts and outlive a restart; a hole of more than 10 min starts the connection clocks again. A database is asked
+`clean-idle.json` in the factory's home and outlive a restart; a hole of more than 10 min starts the connection clocks again. A database is asked
 for its own count of sessions, in which the question itself is one.
 
 ## Where it shows

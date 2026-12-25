@@ -1,5 +1,5 @@
-// why-long: all ten alerts in one list, with the helpers and the memory they share.
-// The ten alerts. Each says what goes wrong when nobody acts, what in the log speaks for it, and who else can say so. Nothing
+// why-long: all eleven alerts in one list, with the helpers and the memory they share.
+// The eleven alerts. Each says what goes wrong when nobody acts, what in the log speaks for it, and who else can say so. Nothing
 // here lights anything: round.ts does, and only when the witness says yes. An answer that did not come is "not known".
 import { hostname } from 'node:os';
 import { LATE_MS, type Alarm, type Env, type Evidence, type Log, type Outside, type Reading, type Witness } from '../contract/ports.ts';
@@ -12,6 +12,7 @@ import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
 import { agentHeld, coordinatorWaits, movedAt } from './coordinator.ts';
 import { hung } from './hung.ts';
+import { PHONE_PUSH } from '../outside/phone-push.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -409,5 +410,16 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
     witness: async (e, _ask, _w, now) => says('its own log', now, sick.evidence(log, now).some((x) => x.on === e.on)),
   };
 
-  return [production, line, base, stuck, word, backup, disk, machine, cert, sick];
+  const phone: Alarm = {
+    code: 'phone-stale', phone: false, fix: 'The phone page is old: read `journalctl --user` of the unit named by outside.phone_push and see that its timer runs.',
+    // since the first bad look after the last good one: a restart of Tiller does not start the ten minutes anew
+    evidence: (l, now) => {
+      const since = l.one(`SELECT min(at) AS at FROM event WHERE kind = 'reading' AND ref = ?1 AND pos > coalesce(
+        (SELECT max(pos) FROM event WHERE kind = 'reading' AND ref = ?1 AND data ->> 'ok'), 0)`, PHONE_PUSH)?.at;
+      return since && String(since) < ago(now, 10 * MIN) ? [{ on: 'service:phone-page', since: String(since), text: `the phone page has not been pushed for ${span(String(since), now)}`, facts: [PHONE_PUSH] }] : [];
+    },
+    witness: again(() => phone, () => PHONE_PUSH),
+  };
+
+  return [production, line, base, stuck, word, backup, disk, machine, cert, sick, phone];
 }

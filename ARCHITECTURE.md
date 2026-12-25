@@ -9,6 +9,7 @@ Tiller is one local server plus a browser page. It records events about software
 | `packages/factory/src/outside` | readers of git, GitHub, deploys, machines |
 | `packages/factory/src/effects` | everything that changes something outside |
 | `packages/factory/src/front` | commands, the page, the phone |
+| `packages/upkeep` | release, nightly tests and cleaning, beside the core |
 | `packages/protocol` | what the server and the page share |
 | `packages/ui`, `packages/world` | the page; they format readouts, never compute a number |
 

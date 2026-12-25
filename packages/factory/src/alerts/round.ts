@@ -1,4 +1,4 @@
-// Lights and clears the ten alerts, and brings a lit one to somebody: the coordinator at once, through his inbox; the phone, when
+// Lights and clears the eleven alerts, and brings a lit one to somebody: the coordinator at once, through his inbox; the phone, when
 // it is one of those; the person and their phone, when nobody took it for half an hour.
 import type { Alarm, Answer, Caller, Env, Evidence, Witness } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';

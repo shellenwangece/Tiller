@@ -3,21 +3,21 @@
 A worker that Tiller starts runs headless: nobody is there to answer "may I run this?". So it gets a fixed list. What
 the list names goes through; everything else is refused at once, and nothing waits (`--permission-mode dontAsk`).
 
-**The list is the owner's decision.** It lives in the factory's `sources.json` as `drive.permissions`. Tiller has no
-built-in default: without a list no Claude Code worker starts, no failed start is counted, and the alert
-`dispatch-setup` says what is missing. The same alert lights when the list lets every command through (`Bash`,
-`Bash(*)`) or does not cover a command the brief asks for (the check command, commit, push, pull request).
-It lights too while a Claude Code tool may not log in (`tiller drive login on`, or an API key).
+**The list is the owner's decision.** It lives in the factory's `settings.json` as `repos[].allow`. Tiller has no
+built-in default: without a list no Claude Code worker starts, no failed start is counted, and
+the page says what is missing. The same happens when the list lets every command through (`Bash`,
+`Bash(*)`) or does not cover a command the brief asks for (the check command, commit, push, pull request),
+and while a Claude Code tool may not log in (`tiller drive login on`, or an API key).
 A flag that skips the permission checks is never passed, and a tool whose configured command line has one is refused.
 
 ## Per repository
 
 | Key in `repos[]` | Meaning |
 | --- | --- |
-| `gate` | The repository's own check. Named in the brief. Without it (and without the factory's `verify_command`) no worker starts there. |
-| `bases` | The first one is where work starts from and where the pull request goes. No worker may push to any of them. Default `["main"]`. |
-| `local` | `true`: no remote. The brief then has no push and no pull request; the finished branch is the result: the card waits for landing, nobody is started on it again, and `not-landed` lights after an hour. |
-| `test_site` | `false`: nothing of this repository is ever deployed to a test site. Its merged cards are verified on the merge, with nothing written on the card. Default `true`: a card is verified on the test-site build that holds its merge, unless the card itself has `deploy` = `none`. |
+| `gate` | The repository's own check. Named in the brief. Without it no worker starts there. |
+| `base` | Where work starts from and where the pull request goes. No worker may push to it, to `main` or to `dev`. |
+| `local` | `true`: no remote. The brief then has no push and no pull request; the finished branch is the result: the card waits for landing, nobody is started on it again. |
+| `test_site` | `null`: nothing of this repository is ever deployed to a test site. Its merged cards are verified on the merge, with nothing written on the card. A name: a card is verified on the test-site build that holds its merge, unless the card itself has `deploy` = `none`. |
 | `prepare` | The command that makes a new worktree ready for its tests, run by Tiller before the session starts (`docs/worktrees.md`). |
 | `aliases` | What the card's `Repo:` field may say. |
 
@@ -28,17 +28,17 @@ Proposed for this machine (ids of repositories without a remote are free to choo
 
 ```json
 [
-  { "id": "acme/webapp", "path": "/home/you/work/webapp", "bases": ["dev", "main"], "aliases": ["web"], "gate": "scripts/prepush.sh" },
-  { "id": "acme/webapp-mobile", "path": "/home/you/work/webapp-mobile", "bases": ["main"], "test_site": false, "aliases": ["mobile"], "gate": "heavy npm run typecheck && heavy npm test" },
-  { "id": "local/tiller", "path": "/home/you/tiller", "bases": ["main"], "local": true, "test_site": false, "aliases": ["tiller"], "gate": "heavy pnpm check && pnpm check:zero" }
+  { "id": "acme/webapp", "path": "/home/you/work/webapp", "base": "dev", "aliases": ["web"], "gate": "scripts/prepush.sh" },
+  { "id": "acme/webapp-mobile", "path": "/home/you/work/webapp-mobile", "base": "main", "test_site": null, "aliases": ["mobile"], "gate": "heavy npm run typecheck && heavy npm test" },
+  { "id": "local/tiller", "path": "/home/you/tiller", "base": "main", "local": true, "test_site": null, "aliases": ["tiller"], "gate": "heavy pnpm check && pnpm check:zero" }
 ]
 ```
 
-`test_site: false` lifts the test deploy and nothing else: every check must be newer than the merge, and the verifier must
+`"test_site": null` lifts the test deploy and nothing else: every check must be newer than the merge, and the verifier must
 not have built the card. The repository the merge went into decides, not the card's `Repo:` field; a card with merges in
 several repositories is free of the test deploy only when none of them has a test site. The daemon reads the setting at its
 start (`repo.declared` facts), so a change needs a restart. It holds from then on: what was accepted before stays accepted.
-A repository on GitHub must also be in `github.repos`, else its merges are not seen.
+A repository on GitHub must also be in `outside.github.repos`, else its merges are not seen.
 
 When a worker ends, its card is handed over, and nobody is started on it again, in these cases:
 
@@ -48,17 +48,17 @@ When a worker ends, its card is handed over, and nobody is started on it again, 
 | `local` | exit 0 with commits on the branch | everything else |
 
 A draft counts when its worker exited with 0. After a send-back the old pull request counts only when the new round changed
-it, or its worker exited with 0 and had the checks run again. A new run starts after `drive.retry.settle_ms` (one minute),
-three runs per round at most (`drive.retry.max`), then `worker-retries-exhausted` lights. A worker that a person stopped is
+it, or its worker exited with 0 and had the checks run again. A new run starts after one minute,
+three runs per round at most, then `card-stuck` lights. A worker that a person stopped is
 not followed. "Pushed" is read from the `origin/<branch>` ref of the checkout.
 
 ## Proposed allow list
 
-This is a proposal. It holds only once the owner has approved it and it stands in `sources.json`.
+This is a proposal. It holds only once the owner has approved it and it stands in `settings.json`.
 
 ```json
-{
-  "allow": [
+"allow": {
+  "build": [
     "Read",
     "Glob",
     "Grep",
@@ -96,8 +96,7 @@ This is a proposal. It holds only once the owner has approved it and it stands i
     "Bash(heavy npx tsc *)",
     "Bash(heavy pnpm *)",
     "Bash(mkdir *)"
-  ],
-  "deny": []
+  ]
 }
 ```
 
@@ -126,22 +125,22 @@ list grows.
 
 Always refused, whatever this list or the user's own Claude settings say: merging a pull request, `gh api`, starting a
 workflow, a forced push, and a push to a base branch (`alwaysDenied` in
-`packages/factory/src/work/claude.ts`). Entries in `deny` are added to these.
+`packages/factory/src/work/claude.ts`). A repository's `deny` adds to what a verifier may never do.
 
 **Hooks that rewrite commands.** The CLI checks a command after the user's own `PreToolUse` hooks. One that puts a wrapper
 in front (`caveman shrink -- git push ...`) makes the CLI refuse a command the list names, with the same "don't ask mode"
 message; `permission_denials` in the attempt's `out.jsonl` shows the rewritten command. Do not allow the wrapper: it
 would let everything behind it through, past the refused commands too. Switch the hook off for the sessions:
-`"drive": { "env_add": { "CAVEMAN_NATIVE_MODE": "record" } }`. `env_add` is stored with each attempt: no keys in it.
+Tiller sets `CAVEMAN_NATIVE_MODE=record` for that one; other variables go in `repos[].env`. No keys in it.
 
 **Checks run in the foreground (REQ-576).** A headless session has no "later": every session gets
 `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` and may run one command for up to 25 minutes, and the tools that plan a wake-up are
 refused. A session that ends all the same while its own command runs counts as `BLOCKED`.
 
-**The browser is tried before anybody starts (REQ-576).** For a repository whose `package.json` names Playwright, the daemon
-starts its Chromium once with the environment a worker gets. When a library or the browser is missing, no worker or verifier
-starts there, and the alert `dispatch-setup` says which one. Set `drive.env_add.LD_LIBRARY_PATH`, or install the library; it is
-looked at again every 5 minutes. `repos[].browser: false` switches it off for a repository whose check needs none.
+**The browser is tried before anybody starts (REQ-576).** For a repository listed in `work.browser`, the daemon
+starts its Playwright Chromium once with the environment a worker gets. When a library or the browser is missing, no worker or verifier
+starts there, and the coordinator is told which one. Set `repos[].env.LD_LIBRARY_PATH`, or install the library; it is
+looked at again every 5 minutes.
 
 **What the list is not:** a sandbox. `npm run` runs scripts the worker can edit, so a worker set on harm could do more
 than the list says. The list stops accidents and questions, not an attacker.
@@ -150,8 +149,8 @@ than the list says. The list stops accidents and questions, not an attacker.
 
 Tiller also starts the verifier of a merged card: when the test site runs a build that holds the merge (a card without a
 test deploy, or of a repository without a test site: when it is merged), and nobody else has the card. Its list is an entry of its own,
-`drive.verify_permissions`, with the same rules: no built-in default, and without it no verifier starts and
-`dispatch-setup` says so.
+`repos[].allow.verify`, with the same rules: no built-in default, and without it no verifier starts and
+the page says why.
 
 **A verifier runs any command (REQ-673, the user's decision of 2026-12-23).** The list no longer limits its shell: it is
 allowed `Bash` as a whole, and only what is dangerous is denied (`packages/factory/src/work/danger.ts`): push, commit,
@@ -160,11 +159,11 @@ add rules of its own in `repos[].deny`. The commands of `tiller verify pass --ru
 before they run. This stops accidents, not an attacker: a command inside a script, or a key read by a
 program, is not seen. A worker that builds still gets its list and nothing else.
 
-This is a proposal. It holds only once the owner has approved it and it stands in `sources.json`.
+This is a proposal. It holds only once the owner has approved it and it stands in `settings.json`.
 
 ```json
-{
-  "allow": [
+"allow": {
+  "verify": [
     "Read",
     "Glob",
     "Grep",
@@ -191,8 +190,7 @@ This is a proposal. It holds only once the owner has approved it and it stands i
     "Bash(heavy npx vitest *)",
     "Bash(heavy npx tsc *)",
     "Bash(heavy pnpm *)"
-  ],
-  "deny": []
+  ]
 }
 ```
 

@@ -35,8 +35,7 @@ It needs what `pnpm check:all` needs: the Node of `engines`, and `LD_LIBRARY_PAT
   restarts when the server's code changed, and an open page loads itself again.
 - **Its card is merged.** Tiller reads the `landed` lines of a repository with `local: true` (`vcs.branch.landed`), so the
   card the branch belongs to counts as merged and gets a verifier. Before that, a worker that ended well with commits on
-  its branch leaves a card that waits for landing. No second worker starts; the coordinator gets a `worker-finished` row,
-  and after an hour the alert `not-landed` lights.
+  its branch leaves a card that waits for landing. No second worker starts; the coordinator gets a `waits-for-landing` row.
 - **Nothing is lost.** Uncommitted or untracked files in the main checkout that the branch would change stop the
   landing before the gate. A branch with newer commits, and a worktree with uncommitted files, a lock that is not an
   agent's or a process in it, stay; the command says so. Run it again to clean up later. Ignored files in the

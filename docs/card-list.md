@@ -1,6 +1,6 @@
 # The card list for other programs (REQ-535)
 
-Scripts outside Tiller that merge pull requests, deploy the test site or gate a release know cards only from one file: `cards.json`, beside the factory's `facts.db`. Tiller writes it, they read it. Writing into it changes nothing.
+Scripts outside Tiller that merge pull requests, deploy the test site or gate a release know cards only from one file: `cards.json`, beside the factory's `log.db`. Tiller writes it, they read it. Writing into it changes nothing.
 
 - **When:** 6 seconds after the start and then every 60 seconds, also when nothing changed. `written_at` is the time of the facts in it.
 - **Too old:** a reader refuses a list older than 5 minutes. That is five missed writes: more than a restart or a disk that stands still takes, so the daemon is down or cannot write. Until then a reader may be up to a minute behind (a card sent back a moment ago).
@@ -12,7 +12,7 @@ Scripts outside Tiller that merge pull requests, deploy the test site or gate a 
 | Field | Meaning |
 | --- | --- |
 | `key`, `title` | the card |
-| `repo` | repository id; `null` when `sources.json` does not know the name the card gives |
+| `repo` | repository id; `null` when `settings.json` does not know the name the card gives |
 | `priority` | `P0` to `P3`, or `null` |
 | `state` | `backlog` (cannot start as it is), `ready`, the kind of the station it stands at (`work`, `review`, `merge`, `deploy`, `accept`, ...), `to_reply`, `done`, `dropped`, `closed` (ended without either) |
 | `holder` | the list the pages show it in: `you`, `outside`, `ai`, `machine` (a time still to come), `queued`, `stuck` (to triage), `parked`, `none` (nobody has it), `backlog` (not begun), `release` (accepted, not in production); `none` also for `done` and `dropped` |

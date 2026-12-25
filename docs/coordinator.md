@@ -6,27 +6,23 @@ A script decides what needs somebody. No model is called to find out.
 
 | Row | When | Answered by |
 | --- | --- | --- |
-| `user-message` | the user wrote on the page's talk panel (a message, an answer, a comment on a card) and nobody replied. At once, before every other row. No answer for 30 minutes: the alert `message-unanswered`, which goes the normal way to the user; it is not a second row here | `tiller inbox reply ROW <<'REPLY'`, or `tiller inbox done ROW --note ..` when it needs no reply |
-| `user-answer` | the user answered a card's question (`tiller card ask`) on the page. At once, with the question and their words. Also one the coordinator wrote down with `tiller card answer`, unless it said `--go-on`. No worker or verifier starts on the card before it is settled. Not settled for 30 minutes: the alert `answer-unsettled`, which goes the normal way to the user | do what the answer says (`tiller card drop` on a no), then `tiller inbox done ROW --note ..` |
-| `production-down` | production answers its health check with an error, for 75 s (one failed reading is often this machine's network). The alert about it goes to the user as before; this answer does not take it from them | `tiller inbox done ROW --note ..` |
-| alert | it was given to the coordinator (`alert.assigned`, REQ-475) and nobody acknowledged it. An alert of a P0 card is a row as soon as it is lit. 30 minutes after it lit it goes to the user and leaves this list | `tiller ack ID --note .. --eta 30m` |
-| `worker-finished`, `worker-failed` | a worker **Tiller** started ended 100 s ago, and no other worker, machine step or person has the card; or its branch waits for landing in a repository without a remote; or its pull request waits to be merged on a line without CI (the board's); or it pushed and ten minutes later there is no pull request | `tiller inbox done ROW --note ..`, or a new worker on the card |
-| `worker-blocked` | a worker Tiller started ended by itself and says `BLOCKED: ..`. The row carries its words, as the two rows above do. One that ended without a commit is a `worker-finished` row that says so. Neither uses up a try, and nobody starts on the card until the row is answered (REQ-576) | `tiller inbox done ROW --note ..`: the note goes into the next worker's brief. Close or change the card first if none should start |
-| `sent-back-no-reason` | a card came back and nobody wrote why. No worker starts on it. A reason is a failed clause, the words of the send-back, or the old board's note beside it | `tiller inbox done ROW --note 'WHAT FAILED'`: the note is the reason |
-| `benches-empty` | benches free beside cards that could start, for 5 minutes. The row names the setting (`drive.only`, a missing one) or the reading (load, disk, usage). One row for one stretch and setting; urgent when a setting holds the cards, since that does not lift by itself | change the setting, or `tiller inbox done ROW --note ..` |
-| `wait-due` | the condition of a `tiller wait set` is met and the wait names no next step for a machine | `tiller wait clear ITEM --note ..`, or a new `wait set` |
+| `user-message` | the user wrote on the page's talk panel (a message, an answer, a comment on a card) and nobody replied. At once, before every other row. Not used for 30 minutes: the alert `your-word-waiting` | `tiller inbox reply ROW <<'REPLY'`, or `tiller inbox done ROW --note ..` when it needs no reply |
+| `user-answer` | the user answered a card's question (`tiller card ask`) on the page. At once, with the question and their words. Also one the coordinator wrote down with `tiller card answer`, unless it said `--go-on`. No worker or verifier starts on the card before it is settled. Not settled for 30 minutes: the alert `your-word-waiting` | do what the answer says (`tiller card drop` on a no), then `tiller inbox done ROW --note ..` |
+| the alert's code, such as `production-down` | an alert is lit and nobody has it, or the time somebody gave for it has passed. `production-down` is urgent | `tiller ack ID --note .. --eta 30m` |
+| `tiller-says` | a part of Tiller or a worker needs the coordinator: a worker that ended `BLOCKED: ..`, a worktree that could not be made ready, a merge that failed | `tiller inbox done ROW --note ..` |
+| `failed-often` | a card failed its check twice in a row, and nobody starts | `tiller card retry`, or `tiller card change` with a new text |
+| `waits-for-landing` | a finished branch in a repository without a remote, which Tiller does not land itself or could not | land it, then `tiller inbox done ROW --note ..` |
+| `wait-due` | the time of a `tiller wait set` is there, or its thing is still missing at the check time, and no machine takes the card on; also a card still on hold after a later answer or merge | `tiller wait clear ITEM --note ..`, or a new `wait set` |
 | `pr-held` | automerge does not merge a pull request (section below): the row says why and what to do. Once per state. It leaves when the pull request is merged, closed or no longer held | do what the row says, or `tiller inbox done ROW --note ..` |
 
-Not in the list: a finished worker whose pull request is in the checks (a machine has it), a worker a person stopped, a
-worker the session started itself (Claude Code reports its end), a post that an inlet token wrote (only the page speaks for
-the user).
+A post that did not come from a person on the page or on this computer is never the user's words: it is a `tiller-says`
+row.
 
-The daemon writes the rows to `coordinator-inbox.json` beside `facts.db` after every pass over new facts. A daemon from
-before this version writes no such file: restart it first.
+The daemon writes the rows to `coordinator-inbox.json` beside `log.db` after every pass over new facts.
 
 ## Pull requests automerge holds, and the nightly results (REQ-536)
 
-Two settings under `github` in the factory's `sources.json`. Without them nothing is read. Restart the daemon after a change.
+Two settings under `outside.github` in the factory's `settings.json`. Without them nothing is read.
 
 ```json
 "github": {
@@ -51,15 +47,11 @@ says why one is held.
 Which changes need a review is decided in `packages/factory/src/outside/risk.ts`.
 
 **`nightly`.** Every 15 minutes (`every_min`) the daemon looks for finished runs of the workflow, downloads the artifacts
-`e2e-report` and `testdb-report` with `gh`, and reads them as `tiller e2e read` does: a failing test is a card, a card
+`e2e-report` and `testdb-report` with `gh`, and reads them: a failing test is a card, a card
 whose test passes closes. A run is read once, oldest first; after a stop the missed ones follow. Without any run read
 before, it starts at the newest scheduled one. A test the old board has an open card for goes on with that card.
 A scheduled run whose suite failed without a report is the card of a crashed suite. A download that fails is tried again
 at the next look (the daemon's log says so).
-
-**A night that did not run** is the alert `e2e-stale`, 36 hours after the end of the last scheduled run (GitHub starts them
-up to ten hours late). Runs started by hand and cancelled ones do not count. It reaches the coordinator like every alert,
-with or without `nightly`.
 
 ## `tiller inbox wait`
 

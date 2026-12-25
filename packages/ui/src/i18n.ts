@@ -1065,6 +1065,8 @@ const EN: Record<string, string> = {
   '磁盘低于下限': 'Disk below its floor',
   '清理之后还不够：腾出空间': 'Cleaning was not enough: make room',
   'Tiller 自己有问题': 'Tiller itself has a fault',
+  '手机页面停更': 'Phone page is not updating',
+  '看推送脚本的日志和定时器': 'Read the log of the push script and check its timer',
   '看它的日志：读取停了、更新失败，或有空位不派工': 'Read its log: readings stopped, an update failed, or a free place stays empty',
   '同时干活上限': 'Worker ceiling',
   '同时干活的 AI': 'Concurrent agents',
