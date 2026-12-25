@@ -41,7 +41,7 @@ const delayed = (log: Log, card: string, since: string): boolean => !!log.one(`S
  * let it lie (REQ-572), not the coordinator putting its own work off: nothing calls for the coordinator any more.
  */
 export const parked = (log: Log, card: string): boolean => !!log.one(`SELECT 1 AS yes FROM (SELECT pos, data ->> 'value' AS value FROM event WHERE card = ?1 AND kind = 'field' AND ref = 'hold' ORDER BY pos DESC LIMIT 1) h
-  WHERE coalesce(h.value, '') <> '' AND EXISTS (SELECT 1 FROM event a WHERE a.card = ?1 AND a.kind = 'answer' AND a.data ->> 'by' = 'person' AND a.pos < h.pos
+  WHERE coalesce(h.value, '') <> '' AND EXISTS (SELECT 1 FROM event a WHERE a.kind = 'answer' AND a.ref GLOB 'ask:' || ?1 || ':*' AND a.data ->> 'by' = 'person' AND a.pos < h.pos
     AND NOT EXISTS (SELECT 1 FROM event l WHERE l.card = ?1 AND l.kind IN ('lease', 'lease_end') AND l.pos > a.pos))`, card);
 
 /** Writes down which waits began and which are over. One is over when the card moved on, not when it was only put off. */
