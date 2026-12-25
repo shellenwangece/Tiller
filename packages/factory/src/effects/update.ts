@@ -7,7 +7,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { git, run as realRun, type Run } from './run.ts';
 
 /** What the page and this process are made from. */
-const SOURCES = ['packages', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'tools/ts.mjs'];
+const SOURCES = ['packages', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'tools/ts.mjs', 'tools/build.mjs', 'tools/built.mjs', 'scripts/tiller'];
 /** The longest one step may take. */
 const STEP_MS = 3 * 60_000;
 export const LATE = 'took too long';

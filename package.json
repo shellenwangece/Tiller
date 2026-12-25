@@ -28,7 +28,7 @@
     "size": "node --import ./tools/ts.mjs tools/size/src/cli.ts",
     "measure": "node --import ./tools/ts.mjs tools/measure/src/cli.ts",
     "baseline": "node --import ./tools/ts.mjs tools/measure/src/baseline.ts",
-    "measure:service": "node --max-semi-space-size=8 --import ./tools/ts.mjs tools/measure/src/service.ts"
+    "measure:service": "node tools/build.mjs && MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=131072 node --max-semi-space-size=2 --max-old-space-size=96 --optimize-for-size --import ./tools/built.mjs tools/measure/src/service.ts"
   },
   "devDependencies": {
     "@google/design.md": "0.5.0",

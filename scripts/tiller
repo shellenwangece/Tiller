@@ -8,4 +8,12 @@ case "$1 $2" in
   "inbox wait" | "stop-gate "* | "status "* | "login "*) exec "${TILLER_NODE:-node}" --disable-warning=ExperimentalWarning "$main" "$@" ;;
 esac
 # a young generation of 8 MiB a half, not V8's 32: less memory (docs/baseline.md has what the service takes)
+case "$1 $2" in
+  "up --probe") ;;
+  # the service: built first and held small (REQ-722, docs/baseline.md; `measure:service` in package.json has the same)
+  "up "*)
+    "${TILLER_NODE:-node}" "$root/tools/build.mjs" || exit
+    MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=131072 exec "${TILLER_NODE:-node}" --max-semi-space-size=2 --max-old-space-size=96 --optimize-for-size \
+      --disable-warning=ExperimentalWarning --import "$root/tools/built.mjs" "$main" "$@" ;;
+esac
 exec "${TILLER_NODE:-node}" --max-semi-space-size=8 --disable-warning=ExperimentalWarning --import "$root/tools/ts.mjs" "$main" "$@"

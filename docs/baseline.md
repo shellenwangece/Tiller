@@ -81,7 +81,7 @@ writes the log itself first (peak then 143 MiB), and that counts in its peak.
 
 So the target of 200 MiB holds for the log and the parts (`packages/factory/src/state/memory.test.ts`), **not for the
 service**; getting the whole service under it is REQ-722. The main thread is the one writer of `log.db`: there is no
-writer thread of its own. The second row is SQLite with a 2 MB
+writer thread of its own (what REQ-722 did about it is below). The second row is SQLite with a 2 MB
 page cache and a 16 MB soft heap limit, the HTTP thread without tsx, V8 with `--optimize-for-size`, `--single-threaded-gc`,
 `--no-maglev` and `--no-turbofan`, and glibc with `MALLOC_ARENA_MAX=2` and both malloc thresholds at 128 KiB. It is not
 taken: it is still 40 MiB over, it made the run a quarter slower, and the glibc settings work only from outside the
@@ -92,6 +92,28 @@ change was not measured in the same way. With a million events the start took ab
 
 Going back: the file is the same as before, so reverting 25b7fcf9 and restarting is enough. Two processes never write
 it (`daemon.lock`).
+
+## The whole service under 200 MiB (REQ-722)
+
+`scripts/tiller up` now builds the server (`tools/build.mjs`, under `.build/`) and runs that without tsx
+(`tools/built.mjs`), with `--max-semi-space-size=2 --max-old-space-size=96 --optimize-for-size` and glibc with
+`MALLOC_ARENA_MAX=2` and both malloc thresholds at 128 KiB. The alerts read the cards of the views instead of holding their
+own, and SQLite's page cache is 2 MB instead of 8. `pnpm measure:service` starts the same way. A million events, the same
+machine, peak of the whole process:
+
+| | peak | after every round |
+|---|---|---|
+| before (on this day) | 285 MiB | 252 MiB |
+| now, three runs | 183, 183, 184 MiB | 128 to 132 MiB |
+
+The first views are there in 136 MiB. The measure takes about 350 s; before it took about 310 s, one run each way on a
+machine with other work, so take that as a sign, not a number. What it does not cover: the reading process (a process of its
+own, still through tsx), as in REQ-709; and the data has no repositories and no long texts. V8's heap now ends at 96 MB:
+the service holds 30 to 50 MB of it in this measure, and one that needs more than 96 ends and is started again. With
+`--max-old-space-size=64` it did so in this measure. Without the glibc settings the peak was 223 and 226 MiB.
+
+The settings hold only for a service that is started through `scripts/tiller up`. A unit file that starts
+`node ... cli.ts up` itself keeps the old memory until its `ExecStart` names `scripts/tiller`.
 
 What stood out on the day of the numbers above: with 10,000 cards one dispatch round with its views takes about 50 s, and the main thread answers nothing
 for as long. With a million events the process takes 1 GB.

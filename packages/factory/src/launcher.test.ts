@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { SPAWN_TIMEOUT } from '../../../tools/test-setup/timeouts.ts';
+import { waitFor } from '../../../tools/test-setup/wait.ts';
 import { newHome } from './front/testing/stand.ts';
 
 const LAUNCHER = join(__dirname, '../../../scripts/tiller');
@@ -27,6 +28,17 @@ test('the list holds every verb of cli.ts', () => {
   const table = /const COMMANDS[^\n]*\n([\s\S]*?)\n};/.exec(readFileSync(join(__dirname, 'cli.ts'), 'utf8'))?.[1] ?? '';
   const verbs = [...table.matchAll(/^ {2}'?([a-z-]+)'?:/gm)].map((m) => m[1]);
   expect(Object.keys(CALLS).sort()).toEqual(verbs.sort());
+});
+
+// REQ-722: `up` without `--probe` builds first and runs what was built
+test('the service starts built through the launcher and stops when told', { timeout: SPAWN_TIMEOUT }, async () => {
+  const c = spawn(LAUNCHER, ['up', '--port', '0'], { env: { ...process.env, NODE_OPTIONS: '', TILLER_HOME: newHome(), TILLER_NODE: process.execPath } });
+  let out = '';
+  for (const s of [c.stdout, c.stderr]) s.on('data', (b: Buffer) => (out += b.toString()));
+  const code = new Promise((r) => c.once('exit', r));
+  await waitFor(() => out.includes(' on http://') || c.exitCode !== null);
+  c.kill('SIGTERM');
+  expect([await code, out]).toEqual([0, expect.stringContaining(' on http://')]);
 });
 
 test('every verb loads through the launcher', { timeout: SPAWN_TIMEOUT }, async () => {

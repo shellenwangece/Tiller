@@ -14,7 +14,7 @@ import { metricsView } from './metrics.ts';
 export function makeState(env: Env): Part {
   const { log, clock } = env;
   const cards = new Cards(env);
-  const alerts = new Alerts(env);
+  const alerts = new Alerts(env, undefined, cards);
   const check = new Check(env, cards);
 
   /** Is what an alert is about of this project? Machines and Tiller itself are of all of them. */

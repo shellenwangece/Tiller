@@ -10,7 +10,7 @@ const PROBE_MS = 5000;
 /** How long a write waits for a lock somebody else has on the file. The core thread stands meanwhile. */
 const BUSY_MS = 2000;
 /** The page cache of the file, in KiB. The history stays on the disk. */
-const CACHE_KIB = 8000;
+const CACHE_KIB = 2000;
 
 /** seq, pos, at, kind, card, ref, data, src, source_rev, cause */
 export type EventRow = [number, string, string, string, string, string, string, string | null, string | null, number | null];

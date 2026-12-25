@@ -40,9 +40,10 @@ export class Alerts {
   private readonly cards: Cards;
   /** Pushes that the log refused to take: kept here, or each round would ring again. */
   private readonly unstored = new Map<string, { at: string; done: boolean }>();
-  constructor(private readonly env: Env, list?: Alarm[]) {
-    this.all = list ?? alarms(env);
-    this.cards = new Cards(env);
+  /** `cards`: those the views are drawn of, so that the places of all cards are in memory once (REQ-722). */
+  constructor(private readonly env: Env, list?: Alarm[], cards = new Cards(env)) {
+    this.all = list ?? alarms(env, undefined, cards);
+    this.cards = cards;
   }
 
   lit(): Lit[] {

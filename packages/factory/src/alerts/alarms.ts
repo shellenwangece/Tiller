@@ -100,7 +100,7 @@ const namedAt = (log: Log, card: string, since: string): string => [since, Strin
   SELECT at FROM wait WHERE card = ?1 AND kind = 'wait'
   UNION ALL SELECT substr(pos, 1, 24) FROM field WHERE card = ?1 AND name = 'depends_on')`, card)?.at ?? '')].sort()[1] as string;
 
-export function alarms(env: Env, machine_ = hostname()): Alarm[] {
+export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)): Alarm[] {
   const { log, settings, effects } = env;
   const outside = (): Settings => settings.outside as Settings;
   /** Asked again at this moment: is it still so? The answer is in the log when `ask` comes back. */
@@ -201,7 +201,6 @@ export function alarms(env: Env, machine_ = hostname()): Alarm[] {
     },
   };
 
-  const cards = new Cards(env);
   /** Attempts whose process was found gone, and when first. */
   const gone = new Map<string, string>();
   /** Cards that were refused a start, and since when that was seen. */
