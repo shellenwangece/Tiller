@@ -85,3 +85,32 @@ still runs. So stop the old one first.
 3. Merging: `systemctl --user disable --now acme-automerge.timer`, then set `merge: true`.
 4. Test site: switch off `batch_auto(go=True)` in the old audit tick (it has no setting, so this is a change of the old
    board), then set `deploy_test`.
+
+## The replay of old and new decisions (REQ-481)
+
+Run on 2026-12-25, after the old timers had been stopped, so it did not come before the stop as planned. The live log,
+opened for reading only, was compared with the old logs from 2026-12-23 15:39 UTC, where the live log begins.
+
+**Test site**, to Tiller's first own deploy (2026-12-25 17:42 UTC). The log was fed by event time into `testSite`, as it
+is in the code of that day, at the time of each of the 91 decisions in `batch-auto.log`.
+
+- Old skipped (77): Tiller would have deployed in none.
+- Old deployed (14): Tiller would have deployed the same commit once and waited 13 times.
+  - 6 `not_green`: the checks of the newest merge were not known to be green. In 5 the old timer took an older commit,
+    in 1 the same one.
+  - 5 `too_soon`: less than 15 minutes had passed. Tiller counts them also from when a build appeared on the test site,
+    not only from when a deploy started.
+  - 1 `verifier_present`, where the old timer saw an empty test room.
+  - 1 `failed_before`: Tiller knew a failed deploy of that commit.
+
+**Merging**, to the last merge of the old timer (2026-12-24 00:50 UTC): 33 `merged` and `blocked` lines of
+`automerge.log`, against what Tiller read of the same head. The Tiller of those hours did not yet record `ready`, so "not
+held" here means green checks and an empty `held`.
+
+- Old blocked for a missing write-time review (12 lines, 11 heads): Tiller held all 11 heads as `review_missing`.
+- Old merged (21): 11 were green and not held in Tiller's last reading before the merge. 8 were merged before Tiller had
+  read their checks as green (4 of them it read as green and not held within a minute after; the other 4 it did not read
+  again while open). In 2 its last reading still said `review_missing`, and it did not read them again while open.
+
+No case was found where Tiller would deploy where the old timer skipped, or would not hold a head that the old timer
+blocked for a missing review. Each difference on the test site is a wait.
