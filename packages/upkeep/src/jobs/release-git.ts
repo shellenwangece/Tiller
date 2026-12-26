@@ -6,11 +6,22 @@ export type Commit = { sha: string; title: string; items: string[]; empty: boole
 export type Range = { ok: true; commits: Commit[]; files: string[]; tree: string } | { ok: false; why: 'history_unknown' | 'base_not_in_candidate' };
 
 const FETCH_MS = 5 * 60_000;
+/** A line of code that deletes data, or marks it deleted. A false alarm costs one click, a miss costs the data. */
+const DELETES = [
+  /\.\s*delete(Many)?\s*(<[^>]*>)?\(|\b(deleteMany|softDelete\w*|soft_delete\w*)\s*\(/,
+  /\b(deletedAt|deleted_at)\s*[:=](?!=)(?!\s*(null|true|false|undefined|Date\b\s*[|;,?]|string\b|z\.|\{|['"](asc|desc)))|\bisDeleted\s*:\s*true/,
+  /\b(delete\s+from|truncate\s+table|drop\s+(table|column))\b/i,
+];
+/** Not code that runs in production. */
+const NOT_CODE = ['**/*.md', '**/*.test.*', '**/*.spec.*', '**/__tests__/**', '**/*-lock.*'].map((g) => `:(exclude,glob)${g}`);
+/** `run` keeps only the end of a longer output. */
+const KEPT = 4 * 1024 * 1024;
 
 export class History {
   private readonly ranges = new Map<string, Range>();
   private readonly holds = new Map<string, boolean>();
   private fetched = 0;
+  private readonly deleting = new Map<string, boolean>();
   constructor(private readonly run: Run, private readonly path: () => string) {}
 
   private git(...args: string[]): Promise<string> {
@@ -57,6 +68,18 @@ export class History {
     if (this.ranges.size > 200) this.ranges.clear();
     this.ranges.set(key, r);
     return r;
+  }
+
+  /** `candidate` adds a line that deletes data, whatever its file is called. What is too long to read counts as one. */
+  async deletes(base: string, candidate: string): Promise<boolean> {
+    const key = `${base} ${candidate}`;
+    const had = this.deleting.get(key);
+    if (had !== undefined) return had;
+    const { exit, out, err } = await this.run('git', ['-C', this.path(), 'diff', '-U0', '--no-renames', '--no-ext-diff', '--no-textconv', base, candidate, '--', '.', ...NOT_CODE]);
+    if (exit !== 0) throw new Error(`git diff ended with ${exit}: ${err.trim().slice(-400)}`);
+    const found = out.length >= KEPT || out.split('\n').some((l) => l.startsWith('+') && !l.startsWith('+++ ') && DELETES.some((d) => d.test(l)));
+    this.deleting.set(key, found);
+    return found;
   }
 
   private async read(base: string, candidate: string): Promise<Range> {

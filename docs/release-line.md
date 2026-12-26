@@ -25,6 +25,8 @@ It does not go while a run is on, after a live release that failed (a person tri
 
 A version that changes a path of a risk marked `"irreversible": true` (a database change that cannot be undone) never goes by itself: an older one without it may, and that one waits for the release button.
 
+A version whose diff adds a line that deletes data (`delete(`, `deleteMany(`, a soft delete such as `deletedAt: new Date()`, `DELETE FROM`, `TRUNCATE`, `DROP`) also waits for the release button, whatever the file is called (REQ-726). Tests and documents do not count.
+
 ### Taking it back (REQ-582)
 
 ```json
@@ -38,9 +40,19 @@ A version that changes a path of a risk marked `"irreversible": true` (a databas
 - the workflow is started when the run fails at the build or after it, when production says it is unwell for 2 minutes, or gives no answer for 5. Only the health address is looked at;
 - after that nothing goes by itself until a person released.
 
-The code goes back; the database and the release branch stay as they are. So a deploy that the product starts on a schedule would put the broken version out again: take it out of the release branch first. Without `rollback` nothing is watched or taken back.
+The code goes back; the database and the release branch stay as they are. So the next scheduled deploy would put the broken version out again: take it out of the release branch first. Without `rollback` nothing is watched or taken back.
 
-A release whose merge starts no deploy within 5 minutes ends as failed at that step and is not watched.
+### Deploy on a schedule (REQ-726)
+
+`release.deploy_on` is `schedule` unless the settings say `merge`. On a schedule, production takes its branch each day at `release.production_at` (in the factory's timezone):
+
+- a release, by itself or by the button, is through with the merge: its run has the stages pull request, checks and merge; the next batch may go before the deploy;
+- the day's line says merged. Until the hour the old version in production is no news;
+- once production runs the merge, what went together is watched as above and taken back to what ran before;
+- after the hour, a production that is unwell or silent and does not answer with the old version is taken back the same way;
+- two hours after the hour without the new version, the line says it was not deployed.
+
+On `merge`, a release whose merge starts no deploy within 5 minutes ends as failed at that step and is not watched.
 
 ### One line a day
 

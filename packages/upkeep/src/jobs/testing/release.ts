@@ -30,18 +30,18 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
     repos: [{ id: 'me/web', path: repo, base: 'dev', local: false, production: 'production', test_site: 'staging' }],
   } as unknown as Settings;
   log.append({ kind: 'setting', ref: 'repo:me/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: 'staging' } } });
-  const jobs = JobSettings.parse({ release: { live: o.live ?? true, non_blocking: ['rollback', 'backup'], risk: [{ dimension: 'database', paths: ['**/migrations/**'], irreversible: true }] }, ...o.jobs });
+  const jobs = JobSettings.parse({ release: { live: o.live ?? true, deploy_on: 'merge', non_blocking: ['rollback', 'backup'], risk: [{ dimension: 'database', paths: ['**/migrations/**'], irreversible: true }] }, ...o.jobs });
 
   let n = 0;
-  const commit = (file: string, message = file): string => {
+  const commit = (file: string, message = file, text = ''): string => {
     mkdirSync(join(repo, file, '..'), { recursive: true });
-    writeFileSync(join(repo, file), `${++n}`);
+    writeFileSync(join(repo, file), `${++n}\n${text}`);
     git('add', '-A');
     git('commit', '-qm', message);
     return git('rev-parse', 'HEAD');
   };
   /** What the stand-in GitHub does, and what it was asked. */
-  const hub = { calls: [] as string[], pulls: 0, checks: 'green', deploys: true, deploy: 'green' as 'green' | 'red', merge: '', health: 'ok' as 'ok' | 'bad' | 'silent',rollback: true };
+  const hub = { calls: [] as string[], pulls: 0, checks: 'green', deploys: true, deploy: 'green' as 'green' | 'red', merge: '', health: 'ok' as 'ok' | 'bad' | 'silent',rollback: true, real: false };
   const put = (...e: EventIn[]): void => void log.append(...e);
   const runOf = (sha: string, what: 'check' | 'deploy', state: 'green' | 'red' | 'running', branch = 'dev'): void => put({ kind: 'run', ref: `me/web:${++n}`, data: { repo: 'me/web', workflow: what, branch, sha, state, what } });
   const build = (env: string, sha: string): void => {
@@ -49,7 +49,7 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
     for (const p of log.all(`SELECT merge_sha FROM pull WHERE merge_sha IS NOT NULL`)) if (!/^f+$/.test(sha) && git('rev-list', sha).includes(String(p.merge_sha))) put({ kind: 'arrived', ref: env, src: `${env}:${p.merge_sha}:${sha}`, data: { repo: 'me/web', merge: String(p.merge_sha), build: sha } });
   };
   const github = {
-    holds: async (_: string, __: string, sha: string) => (hub.calls.push('holds'), hub.merge !== '' && sha !== hub.merge),
+    holds: async (_: string, __: string, sha: string) => (hub.calls.push('holds'), hub.merge !== '' && sha !== hub.merge && (!hub.real || git('branch', '--list', 'main', '--contains', sha) !== '')),
     releasePull: async (_: string, base: string, sha: string) => {
       hub.calls.push(`pull into ${base}`);
       put({ kind: 'pull', ref: `me/web#${900 + ++hub.pulls}`, data: { repo: 'me/web', state: 'open', head: sha, base, branch: `release/${sha.slice(0, 7)}`, cards: [], checks: hub.checks as 'green' } });
@@ -92,8 +92,8 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
   await r.passphrase.set(PASS);
 
   /** A card whose pull request was squashed into dev. */
-  const card = (name: string, more: { accepted?: boolean; with?: string; file?: string } = {}): string => {
-    const sha = commit(more.file ?? `${name}.txt`, `work (#${++n})`);
+  const card = (name: string, more: { accepted?: boolean; with?: string; file?: string; text?: string } = {}): string => {
+    const sha = commit(more.file ?? `${name}.txt`, `work (#${++n})`, more.text);
     const cards = [name, ...(more.with ? [more.with] : [])];
     for (const c of cards) if (!log.one(`SELECT 1 AS x FROM event WHERE kind = 'card' AND card = ?`, c)) put({ kind: 'card', card: c, data: { by: 'person' } }, { kind: 'field', card: c, ref: 'title', data: { value: `title of ${c}`, by: 'person' } }, { kind: 'field', card: c, ref: 'verify', data: { value: 'v', by: 'person' } });
     put({ kind: 'pull', ref: `me/web#${n}`, data: { repo: 'me/web', state: 'merged', head: sha, base: 'dev', branch: name.toLowerCase(), title: `PR of ${name}`, cards, merge: sha } });
@@ -121,6 +121,7 @@ export async function stand(o: { live?: boolean; mode?: 'live' | 'withheld'; job
       effects.register(r.doers, r.observers);
     },
     later: (min: number) => void (tick += min * 60_000),
+    now: () => clock.now(),
     gate: () => r.pipeline()?.gate,
     runs: () => r.pipeline()?.runs ?? [],
     start: (body: object, who = BROWSER) => {

@@ -201,10 +201,15 @@ export class Releases {
     return liveRoad({ log: this.d.log, outside: this.d.outside, github, now: () => this.now, wait: (ms) => this.wait(ms), repo: t.repo.id, branch: this.d.jobs().release.branch, env: t.env }, sha);
   }
 
+  /** Where production deploys on a schedule the road ends with the merge (REQ-726). */
+  private stages(): readonly Stage[] {
+    return this.d.jobs().release.deploy_on === 'schedule' ? STAGES.slice(0, STAGES.indexOf('merge') + 1) : STAGES;
+  }
+
   private async walkLive(id: string, sha: string, by: string, runner: ReturnType<typeof liveRoad>, before: Run | undefined): Promise<Record<string, unknown>> {
     this.walking.add(id);
     try {
-      const r = await walk(this.d.log, { run: id, candidate: sha, live: true, by, runner, ...(before ? { before } : {}) });
+      const r = await walk(this.d.log, { run: id, candidate: sha, live: true, by, runner, stages: this.stages(), ...(before ? { before } : {}) });
       if (!r.ok) throw new Error(`${r.stage}: ${r.error}`);
       return { run: id };
     } finally {

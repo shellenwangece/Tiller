@@ -52,11 +52,13 @@ export const JobSettings = z.object({
     rollback: z.strictObject({ workflow: file, ref: z.string(), inputs: z.record(z.string(), z.string()).optional() }).optional(),
     /** Minutes production is watched after a release by itself. */
     watch_min: z.number().int().min(10).max(240).default(30),
-    /** When production takes what its branch holds, each day (the deploy workflow's own schedule, REQ-649). The pages only say it. */
+    /** `schedule`: production takes its branch at `production_at`, and a release is through with the merge (REQ-726). `merge`: the merge starts the deploy, which the release waits for. */
+    deploy_on: z.enum(['schedule', 'merge']).default('schedule'),
+    /** When production takes what its branch holds, each day (the deploy workflow's own schedule, REQ-649). */
     production_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('03:00'),
     non_blocking: z.array(z.string()).default([]),
     backup_max_h: z.number().default(26),
     risk: z.array(z.object({ dimension: z.enum(RISKS), paths: z.array(z.string()), irreversible: z.boolean().optional(), accepts_reports: z.boolean().optional(), unknown_blocks: z.boolean().optional() })).default([]),
-  }).default({ branch: 'main', live: false, auto: false, watch_min: 30, production_at: '03:00', non_blocking: [], backup_max_h: 26, risk: [] }),
+  }).default({ branch: 'main', live: false, auto: false, watch_min: 30, deploy_on: 'schedule', production_at: '03:00', non_blocking: [], backup_max_h: 26, risk: [] }),
 });
 export type JobSettings = z.output<typeof JobSettings>;

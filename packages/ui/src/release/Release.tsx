@@ -105,7 +105,7 @@ export function Merges({ merges, t }: { merges: NonNullable<ReleasePipeline['mer
   );
 }
 
-const DAY_WORD: Record<AutoState, string> = { not_released: '没发', releasing: '正在发', watching: '已上线，观察中', released: '已发', rolling_back: '正在退回', rolled_back: '已回到旧版', rollback_failed: '退回没成', failed: '发版失败' };
+const DAY_WORD: Record<AutoState, string> = { not_released: '没发', releasing: '正在发', merged: '已合并，等定时部署', watching: '已上线，观察中', released: '已发', rolling_back: '正在退回', rolled_back: '已回到旧版', rollback_failed: '退回没成', failed: '发版失败' };
 const WHY_WORD: Record<string, string> = {
   paused: '已暂停',
   effects_withheld: '这个工厂不对外动手',
@@ -120,6 +120,9 @@ const WHY_WORD: Record<string, string> = {
   refused: '你打回或推迟过这一版',
   asked_before: '这一版发过一次了',
   irreversible: '有不能退回的数据库改动，等你点',
+  deletes_data: '有删数据的代码，等你点',
+  with_next: '跟下一版一起上',
+  not_deployed: '到点后生产没换上新版',
   production_unhealthy: '生产现在不正常',
   never_started: '没能开始',
   superseded: '你之后又发了一版',
@@ -142,7 +145,7 @@ export function Days({ days, t }: { days: NonNullable<ReleasePipeline['days']>; 
       <ul className="dlist" data-testid="release-days">
         {days.map((d) => (
           <li key={d.day} data-state={d.state} data-why={d.why}>
-            <i className={d.state === 'released' ? 'ok' : 'todo'} />
+            <i className={d.state === 'released' || (d.state === 'merged' && !d.why) ? 'ok' : 'todo'} />
             <b>{d.day.slice(5)}</b>
             <span>{[t(DAY_WORD[d.state]), d.why ? t(WHY_WORD[d.why] ?? d.why) : '', d.items.join(' '), d.candidate ? sha7(d.candidate) : ''].filter(Boolean).join(' · ')}</span>
           </li>

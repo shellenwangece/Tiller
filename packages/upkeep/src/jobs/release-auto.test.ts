@@ -123,18 +123,18 @@ describe('the release by itself', { timeout: SPAWN_TIMEOUT }, () => {
 });
 
 /** One accepted change on the test site that passed the nightly tests, and a way back in the settings. */
-async function drill(file = 'page.txt') {
+async function drill(file = 'page.txt', text?: string) {
   const s = await auto();
   // as the product's own workflow asks for it: production is put back from its branch only
   s.jobs.release.rollback = { workflow: 'rollback.yml', ref: 'main', inputs: { target: 'production' } };
-  const next = (card: string, path = `${card}.txt`): string => {
-    const sha = s.card(card, { file: path });
+  const next = (card: string, path = `${card}.txt`, content?: string): string => {
+    const sha = s.card(card, { file: path, ...(content ? { text: content } : {}) });
     s.build('staging', sha);
     s.runOf(sha, 'check', 'green');
     night(s, sha);
     return sha;
   };
-  const sha = next('REQ-1', file);
+  const sha = next('REQ-1', file, text);
   /** One round, so many minutes after the last. */
   const round = async (min = 1): Promise<void> => {
     s.later(min);
@@ -256,6 +256,24 @@ describe('the drills of the release by itself (REQ-582)', { timeout: SPAWN_TIMEO
     s.jobs.release.risk = [{ dimension: 'database', paths: ['.github/**'], irreversible: true }];
     await s.round();
     expect([s.day(), s.runs()]).toMatchObject([{ why: 'irreversible' }, []]);
+  });
+
+  test('code that deletes data never goes by itself, whatever its file is called (REQ-726)', async () => {
+    for (const text of ['await db.user.delete({ where })', 'await tx.note.deleteMany()', 'await softDelete(id)', 'data: { deletedAt: new Date() }']) {
+      const s = await drill('src/tidy.ts', text);
+      await s.round();
+      expect([text, s.day(), s.runs(), s.hub.calls]).toMatchObject([text, { state: 'not_released', why: 'deletes_data' }, [], []]);
+      expect(releaseIsYours(s.r.pipeline(), s.r.journey())).toBe(true);
+    }
+  });
+
+  test('a filter on what was deleted, and a test that deletes, go by themselves (REQ-726)', async () => {
+    for (const [file, text] of [['src/list.ts', 'where: { deletedAt: null }, orderBy: { deletedAt: "desc" }'], ['src/list.test.ts', 'await db.user.deleteMany()']] as const) {
+      const s = await drill(file, text);
+      await s.round();
+      expect([file, s.day()?.state]).toEqual([file, 'releasing']);
+      await waitFor(() => s.runs()[0]?.outcome !== 'running', 'the end of the run');
+    }
   });
 
   test('never switched on: nothing is written', async () => {

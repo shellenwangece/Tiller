@@ -21,6 +21,8 @@ export function runsOf(log: Log): Run[] {
     if (d.stage === 'end') {
       const failed = r.stages.find((s) => s.state === 'failed')?.stage;
       Object.assign(r, { outcome: d.state === 'ok' ? 'done' : 'failed', ...(d.state !== 'ok' && failed ? { failed_stage: failed } : {}) });
+      // a run that got through without them: the schedule deploys, not the road
+      if (d.state === 'ok') r.stages = r.stages.filter((s) => s.state !== 'waiting');
       continue;
     }
     Object.assign(r.stages[STAGES.indexOf(d.stage)] as object, { state: d.state, at, ...(d.detail ? { detail: d.detail } : {}) });
@@ -44,13 +46,13 @@ export function mergesOf(log: Log): NonNullable<NonNullable<Shapes['cockpit.rele
 
 /** Does one stage; its answer is what it leaves. Throws when it failed. */
 export type Runner = (stage: Stage, left: Run['left']) => Promise<string>;
-export type Walk = { run: string; candidate: string; live: boolean; by: string; runner: Runner; /** A second try: what the first one did stays done. */ before?: Run; pause?: () => Promise<void> };
+export type Walk = { run: string; candidate: string; live: boolean; by: string; runner: Runner; /** A second try: what the first one did stays done. */ before?: Run; pause?: () => Promise<void>; /** The stages this road has; all six by default. */ stages?: readonly Stage[] };
 
 export async function walk(log: Log, w: Walk): Promise<{ ok: boolean; stage?: Stage; error?: string }> {
   const put = (stage: Stage | 'end', state: 'running' | 'ok' | 'failed', detail = ''): void => void log.append({ kind: 'release', ref: w.run, data: { stage, state, candidate: w.candidate, live: w.live, by: w.by, detail: detail.slice(0, 300) } });
   const left: Run['left'] = {};
   let kept = !!w.before;
-  for (const stage of STAGES) {
+  for (const stage of w.stages ?? STAGES) {
     const had = w.before?.left[stage];
     if (kept && had !== undefined) {
       left[stage] = had;
