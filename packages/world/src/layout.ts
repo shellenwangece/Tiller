@@ -43,6 +43,9 @@ export type LinePlace = {
  * stand in no place of their own (`desks`), and `builds` make the image the site is deployed with. Undefined: the line
  * has no test site.
  */
+/** A line that ends at an app store: it builds in the cloud and has no release gate. */
+export const isStoreLine = (stations: readonly { kind: string }[]): boolean => stations.some((s) => s.kind === 'cloud') && !stations.some((s) => s.kind === 'gate');
+
 export function testSteps(stations: readonly { id: string; kind: string; release?: unknown }[]): { test: string; desks: string[]; builds: string[] } | undefined {
   const own = stations.filter((s) => !s.release);
   const test = own.find((s) => s.kind === 'deploy')?.id;
@@ -100,6 +103,8 @@ export type Layout = {
   heavySlots?: Vec3[];
   /** The frame of the accepted cards that wait for a release, beside the release road. */
   cage?: [number, number, number, number];
+  /** The frame of what the app store lacks, at the end of the phone app's line (REQ-725). */
+  phoneCage?: [number, number, number, number];
   /** Where the batch tray of the release gate stands. */
   tray?: Vec3;
   /** Where the entrance sign stands: the colour key of the lamps, racks and places (REQ-375). */

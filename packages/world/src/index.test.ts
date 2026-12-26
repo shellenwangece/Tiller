@@ -156,6 +156,14 @@ describe('world layout', () => {
     for (const l of before.lines) expect(L.lines.find((x) => x.id === l.id)!.css).toBe(l.css);
   });
 
+  test('the line that ends at an app store has a frame of its own at its end, clear of the web one (REQ-725)', () => {
+    const phone = [...steps.slice(0, 4), { id: 'p_cloud', kind: 'cloud' }, { id: 'done', kind: 'done' }];
+    const L = multiLineLayout({ lines: [{ id: 'web' }, { id: 'phone', stations: phone }], stations: steps });
+    const [a, b] = [L.cage!, L.phoneCage!];
+    expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
+    expect(multiLineLayout({ lines, stations: steps }).phoneCage).toBeUndefined();
+  });
+
   test('release steps stand big on the road past the belts, and the finished ones leave from the yard at its end', () => {
     const L = multiLineLayout({ lines, stations: steps });
     const road = L.lines.find((l) => l.road);

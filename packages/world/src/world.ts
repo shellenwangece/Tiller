@@ -88,6 +88,8 @@ export type WorldInput = {
   tray?: { title: string; batch: { key: string; ok: boolean }[]; outside: { key: string }[]; outsideLabel: string; /** Row names: verified, not verified yet. */ okLabel?: string; todoLabel?: string };
   /** The label of the frame at the gate: how many accepted cards wait for a release, since when, and what stands beside them. */
   cage?: { label: string; since?: string; sub?: string; /** Cards wait for the person's release; without them the label is quiet. */ waits?: boolean };
+  /** The frame at the end of the phone app's line: how many accepted cards the app store lacks. */
+  phoneCage?: { n: number; label: string; since?: string };
   /** A new build runs in production: its id, and how long ago it was seen there. The rocket flies for an id once. */
   launch?: { id: string; ago_s: number };
   /** Cards production got just now (they stand in its hall for a while). */
@@ -322,6 +324,8 @@ export class World {
   private batchOk = 0;
   private readonly campus = new Campus(this);
   private cagePin: Pin | null = null;
+  private phonePin: Pin | null = null;
+  private phoneN = 0;
   /** Cards at each release step, finished in the last day, and brought to production just now. */
   private readonly carried = new Map<string, number>();
   private finished = 0;
@@ -554,6 +558,16 @@ export class World {
       this.cagePin = this.pin('cage', '', (cage[0] + cage[2]) / 2, 0.6, cage[3] + 14, 1.5);
       this.cagePin.d.style.display = 'none';
       this.press(this.cagePin.d, () => this.o.onTray?.());
+    }
+    const phone = o.layout.phoneCage;
+    if (phone) {
+      const [x0, z0, x1, z1] = phone;
+      this.ent('', (x0 + x1) / 2, 0, (z0 + z1) / 2, 1).fn = () => this.campus.cage(phone, this.phoneN, 0, false);
+      // nobody releases it from this page, so its label is the quiet one
+      this.phonePin = this.pin('cage', '', (x0 + x1) / 2, 0.6, z1 + 6, 1.5);
+      this.phonePin.d.classList.add('quiet');
+      this.phonePin.d.style.display = 'none';
+      this.press(this.phonePin.d, () => this.o.onTray?.());
     }
     if (gh) this.ent('', (gh[0] + gh[2]) / 2, 0, (gh[1] + gh[3]) / 2, 1).fn = () => this.gatehouse(gh);
     if (gh && !cage) {
@@ -1508,6 +1522,8 @@ export class World {
       this.measure = this.pinsDirty = true;
     }
     if (this.cagePin) this.setPin(this.cagePin, input.cage ? `<p>${esc(input.cage.label)}${input.cage.since ? `<b>${esc(input.cage.since)}</b>` : ''}</p>${input.cage.sub ? `<small>${esc(input.cage.sub)}</small>` : ''}` : '');
+    this.phoneN = input.phoneCage?.n ?? 0;
+    if (this.phonePin) this.setPin(this.phonePin, input.phoneCage ? `<p>${esc(input.phoneCage.label)}${input.phoneCage.since ? `<b>${esc(input.phoneCage.since)}</b>` : ''}</p>` : '');
     if (this.trayPin) {
       const t = input.tray;
       this.setPin(

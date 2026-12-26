@@ -123,6 +123,9 @@ export function ReleaseDrawer({ t, now, ck, line, panel, open, record }: { t: T;
   const name = (id: string) => (auto && j.stages.find((x) => x.id === id)?.source === 'gate' ? t('自动进 {branch}').replace('{branch}', auto.names.main) : t(line?.stations.find((x) => x.id === id)?.name ?? id));
   const waits = j.batch.filter((b) => b.verified).sort((a, b) => ((a.since ?? '') < (b.since ?? '') ? -1 : 1));
   const held = j.batch.filter((b) => !b.verified);
+  // one list per frame of the drawing, each as long as its number (REQ-725)
+  const web = waits.filter((b) => b.phone !== 'only');
+  const phone = waits.filter((b) => b.phone);
   // each step's number on the drawing opens this drawer: the cards it counts are a list here (REQ-646)
   const on = j.stages.filter((s) => s.source !== 'gate' && s.source !== 'env' && s.count);
   // the banner says how many the last landing brought; the day's list holds more when there was another before it
@@ -180,10 +183,16 @@ export function ReleaseDrawer({ t, now, ck, line, panel, open, record }: { t: T;
           <span>{t('退回旧版')}</span>
         </div>
       </div>
-      {waits.length ? (
+      {web.length ? (
         <>
-          <div className="dsub" data-testid="release-waiting">{`${t(auto ? '已验收，等上生产' : '已验收，等放行')} · ${waits.length}`}</div>
-          <Cards rows={waits} t={t} open={open} dot="ok" extra={(r) => (r.since ? waitedFor(r.since, now, t) : '')} />
+          <div className="dsub" data-testid="release-waiting">{`${t(auto ? '已验收，等上生产' : '已验收，等放行')} · ${web.length}`}</div>
+          <Cards rows={web} t={t} open={open} dot="ok" extra={(r) => (r.since ? waitedFor(r.since, now, t) : '')} />
+        </>
+      ) : null}
+      {phone.length ? (
+        <>
+          <div className="dsub" data-testid="release-phone">{`${t('手机待放行')} · ${phone.length}`}</div>
+          <Cards rows={phone} t={t} open={open} dot="ok" extra={(r) => (r.since ? waitedFor(r.since, now, t) : '')} />
         </>
       ) : null}
       {on.map((s) => {

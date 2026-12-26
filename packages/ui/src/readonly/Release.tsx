@@ -17,7 +17,7 @@ export function Release({ v, t }: { v: RoView; t: T }) {
         <button className={`ro-env ro-gate${r.gate.waiting && !auto ? '' : ' zero'}`} data-testid="ro-gate" data-open={`station:${v.main}/${v.lines.find((l) => l.id === v.main)?.stations.find((s) => s.release === 'gate')?.id ?? 'gate'}`}>
           <i />
           <b>{t(auto ? '待上线' : '待放行')}</b>
-          <span>{r.gate.waiting}</span>
+          <span>{r.gate.web?.waiting ?? r.gate.waiting}</span>
           <small>{[r.gate.since ? `${t('最久等了')} ${span(r.gate.since, v.at, t)}` : '', r.gate.held ? `${t('扣住')} ${r.gate.held}` : ''].filter(Boolean).join(' · ')}</small>
         </button>
       ) : null}

@@ -122,9 +122,10 @@ export type ReleaseJourney = {
   sha: string | null;
   stages: { id: string; source: string; state: 'done' | 'running' | 'failed' | 'waiting' | 'idle' | 'not_connected' | 'unknown'; count: number; at?: string; run?: string }[];
   /** `verified` = accepted; `step` = the release step it stands at; `since` = its acceptance. */
-  batch: { key: string; title: string; verified: boolean; station: string; step?: string; since?: string }[];
+  batch: { key: string; title: string; verified: boolean; station: string; step?: string; since?: string; /** The app store lacks it: `only` when nothing else of it waits for production. */ phone?: 'only' | 'also' }[];
   outside: { key: string; title: string; station: string }[];
-  gate?: { waiting: number; since?: string; held: number };
+  /** `waiting` is all of 待放行. Where a line ends at an app store, `web` and `phone` are the two frames of the drawing. */
+  gate?: { waiting: number; since?: string; held: number; web?: { waiting: number; since?: string }; phone?: { waiting: number; since?: string } };
   production?: { sha: string; at: string; up: boolean };
   landed?: { sha: string; from: string; at: string; cards: string[] };
   /** The finished cards that went to production within a day: what the count at production is. */

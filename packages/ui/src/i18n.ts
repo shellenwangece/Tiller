@@ -862,6 +862,7 @@ const EN: Record<string, string> = {
   '每天 {time}': 'daily {time}',
   '每天 {time} 上线': 'updates daily at {time}',
   '待上线': 'To go live',
+  '手机待放行': 'Phone waiting',
   '已验收，等上生产': 'Accepted, not in production yet',
   '验过的改动自动进 {branch}，每天 {time} 上生产': 'Accepted changes merge into {branch} automatically; production deploys them daily at {time}',
   '能进 {branch} 的批次': 'Batches that can go into {branch}',

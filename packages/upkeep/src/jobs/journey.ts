@@ -3,6 +3,7 @@
 // launch, never a merge.
 import type { Log, Settings } from '../../../factory/src/contract/ports.ts';
 import type { Shapes } from '../../../factory/src/contract/shapes.ts';
+import { storeWaits } from '../../../factory/src/state/places.ts';
 import type { History } from './release-git.ts';
 import { titleOf, type Target } from './release-gate.ts';
 import { runsOf } from './release-road.ts';
@@ -71,6 +72,11 @@ export function journeyOf(log: Log, settings: Settings, t: Target, branch: strin
   const others = log.all(`SELECT c.card, (SELECT max(v.at) FROM event v WHERE v.card = c.card AND v.kind = 'verdict') AS since FROM card c WHERE c.state = 'to_release' ORDER BY c.card`).map((r) => ({ card: String(r.card), merge: '', since: String(r.since) })).filter((w) => !mine.has(w.card));
   const accepted = [...waiting, ...others];
   const atGate = accepted.filter((w) => !w.merge || !inHead(w.merge));
+  // the drawing has one frame per product: the store's holds what the app store lacks, the web one all the rest, so a
+  // card that only the phone app still waits for is in the store's frame alone (REQ-725)
+  const phone = storeWaits(log, settings);
+  const phoneOnly = (card: string): boolean => phone.get(card) === 'only';
+  const frame = (of: typeof accepted): { waiting: number; since?: string } => ({ waiting: of.length, ...(of.length ? { since: of.map((w) => w.since).sort()[0] as string } : {}) });
 
   /** After a step that is not through, the later ones wait. */
   let blocked = false;
@@ -115,7 +121,7 @@ export function journeyOf(log: Log, settings: Settings, t: Target, branch: strin
   const batch: Journey['batch'] = accepted.map((w) => {
     const step = w.merge && inHead(w.merge) ? (busy ?? gate) : gate;
     if (step !== gate) count(step);
-    return { key: w.card, title: titleOf(log, w.card), verified: true, station: place('gate', 'done'), since: w.since, ...(step ? { step } : {}) };
+    return { key: w.card, title: titleOf(log, w.card), verified: true, station: place('gate', 'done'), since: w.since, ...(step ? { step } : {}), ...(phone.has(w.card) ? { phone: phone.get(w.card) as 'only' | 'also' } : {}) };
   });
   const outside: Journey['outside'] = [];
   for (const c of log.all(`SELECT c.card, c.on_test, c.state FROM card c WHERE c.state IN ('to_verify', 'to_start', 'working', 'to_merge') AND EXISTS (SELECT 1 FROM merged m WHERE m.card = c.card AND m.repo = ? AND m.in_production = 0 AND NOT m.hot) ORDER BY c.card`, t.repo.id)) {
@@ -139,7 +145,7 @@ export function journeyOf(log: Log, settings: Settings, t: Target, branch: strin
   const went = !!prod && !!from && history.seen(from, prod.sha) === true;
   const forward = went ? undefined : prod && from ? { ...prod, from } : undefined;
   return {
-    sha: head ?? null, stages, batch, outside, shipped: arrivedToday, gate: { waiting: accepted.length, held: batch.filter((b) => !b.verified).length, ...(accepted.length ? { since: accepted.map((w) => w.since).sort()[0] as string } : {}) },
+    sha: head ?? null, stages, batch, outside, shipped: arrivedToday, gate: { ...frame(accepted), held: batch.filter((b) => !b.verified).length, ...(phone.size ? { web: frame(accepted.filter((w) => !phoneOnly(w.card))), phone: frame(accepted.filter((w) => phone.has(w.card))) } : {}) },
     ...(prod ? { production: { ...prod, up: !!site?.ok } } : {}), ...(forward ? { landed: { ...forward, cards: came(forward) } } : {}), ...(went && prod && from ? { rolled_back: { ...prod, from } } : {}),
     ...(deploy ? { deploy } : {}), ...(pull ? { pull: { ref: pull.ref, at: pull.at } } : {}),
   };

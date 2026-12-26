@@ -244,6 +244,12 @@ function testOf(x: unknown): { test?: NonNullable<RoView['release']['test']> } {
   return { test: { waiting: site.waiting.length, ...(site.building === true ? { building: true } : {}), ...(site.deploying === true ? { deploying: true } : {}), ...(site.built === true ? { built: true } : {}), ...(/^[a-z_]{1,30}$/.test(reason) ? { reason } : {}) } };
 }
 
+/** The two frames of the drawing, where there are two: counts and times only. */
+function framesOf(gate: Rec): Pick<NonNullable<RoView['release']['gate']>, 'web' | 'phone'> {
+  const frame = (x: unknown) => ({ waiting: int(rec(x).waiting) ?? 0, ...opt('since', iso(rec(x).since)) });
+  return gate.web && gate.phone ? { web: frame(gate.web), phone: frame(gate.phone) } : {};
+}
+
 export function roView(views: Record<string, unknown>, nowIso: string, known: Known = new Map()): RoView {
   const flow = rec(views.flow);
   const ck = rec(views.cockpit);
@@ -356,7 +362,7 @@ export function roView(views: Record<string, unknown>, nowIso: string, known: Kn
       runs: ['check', 'deploy', 'e2e'].flatMap((id) => (iso(rec(last[id]).at) ? [{ id, ok: rec(last[id]).conclusion === 'success', at: iso(rec(last[id]).at) as string }] : [])),
       ci_running: num(rec(ck.ci).running),
       ...testOf(rec(ck.release_pipeline).test_site),
-      ...(steps.size && journey.gate ? { gate: { waiting: int(rec(journey.gate).waiting) ?? 0, held: int(rec(journey.gate).held) ?? 0, ...opt('since', iso(rec(journey.gate).since)) } } : {}),
+      ...(steps.size && journey.gate ? { gate: { waiting: int(rec(journey.gate).waiting) ?? 0, held: int(rec(journey.gate).held) ?? 0, ...opt('since', iso(rec(journey.gate).since)), ...framesOf(rec(journey.gate)) } } : {}),
       steps: (lines.find((l) => l.id === main)?.stations ?? []).filter((s) => s.release && s.release !== 'gate').map((s) => ({ id: s.id, name: s.name, state: str(steps.get(s.id)?.state), ...opt('at', iso(steps.get(s.id)?.at)) })),
       ...(iso(rec(journey.landed).at) ? { landed: { version: str(rec(journey.landed).sha).slice(0, 7), at: iso(rec(journey.landed).at) as string, cards: Array.isArray(rec(journey.landed).cards) ? (rec(journey.landed).cards as unknown[]).length : 0 } } : {}),
     },

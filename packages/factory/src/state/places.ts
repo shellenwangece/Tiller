@@ -47,6 +47,20 @@ const byKind = (l: LineDef, ...kinds: string[]): string | undefined => kinds.map
 const mainLine = (lines: LineDef[]): LineDef => lines.find((l) => !l.repos && !l.p0) ?? (lines[0] as LineDef);
 
 /** Everything above for every card, in one pass over the log. */
+/** A line that ends at an app store: it builds in the cloud and has no release gate. */
+const toStore = (l: LineDef): boolean => l.stations.some((s) => s.kind === 'cloud') && !l.stations.some((s) => s.kind === 'gate');
+
+/** The accepted cards that an app store lacks: `only` when nothing else of theirs waits for production, `also` when
+ * something does (REQ-725). */
+export function storeWaits(log: Log, settings: Settings): Map<string, 'only' | 'also'> {
+  const named = new Set(linesOf(settings).filter(toStore).flatMap((l) => l.repos ?? []));
+  if (!named.size) return new Map();
+  const store = new Set(settings.repos.filter((r) => [r.id, ...r.aliases].some((n) => named.has(n))).map((r) => r.id));
+  const lacks = log.all('SELECT DISTINCT card, repo FROM merged WHERE in_production = 0').map((r) => ({ card: String(r.card), store: store.has(String(r.repo)) }));
+  const rest = new Set(lacks.filter((l) => !l.store).map((l) => l.card));
+  return new Map(lacks.filter((l) => l.store).map((l) => [l.card, rest.has(l.card) ? 'also' : 'only'] as const));
+}
+
 export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   const lines = linesOf(settings);
   const names = new Map(settings.repos.flatMap((r) => [r.id, ...r.aliases].map((n) => [n, r])));
@@ -100,9 +114,12 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
     WHERE l.kind = 'lease' AND l.data ->> 'tool' = 'script' AND e.data ->> 'why' LIKE 'script:%'
     AND l.pos = (SELECT max(pos) FROM event WHERE kind = 'lease' AND card = l.card)`).map((r) => r.card));
   const out = new Map<string, Place>();
+  const phone = storeWaits(log, settings);
+  const storeLine = lines.find(toStore);
   for (const c of log.all('SELECT * FROM card ORDER BY card') as (CardRow & { closed_before: number })[]) {
     const f = fields.get(c.card) ?? {};
-    const line = lineFor(c.card);
+    // only the phone app still waits for it: it stands on that app's line, not at the web gate (REQ-725)
+    const line = (c.state === 'to_release' && phone.get(c.card) === 'only' ? storeLine : undefined) ?? lineFor(c.card);
     const l = labels.get(c.card) ?? new Map<string, string[]>();
     const t = steps.get(c.card) ?? { steps: [], rounds: 1 };
     const id = (step: string): string | undefined => stationAt(line, step);

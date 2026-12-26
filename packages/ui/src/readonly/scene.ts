@@ -84,6 +84,9 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
     return desk ? `${line}/${folded(line, desk)}` : station;
   };
   const waiting = new Map<string, number>();
+  const gate = v.release.gate;
+  // what only the app store lacks is in the frame at the phone app's line, not in the web one (REQ-725)
+  const web = gate?.web ?? gate;
   for (const l of layout.lines) {
     // the release road carries the main line's release steps
     const def = v.lines.find((x) => x.id === (l.road ? v.main : l.id));
@@ -99,7 +102,7 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
       const only = l.id === v.main || l.road;
       const label = stationWord(v, s, t);
       const daily = auto?.production_at && s.release === 'env' ? { sub: t('每天 {time}').replace('{time}', auto.production_at) } : {};
-      stations[`${l.id}/${s.id}`] = s.off ? { label, count: null, off: t('未接上') } : { label, ...daily,count: s.release && !only ? 0 : l.road && s.kind === 'done' ? v.lines.filter((x) => x.stations.some((y) => y.release === 'gate')).reduce((n, x) => n + (x.stations.find((y) => y.id === s.id)?.count ?? 0), 0) : s.count, ...(only ? state : {}) };
+      stations[`${l.id}/${s.id}`] = s.off ? { label, count: null, off: t('未接上') } : { label, ...daily,count: s.release && !only ? 0 : l.road && s.kind === 'done' ? v.lines.filter((x) => x.stations.some((y) => y.release === 'gate')).reduce((n, x) => n + (x.stations.find((y) => y.id === s.id)?.count ?? 0), 0) : s.release === 'gate' && l.id === v.main ? (gate?.web?.waiting ?? s.count) : s.count, ...(only ? state : {}) };
       // the machine that builds the test image moves only while one is really being built
       const made = stations[`${l.id}/${s.id}`];
       if (made && site?.builds.includes(s.id)) made.moves = l.id === v.main && v.release.test?.building === true;
@@ -111,7 +114,6 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
   }
   const lit = new Map(v.alerts.map((a) => [a.on, a.state === 'acked' ? ('blue' as const) : a.sev === 'err' ? ('red' as const) : ('yellow' as const)]));
   const short = shortNames(v.runners.rows.map((r) => r.name));
-  const gate = v.release.gate;
   const zone = (id: string) => layout.zones?.find((z) => z.id === id)?.label ?? id;
   const now = Date.parse(v.at);
   const who = (card: string | undefined) => {
@@ -168,8 +170,9 @@ export function sceneOf(v: RoView, layout: Layout, t: T): WorldInput {
       ...v.release.envs.filter((e) => e !== testEnv).map((e) => ({ id: e.name, label: t(e.label === 'production' ? '生产' : e.label), text: e.version ?? '', state: e.status === 'ok' ? ('ok' as const) : e.status === 'error' ? ('bad' as const) : ('idle' as const), kind: 'site' as const, zone: e.role === 'production' ? 'release' : 'staging' })),
       ...v.lamps.map((l) => ({ id: l.label, label: l.label, text: '', state: l.status === 'ok' ? ('ok' as const) : l.status === 'warn' ? ('warn' as const) : l.status === 'error' ? ('bad' as const) : ('idle' as const), kind: 'service' as const, group: t(yardGroup(l.kind)[0]), model: yardGroup(l.kind)[1] })),
     ],
-    waiting: gate?.waiting ?? 0,
-    ...(gate ? { tray: { title: '', batch: [...Array.from({ length: gate.waiting }, (_, i) => ({ key: `w${i}`, ok: true })), ...Array.from({ length: gate.held }, (_, i) => ({ key: `h${i}`, ok: false }))], outside: [], outsideLabel: '' }, ...(gate.waiting ? { cage: { waits: !auto, label: `${t(auto ? '待上线' : '待放行')} ${gate.waiting}`, ...(gate.since ? { since: span(gate.since, v.at, t) } : {}) } } : {}) } : {}),
+    waiting: web?.waiting ?? 0,
+    ...(gate && web ? { tray: { title: '', batch: [...Array.from({ length: web.waiting }, (_, i) => ({ key: `w${i}`, ok: true })), ...Array.from({ length: gate.held }, (_, i) => ({ key: `h${i}`, ok: false }))], outside: [], outsideLabel: '' }, ...(web.waiting ? { cage: { waits: !auto, label: `${t(auto ? '待上线' : '待放行')} ${web.waiting}`, ...(web.since ? { since: span(web.since, v.at, t) } : {}) } } : {}) } : {}),
+    ...(gate?.phone?.waiting ? { phoneCage: { n: gate.phone.waiting, label: `${t('手机待放行')} ${gate.phone.waiting}`, ...(gate.phone.since ? { since: span(gate.phone.since, v.at, t) } : {}) } } : {}),
     ...(v.release.landed ? { launch: { id: `${v.release.landed.version}@${v.release.landed.at}`, ago_s: Math.max(0, (Date.parse(v.at) - Date.parse(v.release.landed.at)) / 1000) }, landed: Date.parse(v.at) - Date.parse(v.release.landed.at) < 3_600_000 ? v.release.landed.cards : 0 } : {}),
     ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: jobTip(t, now, slotHead(t, j.slot), j, who(j.card)) })) } : {}), tips: bayTips(t, now, heavy, who).map((tip, i) => (i && heavy.hosts[i] !== heavy.hosts[0] ? `${heavy.hosts[i]} · ${tip}` : tip)), label: t('重任务位'), queue: heavy.queued ? `${t('排队')} ${heavy.queued}` : '' } } : {}),
   };

@@ -7,7 +7,7 @@
 // baked plate), so the plant can take any number of lines, benches and rooms: the floor grows with them.
 // Nothing stands in anything else: the stations set the column and row pitch by their footprints, and every free
 // thing is pushed until it is clear of all placed before it (footprint.ts).
-import { resolveLine, testSteps, type Layout, type LinePlace, type Scenery, type StationPlace, type Vec3, type ZonePlace } from '../layout.ts';
+import { isStoreLine, resolveLine, testSteps,type Layout, type LinePlace, type Scenery, type StationPlace, type Vec3, type ZonePlace } from '../layout.ts';
 import { modelOf } from '../stations.ts';
 import { bigFoot, BELT_CLEAR, benchBox, CLEAR, GROW, grown, houseFoot, grid, MACHINE, MACHINE_AT, need, overlaps, push, RACK, roomBox, sizeOf, SLOT, spread, runBoxes, stackBox, stationBox, tankBox, type Box, type Size, type Taken } from '../footprint.ts';
 
@@ -500,6 +500,19 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const along = zMax + south + 4;
     roads[0] = [[gateX, 0, along], [mx2, 0, along], [mx2, 0, mz + 8.5]];
   }
+  // What the app store lacks waits in a frame of its own past the end of that line's belt. It is placed last, when the
+  // hall and its road stand where they stay
+  const storeLine = lines[rows.findIndex((l) => isStoreLine(allOf(l)))];
+  let phoneCage: Layout['phoneCage'];
+  if (storeLine) {
+    if (hallBox) take(houseFoot(hallBox));
+    for (const r of roads) for (const box of runBoxes(r, 1.9)) take(box, BELT_CLEAR);
+    const [x, , z] = resolveLine(storeLine).pts.at(-1) as Vec3;
+    phoneCage = settle([x + 1, z - 4.8, x + 11.6, z + 4.8], houseFoot, 1, 0);
+    // past every floor, or across the edge of one, it gets a floor of its own
+    const [a, b, c, d] = houseFoot(phoneCage);
+    if (!zones.some((f) => f.color && f.box[0] <= a - 2 && f.box[1] <= b - 2 && f.box[2] >= c + 2 && f.box[3] >= d + 2)) zones.push({ id: 'store', label: '', box: [a - 4, b - 4, c + 4, d + 4], color: '#b9c3d8', lift: 0.45 });
+  }
   // the release gate is the model of the gate step itself (stations.ts): one barrier per belt that runs through it
   const barred = rows.map((_, li) => li).filter((li) => !campus || gated(rows[li] as MultiLineInput['lines'][number]));
   return {
@@ -529,6 +542,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     ...(gateStep ? { release: [xOf(gateCol), 0, zOf(barred[0] ?? 0)] as Vec3 } : {}),
     // the batch tray stands at the gatehouse, beside the start of the release road
     ...(cage ? { cage } : gateStep ? { tray: [gateX - 30, 0, deep + 4] as Vec3 } : {}),
+    ...(phoneCage ? { phoneCage } : {}),
     // the entrance sign stands in front of the plant, below its near edge
     legend: [gateX - 40, 0, deep + (campus ? 104 : 88)],
     ...(gatehouse ? { gatehouse } : {}),

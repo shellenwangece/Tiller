@@ -77,6 +77,7 @@ export function footprints(L: Layout): Footprint[] {
   const big = new Set(L.lines.flatMap((l) => l.stations.flatMap((s) => (s.big ? [s.big.box.join()] : []))));
   (L.lots ?? []).forEach((l, i) => big.has(l.box.join()) || out.push({ id: `lot ${l.id} ${i}`, box: houseFoot(l.box) }));
   if (L.cage) out.push({ id: 'cage', box: houseFoot(L.cage) });
+  if (L.phoneCage) out.push({ id: 'phone cage', box: houseFoot(L.phoneCage) });
   if (L.gatehouse) out.push({ id: 'gatehouse', box: houseFoot(L.gatehouse) });
   for (const [id, x, , z, sc] of L.meetings ?? []) out.push({ id: `meeting ${id}`, box: roomBox(x, z, sc) });
   (L.benchSlots ?? []).forEach((b, i) => out.push({ id: `bench ${i}`, box: benchBox(b[0], b[2]) }));

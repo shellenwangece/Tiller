@@ -121,8 +121,10 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     return (kind && PLATE[kind]) || station;
   };
   const j = ck?.release_journey;
-  // 待放行: accepted and not in production, the list of that name
-  const toRelease = j?.gate?.waiting ?? ck?.lists?.release.length;
+  // 待放行: accepted and not in production, the list of that name; the drawing leaves what only the app store lacks to
+  // the frame at the phone app's line (REQ-725)
+  const web = j?.gate?.web ?? j?.gate;
+  const toRelease = web?.waiting ?? ck?.lists?.release.length;
   // where accepted changes go by themselves there is no gate a person opens: the steps say so (REQ-650, REQ-649)
   const auto = j?.versions?.auto ? j.versions : undefined;
   // only a live release that failed waits for a person then
@@ -172,7 +174,7 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
       const src = ck?.step_sources?.[L.id]?.[st.id];
       const off = (why: string) => ({ label, count: null, off: t(why) });
       stations[at(L.id, st.id)] = step
-        ? step.state === 'not_connected' ? off('未接上') : { label, ...daily, count: step.count,...(step.state === 'running' || step.state === 'failed' || step.state === 'done' || step.state === 'unknown' ? { state: step.state } : {}) }
+        ? step.state === 'not_connected' ? off('未接上') : { label, ...daily, count: step.source === 'gate' ? (j?.gate?.web?.waiting ?? step.count) : step.count,...(step.state === 'running' || step.state === 'failed' || step.state === 'done' || step.state === 'unknown' ? { state: step.state } : {}) }
         : st.release ? { label, count: 0 } // a side line's own release step (e.g. the factory's push and restart): no source yet, so nothing to count
           : src && !src.connected && src.setup ? off(src.setup) // a step with no source yet (card 8): unlit, with the next setup hint
             : {
@@ -342,10 +344,11 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     }),
     lineSigns: Object.fromEntries((ck?.lines ?? []).map((l) => [l.id, { label: lineLabel(l.id, room), sub: `${l.cards.length}` }])),
     ...(toRelease === undefined ? {} : { waiting: toRelease }),
-    ...(layout.cage && j && (j.gate?.waiting || j.gate?.held) ? { cage: { waits: !auto && !!j.gate.waiting, label: `${t(auto ? '待上线' : '待放行')} ${j.gate.waiting ?? 0}`, ...(j.gate.since ? { since: `${t('最久等了')} ${waitedFor(j.gate.since, now, t)}` } : {}), sub: `${t('待验收')} ${j.gate.held ?? 0} · ${t('框外')} ${j.outside.length}` } } : {}),
+    ...(layout.cage && j && web && (web.waiting || j.gate?.held) ? { cage: { waits: !auto && !!web.waiting, label: `${t(auto ? '待上线' : '待放行')} ${web.waiting}`, ...(web.since ? { since: `${t('最久等了')} ${waitedFor(web.since, now, t)}` } : {}), sub: `${t('待验收')} ${j.gate?.held ?? 0} · ${t('框外')} ${j.outside.length}` } } : {}),
+    ...(layout.phoneCage && j?.gate?.phone?.waiting ? { phoneCage: { n: j.gate.phone.waiting, label: `${t('手机待放行')} ${j.gate.phone.waiting}`, ...(j.gate.phone.since ? { since: `${t('最久等了')} ${waitedFor(j.gate.phone.since, now, t)}` } : {}) } } : {}),
     ...(j?.landed ? { launch: { id: `${j.landed.sha}@${j.landed.at}`, ago_s: Math.max(0, (now - flown) / 1000) }, landed: now - flown < 3_600_000 ? j.landed.cards.length : 0 } : {}),
     ...(heavy ? { heavy: { used: heavy.used, total: heavy.total, ...(heavy.queued === undefined ? {} : { queued: heavy.queued, queueTip: queueTip(t, heavy.queued) }), ...(heavy.waiting ? { waiting: waitTips(t, now, heavy.waiting, who) } : {}),...(heavy.jobs ? { jobs: heavy.jobs.map((j) => ({ ...j, tip: away(j.slot, jobTip(t, now, slotHead(t, j.slot), j, who(j.card))) })) } : {}), tips: bayTips(t, now, heavy, who).map((tip, i) => away(i + 1, tip)), label: t('重任务位'), queue: `${t('排队')} ${heavy.queued ?? 0}` } } : {}),
-    ...(j ? { tray: { title: t('这一批'), batch: j.batch.filter((b) => !b.verified || !b.step || b.step === gateId).map((b) => ({ key: b.key, ok: b.verified })), outside: j.outside.map((b) => ({ key: b.key })), outsideLabel: t('框外'), okLabel: t('已验收'), todoLabel: t('待验收') } } : {}),
+    ...(j ? { tray: { title: t('这一批'), batch: j.batch.filter((b) => b.phone !== 'only' &&(!b.verified || !b.step || b.step === gateId)).map((b) => ({ key: b.key, ok: b.verified })), outside: j.outside.map((b) => ({ key: b.key })), outsideLabel: t('框外'), okLabel: t('已验收'), todoLabel: t('待验收') } } : {}),
     // real equipment of the right-hand platforms: the sites (test, production) and the connected services
     equipment: [
       ...(health?.envs ?? []).filter((e) => e !== testEnv).map((e): Equipment => ({ id: `site:${e.name}`, label: t(siteLabel(e)), text: known(e.p95_ms) ? `p95 ${e.p95_ms.v} ms` : '', details: siteDetails(e, room), state: known(e.ok) ? (e.ok.v ? 'ok' : 'bad') : 'idle', kind: 'site', model: 'k-chamber', zone: e.role === 'production' ? 'release' : 'staging' })),
