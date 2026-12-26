@@ -8,3 +8,6 @@ export function cardsIn(text: string, exists: (card: string) => boolean): string
 }
 
 export const branchOf = (card: string, n: number): string => `${card.toLowerCase()}-${n}`;
+
+/** A file of an attempt that the next run of the card may read: pictures, logs and notes. The cleaning keeps those at the top of its temporary folder. */
+export const LEFT_FILE = /\.(png|jpe?g|webp|pdf|md|txt|log|html|json)$/i;

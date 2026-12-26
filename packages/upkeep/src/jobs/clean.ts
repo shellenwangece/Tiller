@@ -7,11 +7,11 @@ import type { Clock, Doer, Effects, Log, Observed, Observer, RepoSettings } from
 import { dropBranch, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
 import { git, type Run } from '../../../factory/src/effects/run.ts';
 import { Leftovers } from './clean-left.ts';
-import { heldNow, PROC, RepoRead, sessionFolder, sessionFolders, sessionsNow, tempFolder, tempFolders, type BranchRow, type Held, type TreeRow } from './clean-read.ts';
+import { attemptScraps, heldNow, PROC, RepoRead, sessionFolder, sessionFolders, sessionsNow, tempFolder, tempFolders, type BranchRow, type Held, type TreeRow } from './clean-read.ts';
 import { branchVerdict, LIMITS, PLAIN, sessionVerdict, sizeGb, tempVerdict, treeVerdict, under, type Limits, type TempFolder, type Verdict } from './clean-rules.ts';
 import type { CleanSettings } from './settings.ts';
 
-const WHAT = ['worktree', 'branch', 'temp', 'scratch', 'process', 'container'] as const;
+const WHAT = ['worktree', 'branch', 'attempt', 'temp', 'scratch', 'process', 'container'] as const;
 type What = (typeof WHAT)[number] | 'docker';
 type Plan = Verdict & { what: What; name: string };
 /** `trees_only`: a repository the cleaning's settings do not name; only the worktrees Tiller made of it may go. */
@@ -59,6 +59,10 @@ export class Cleaner {
   private read(s: CleanSettings, c: RepoPlace, held: Held, only?: { path?: string; branch?: string }): ReturnType<RepoRead['read']> {
     mkdirSync(this.objects, { recursive: true });
     return this.git.read(c, this.d.repos().find((r) => r.path === c.repo), { now: this.now, limits: limitsOf(s), held, ...(only ? { only } : {}) });
+  }
+  /** The temporary folders of the attempts that are over: a lease that ended and none of it open. Of any other nothing is known. */
+  private over(): Set<string> {
+    return new Set(this.d.log.all('SELECT attempt FROM lease GROUP BY attempt HAVING count(*) = count(end_pos)').map((l) => join(this.d.home, 'attempts', String(l.attempt), 'tmp')));
   }
   private temp(s: CleanSettings, e: TempFolder): Verdict {
     return tempVerdict(e, { roots: s.temp_roots, names: s.temp_names, now: this.now, limits: limitsOf(s) });
@@ -118,7 +122,7 @@ export class Cleaner {
     });
 
     let cap = s.max_temp_per_run;
-    const folders = async (what: 'temp' | 'scratch', rows: { path: string; v: Verdict }[], args = {}): Promise<void> => {
+    const folders = async (what: 'attempt' | 'temp' | 'scratch', rows: { path: string; v: Verdict }[], args = {}): Promise<void> => {
       const paths = rows.filter((r) => r.v.go).map((r) => r.path);
       const now = dry ? [] : paths.slice(0, cap);
       cap -= now.length;
@@ -127,6 +131,11 @@ export class Cleaner {
       const stays = new Set(paths.slice(went));
       plan.push(...rows.filter((r) => !r.v.go || stays.has(r.path)).map(({ path, v }) => ({ what, name: path, ...v })));
     };
+    await part('attempts', async () => {
+      const rows: { path: string; v: Verdict }[] = [];
+      for (const path of this.over()) if ((await attemptScraps(path)).length) rows.push({ path, v: held(path) === false ? { go: true, why: 'its attempt is over' } : { go: false, why: 'held open, or not known' } });
+      await folders('attempt', rows);
+    });
     await part('temp', async () => folders('temp', (await tempFolders(s, held)).map((e) => ({ path: e.path, v: this.temp(s, e) }))));
     await part('scratch', async () => {
       const { scratch } = s;
@@ -184,6 +193,11 @@ export class Cleaner {
     if (what === 'process') return this.leftovers.processSeen(Number(args.pid), String(args.start));
     if (what === 'container') return this.leftovers.containerSeen(String(args.id), String(args.key));
     if (what === 'docker') return this.cacheSeen();
+    if (what === 'attempt' && strings(args.paths)) {
+      let n = 0;
+      for (const p of args.paths) if (!(await attemptScraps(p)).length) n++;
+      return n > 0 ? { is: 'done', result: { n } } : { is: 'not_done' };
+    }
     const paths = what === 'worktree' ? [String(args.path)] : (what === 'temp' || what === 'scratch') && strings(args.paths) ? args.paths : [];
     const n = paths.filter((p) => !existsSync(p)).length;
     return n > 0 ? { is: 'done', result: { n } } : { is: 'not_done' };
@@ -212,7 +226,7 @@ export class Cleaner {
     if (what === 'worktree' || what === 'branch') return this.dropWork(s, what, args);
     if (what === 'docker' && s.docker) return (await pruneDocker(this.d.run, s.docker.cap_gb), { n: 1 });
     if (what === 'process' || what === 'container') return this.leftovers.end(s, what, args);
-    if ((what !== 'temp' && what !== 'scratch') || !strings(args.paths)) throw new Error(`nothing to clean by the name ${String(what)}`);
+    if ((what !== 'attempt' && what !== 'temp' && what !== 'scratch') || !strings(args.paths)) throw new Error(`nothing to clean by the name ${String(what)}`);
     const { scratch } = s;
     let held: Held = () => 'unknown';
     let running: Awaited<ReturnType<typeof sessionsNow>> = 'unknown';
@@ -223,6 +237,8 @@ export class Cleaner {
         [held, running] = [await heldNow(this.d.files), what === 'scratch' && scratch ? await sessionsNow(scratch.sessions) : 'unknown'];
         looked = performance.now();
       }
+      // asked anew for each: a lease may have opened since the plan
+      if (what === 'attempt') return this.over().has(path) && held(path) === false;
       if (what === 'temp') {
         const e = await tempFolder(path, s.temp_names, held);
         return !!e && this.temp(s, e).go;
@@ -230,8 +246,14 @@ export class Cleaner {
       const e = scratch && strings(args.trees) ? await sessionFolder(path, { log: this.d.log, held, running, trees: args.trees }) : undefined;
       return !!e && !!scratch && sessionVerdict(e, { root: scratch.root, now: this.now, limits: limitsOf(s) }).go;
     };
+    const drop = async (path: string): Promise<boolean> => {
+      if (what !== 'attempt') return dropFolder(path);
+      let all = true;
+      for (const scrap of await attemptScraps(path)) all = (await dropFolder(scrap)) && all;
+      return all;
+    };
     const out = { n: 0, refused: 0, failed: 0 };
-    for (const p of args.paths) out[!(await may(p)) ? 'refused' : (await dropFolder(p)) ? 'n' : 'failed']++;
+    for (const p of args.paths) out[!(await may(p)) ? 'refused' : (await drop(p)) ? 'n' : 'failed']++;
     return out;
   };
 

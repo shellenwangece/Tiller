@@ -2,7 +2,7 @@
 // thing that must stay, or a pile that must go.
 // why-long: every case runs on the one stand below, a real repository, log and cleaner.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -410,4 +410,42 @@ test('the build cache is pruned over its cap and only then; without an answer it
   gb = '';
   await s.cleaner.round();
   expect(s.scan().docker_cache_gb).toBeUndefined();
+});
+
+describe('the temporary folders of attempts', { timeout: SPAWN_TIMEOUT }, () => {
+  /** An attempt with what a run leaves behind. */
+  const attempt = (s: Stand, id: string, ended: boolean): string => {
+    const dir = s.at('home', 'attempts', id);
+    mkdirSync(join(dir, 'tmp', 'results'), { recursive: true });
+    for (const f of ['brief.1.md', 'out.1.jsonl', 'tmp/pr.md', 'tmp/results/trace.zip', 'tmp/cache.bin']) writeFileSync(join(dir, f), 'x');
+    s.put({ kind: 'lease', card: 'REQ-1', ref: id, data: { role: 'build', by: 'tiller' } });
+    if (ended) s.put({ kind: 'lease_end', card: 'REQ-1', ref: id, data: { how: 'handed_over' } });
+    return dir;
+  };
+
+  test('a finished one loses its temporary folder but for the notes; a running one and an unknown one keep it', async () => {
+    const s = stand();
+    const over = attempt(s, 'REQ-1.1', true);
+    const running = attempt(s, 'REQ-1.2', false);
+    const bare = attempt(s, 'REQ-1.3', true);
+    unlinkSync(join(bare, 'tmp', 'pr.md'));
+    mkdirSync(s.at('home', 'attempts', 'REQ-9.1', 'tmp'), { recursive: true });
+    await s.cleaner.round();
+    expect(readdirSync(over).sort()).toEqual(['brief.1.md', 'out.1.jsonl', 'tmp']);
+    expect(readdirSync(join(over, 'tmp'))).toEqual(['pr.md']);
+    expect(existsSync(join(bare, 'tmp'))).toBe(false);
+    expect(existsSync(join(running, 'tmp', 'results', 'trace.zip'))).toBe(true);
+    expect(existsSync(s.at('home', 'attempts', 'REQ-9.1', 'tmp'))).toBe(true);
+    expect(s.log.events('cleaned').map((e) => [e.ref, e.data.n])).toEqual([['attempt', 2]]);
+    expect(s.faults).toEqual([]);
+  });
+
+  test('one a process still works in stays', async () => {
+    const s = stand();
+    const dir = attempt(s, 'REQ-1.1', true);
+    await sitIn(join(dir, 'tmp', 'results'));
+    await s.cleaner.round();
+    expect(existsSync(join(dir, 'tmp', 'results', 'trace.zip'))).toBe(true);
+    expect(s.why(join(dir, 'tmp'))).toBe('held open, or not known');
+  });
 });

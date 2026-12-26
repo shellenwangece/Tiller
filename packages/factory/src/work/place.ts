@@ -1,7 +1,7 @@
 // Where an agent works: the repository of its card, the branch it goes on with, and the folder.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { branchOf } from '../contract/names.ts';
+import { branchOf, LEFT_FILE } from '../contract/names.ts';
 import type { Log, RepoSettings, Settings } from '../contract/ports.ts';
 import type { Run } from '../effects/run.ts';
 import type { Refusal } from '../state/decide.ts';
@@ -86,7 +86,7 @@ export function siteOfBrief(d: Deps, env: string | undefined): { env?: string; s
 export function leftBy(d: Deps, card: string): string[] {
   const attempts = d.log.all('SELECT attempt FROM lease WHERE card = ? ORDER BY pos DESC', card).map((l) => String(l.attempt));
   return attempts.flatMap((a) => [join(d.home, 'evidence', a), join(d.home, 'attempts', a, 'tmp')]).filter((f) => existsSync(f))
-    .flatMap((dir) => readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && /\.(png|jpe?g|webp|pdf|md|txt|log|html|json)$/i.test(f.name)).map((f) => join(dir, f.name))).slice(0, 40);
+    .flatMap((dir) => readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile() && LEFT_FILE.test(f.name)).map((f) => join(dir, f.name))).slice(0, 40);
 }
 
 /**

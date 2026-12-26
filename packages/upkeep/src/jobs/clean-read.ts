@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { lstat, readdir, readFile, readlink, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
+import { LEFT_FILE } from '../../../factory/src/contract/names.ts';
 import type { Log, RepoSettings } from '../../../factory/src/contract/ports.ts';
 import type { Ran, Run } from '../../../factory/src/effects/run.ts';
 import { isSession, ruleOf, treeVerdict, under, type Branch, type Done, type Known, type Limits, type SessionFolder, type TempFolder, type TempName, type Tree } from './clean-rules.ts';
@@ -122,6 +123,14 @@ export async function tempFolder(path: string, names: TempName[], held: Held): P
   const children = dir && ruleOf(name, names) ? ((await quiet(() => readdir(path))) ?? 'unknown') : 'unknown';
   return { path, dir, own: st.uid === uid(), // a folder of ours that could not be listed counts as touched now
     touched: Math.max(st.mtimeMs, children !== 'unknown' ? await touchedIn(path, children) : dir && ruleOf(name, names) ? Date.now() : 0), held: held(path), alive: run !== null && alive(Number(run[1])), children };
+}
+/** What of an attempt's temporary folder can go: all but the files at its top that a later run reads; the folder itself when it holds none. */
+export async function attemptScraps(tmp: string): Promise<string[]> {
+  if (!(await quiet(() => lstat(tmp)))?.isDirectory()) return [];
+  const found = await quiet(() => readdir(tmp, { withFileTypes: true }));
+  if (!found) return [];
+  const scraps = found.filter((f) => !(f.isFile() && LEFT_FILE.test(f.name)));
+  return scraps.length === found.length ? [tmp] : scraps.map((f) => join(tmp, f.name));
 }
 export async function tempFolders(s: CleanSettings, held: Held): Promise<TempFolder[]> {
   const out: TempFolder[] = [];

@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- The cleaning removes the temporary folders of attempts that are over (REQ-374): it only looked in `/tmp` and `/dev/shm`, so `attempts/<id>/tmp` grew without end. The pictures, logs and notes at the top of such a folder stay for the next run of the card; a running attempt and one a process still works in keep everything.
 - No scheduled task hangs without anybody knowing (REQ-701). Each round, each source of the reading process and the build check of the pages has a limit, counted in the time Tiller ran. One that runs over it is let go, so that the next one runs, and `tiller-sick` names it with its last start and last success for half an hour. What hung cannot be ended from outside: should it wake, it goes on beside the newer one.
 - The cleaning ends a `vite`, `serve`, `sirv`, `live-server` or `browser-sync` preview also when a package manager's shim started it, and ends a waiting loop or watch script once the Claude Code session that started it no longer runs (REQ-546).
 - No alert waits for somebody without a sound: one that nobody took for 30 minutes (or whose ETA ran over by 30 minutes) now rings the phone once, besides standing in the person's queue. One place of Tiller failing three times in ten minutes lights `tiller-sick`. A lit `card-stuck` goes out when a worker with a living process or an agent of the coordinator takes the card; it stayed lit before. A lit `your-word-waiting` goes out when the card is sent to work or closed (REQ-362).
