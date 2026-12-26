@@ -9,7 +9,7 @@ import { ticketTitle } from '../format.ts';
 
 type T = (zh: string) => string;
 
-export const STAGE_WORD: Record<ReleaseStageKey, string> = { pr: '开 PR', pr_ci: 'PR 检查', merge: '合并', trigger: '触发部署', build: '云端构建', rocket: '上线' };
+export const STAGE_WORD: Record<ReleaseStageKey, string> = { pr: '开 PR', pr_ci: 'PR 检查', merge: '合并', trigger: '触发部署', build: '生产构建', rocket: '上线' };
 const STATE_WORD = { waiting: '等', running: '进行中', ok: '已过', failed: '失败' } as const;
 const CHECK_WORD = { verified: '全部已验收', ci: '这一版检查通过', passphrase: '口令已设', no_run: '没有在发的', new_content: '有新内容' } as const;
 const VERDICT_WORD = { ok: '已验收', not_verified: '还没验收', no_item: '不属于任何一项' } as const;

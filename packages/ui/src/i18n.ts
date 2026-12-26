@@ -774,7 +774,7 @@ const EN: Record<string, string> = {
   '合并到 dev': 'Merged to dev',
   '测试构建': 'Test build',
   '测试房': 'Test room',
-  '云端构建': 'Cloud build',
+  '生产构建': 'Production build',
   '发射': 'Launch',
   '分诊': 'Triage',
   '修复': 'Fix',

@@ -49,7 +49,7 @@ const LIVE = [...MERGED, build('production', 'c'), arrived('production', 'c')];
 const ACCEPTED = [...LIVE, lease('verify', 'v'), verdict(true), end('v')];
 
 test('the hotfix line goes to main and production first, and back into dev last', () => {
-  expect(hotfix.stations.map((s) => s.name)).toEqual(['分诊', '修复', 'PR · CI', '放行门', 'main', '云端构建', '发射', '生产', '验收', '合回 dev', '完成']);
+  expect(hotfix.stations.map((s) => s.name)).toEqual(['分诊', '修复', 'PR · CI', '放行门', 'main', '生产构建', '发射', '生产', '验收', '合回 dev', '完成']);
   // none of its steps is one of the release it would share with the main line
   expect(hotfix.stations.filter((s) => s.release)).toEqual([]);
 });

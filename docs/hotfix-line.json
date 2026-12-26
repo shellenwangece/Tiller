@@ -10,7 +10,7 @@
     { "id": "pr_ci", "kind": "review", "name": "PR · CI", "group": "在做" },
     { "id": "gate", "kind": "gate", "name": "放行门", "group": "放行" },
     { "id": "main", "kind": "main", "name": "main", "group": "发布" },
-    { "id": "cloud_build", "kind": "cloud", "name": "云端构建", "group": "发布" },
+    { "id": "cloud_build", "kind": "cloud", "name": "生产构建", "group": "发布" },
     { "id": "launch", "kind": "launch", "name": "发射", "group": "发布" },
     { "id": "production", "kind": "prod", "name": "生产", "group": "生产" },
     { "id": "verify", "kind": "accept", "name": "验收", "group": "验收" },
