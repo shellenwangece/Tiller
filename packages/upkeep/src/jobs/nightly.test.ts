@@ -59,7 +59,7 @@ describe('reading', () => {
     const got = await readNightly(ask, github([run(91)], { 91: { 'e2e-report/report.json': REPORT, 'e2e-report/meta.json': meta, 'testdb-report/report.json': { testResults: [] } } }, { 91: { 'DB tests': 'failure' } }));
     expect(got).toMatchObject([
       { ref: 'e2e:91', at: '2026-12-23T04:00:00.000Z', src: 'nightly:e2e:91', data: { sha: 'abcdef123456', full: true, crashed: false, passed: 2, skipped: 1, passed_tests: [T('passes')], failed: [{ test: T('breaks'), note: 'expected 1' }], flaky: [{ test: T('group > inner'), note: '' }] } },
-      { ref: 'db:91', data: { crashed: true, full: true } },
+      { ref: 'db:91', data: { crashed: true, full: true, sha: meta.sha } },
     ]);
     expect(existsSync(reports)).toBe(false);
   });

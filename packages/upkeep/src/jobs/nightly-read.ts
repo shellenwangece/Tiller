@@ -135,6 +135,8 @@ export async function readNightly(a: NightlyAsk, d: NightlyDeps): Promise<EventI
     };
 
     const found: EventIn[] = [];
+    // the database job checks out the branch the suite ran on, not the commit the workflow was started from
+    let tested = '';
     const e2e = await report(REPORTS.e2e);
     // the suite of the night that went down before it could leave a report is a result too
     if (e2e || (run.event === 'schedule' && BAD.includes(ended(JOBS.e2e)))) {
@@ -142,6 +144,7 @@ export async function readNightly(a: NightlyAsk, d: NightlyDeps): Promise<EventI
       const text = e2e && existsSync(join(e2e, 'report.json')) ? read(join(e2e, 'report.json')) : undefined;
       const crashed = meta.suiteCrashed === true || !text;
       const full = isFull(meta, run.event);
+      if (full) tested = String(meta.sha ?? '');
       // a part of the suite on a branch of somebody says nothing about the night
       if (full || meta.branch === a.branch) found.push(event('e2e', String(meta.finishedAt ?? run.updated_at ?? run.created_at), String(meta.sha ?? ''), { full, crashed, tests: crashed ? new Map() : playwright(text), ...(text?.stats ? { stats: text.stats as Json } : {}), ...(crashed ? { crash: firstLine(meta.notes, 200) || 'no report.json' } : {}) }));
     }
@@ -151,7 +154,7 @@ export async function readNightly(a: NightlyAsk, d: NightlyDeps): Promise<EventI
       const tests = vitest((db && read(join(db, 'report.json'))) || {});
       const named = [...tests.values()].some((r) => r.status === 'failed');
       const red = [...BAD, 'cancelled'].includes(job) && !named;
-      found.push(event('db', run.updated_at ?? run.created_at, '', { full: true, crashed: red, tests, ...(red ? { crash: 'no failing test is named, read the log of the job' } : {}) }));
+      found.push(event('db', run.updated_at ?? run.created_at, tested, { full: true, crashed: red, tests, ...(red ? { crash: 'no failing test is named, read the log of the job' } : {}) }));
     }
     // nothing to read in it: it is over all the same
     return found.length ? found : [event('none', run.updated_at ?? run.created_at, '', { full: false, crashed: false, tests: new Map() })];
