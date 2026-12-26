@@ -27,6 +27,8 @@ export const systemd = (run: Run, write = writeHere): Units => ({
     const properties = [
       `EnvironmentFile=${s.env_file}`, `UnsetEnvironment=${CLI_CREDENTIAL_ENV.join(' ')}`, `StandardInput=file:${s.stdin}`, `StandardOutput=append:${s.out}`, `StandardError=append:${s.err}`,
       `ExecStopPost=/bin/sh -c 'echo $EXIT_CODE $EXIT_STATUS > "$0"' ${s.exit}`, 'TimeoutStopSec=20',
+      // a script that starts itself for ever fails its own agent, not the whole machine
+      'TasksMax=4096',
     ];
     // systemd would put the value of a $NAME into the command line, where everybody can read it
     const args = ['--user', '--quiet', '--collect', '--expand-environment=no', '--service-type=exec', `--unit=${s.unit}`, `--working-directory=${s.cwd}`, ...properties.flatMap((p) => ['--property', p]), '--', '/usr/bin/env', ...s.argv];
