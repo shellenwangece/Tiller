@@ -256,13 +256,16 @@ export class Workers implements Attempts {
     const wanted = log.latest('setting', { ref: `tool:${card}` })?.data.value;
     const tool = byScript ? { id: SCRIPT, model: undefined } : [...settings.tools].sort((a, b) => Number(b.id === wanted) - Number(a.id === wanted)).find((t) => busy.filter((l) => l.tool === t.id).length < t.at_once);
     if (!tool) return { code: 'tool_full', step: 'every tool has as many sessions as it may have' };
+    // the card may name its own model, else it is the one of the tool
+    const own = log.one(`SELECT value FROM field WHERE card = ? AND name = 'model'`, card)?.value;
+    const model = !byScript && own ? String(own) : tool.model;
     const unit = `tiller-${settings.factory}-${attempt}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
     // looked at and taken in one step: whoever comes second finds the card gone from the queue
     let got: boolean;
     try {
       got = log.alone(() => {
         if (!this.queued(card, role) || log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card)) return false;
-        return log.append({ kind: 'lease', card, ref: attempt, data: { role, by: 'tiller', repo: p.repo.id, worktree: path, tool: tool.id, unit, ...(p.branch ? { branch: p.branch } : {}), ...(tool.model ? { model: tool.model } : {}), ...(host ? { machine: host.id } : {}) } }) > 0;
+        return log.append({ kind: 'lease', card, ref: attempt, data: { role, by: 'tiller', repo: p.repo.id, worktree: path, tool: tool.id, unit, ...(p.branch ? { branch: p.branch } : {}), ...(model ? { model } : {}), ...(host ? { machine: host.id } : {}) } }) > 0;
       });
     } catch (e) {
       // a lease that is not on the disk is none: nothing was stored, and it is no try

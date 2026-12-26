@@ -1,6 +1,7 @@
 // What a person or the coordinator does to a card or a goal: new, changed, sent back, dropped, waiting, put in order. Each
 // is one or a few events in one step. There is no command that sets a state: a state follows from the events.
 import { calendarWait, splitVerify } from '@tiller/protocol';
+import { fullModel } from '../work/claude.ts';
 import type { CardRow } from '../contract/states.ts';
 import type { EventIn } from '../contract/events.ts';
 import type { Answer, Attempts, Caller, Clock, Log, Settings } from '../contract/ports.ts';
@@ -42,7 +43,7 @@ function goalsOf(log: Log): Goal[] {
   return rows.map((r) => ({ key: String(r.key), rank: Number(r.rank ?? 0), title: String(r.title ?? ''), archived: Number(r.archived ?? 0) === 1 })).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9) || (a.key < b.key ? -1 : 1));
 }
 
-const FIELDS = ['priority', 'goal', 'labels', 'depends_on', 'deploy', 'repo', 'hold'] as const;
+const FIELDS = ['priority', 'goal', 'labels', 'depends_on', 'deploy', 'repo', 'hold', 'model'] as const;
 type Write = { name: (typeof FIELDS)[number] | 'verify'; value: string | string[] | null };
 /** A Verify line is something to check today: one that waits for days to pass is not taken. */
 function waits(verify: string): Answer | undefined {
@@ -87,6 +88,13 @@ function fields(log: Log, s: Settings, b: Body, who: Caller, on?: string): Write
     // an empty variable of a shell must not release a card, and these words would hold nothing
     if (['', '0', 'false'].includes(why)) return bad(`hold '${why}' says nothing: say why no builder may start on it, or none to release it`);
     out.push({ name: 'hold', value: why === 'none' ? null : why });
+  }
+  if (b.model !== undefined) {
+    const model = typeof b.model === 'string' ? b.model.trim() : '';
+    if (model !== 'none' && !fullModel(model)) return bad('model is a full name like claude-opus-5-6, or none for the model of the tool');
+    // what a card costs is not the choice of the one who works on it
+    if (who.token) return no(409, 'no_right', 'an agent does not choose the model of a card');
+    if (model !== 'none' || (on && field(log, on, 'model'))) out.push({ name: 'model', value: model === 'none' ? null : model });
   }
   if (b.repo !== undefined) {
     const hit = s.repos.find((r) => typeof b.repo === 'string' && [r.id, ...r.aliases].some((x) => x.toLowerCase() === (b.repo as string).trim().toLowerCase()));

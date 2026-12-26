@@ -1,3 +1,4 @@
+// why-long: one stand-in factory, and every way a build run starts and ends is told against it
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -351,6 +352,17 @@ describe('what goes wrong with a worker', () => {
     s.card('A-1', 'tool');
     await s.until('stopped', () => s.leases('A-1')[0] === 'A-1.1 build nothing');
     expect(s.faults[0]).toMatch(/A-1.1 runs on claude-opus-5-6, not on claude-opus-5-5/);
+  });
+
+  test('a card that names its model: its worker is started on that one, not on the model of the tool', slow, async () => {
+    await open();
+    s.settings.tools[0] = { ...(s.settings.tools[0] as (typeof s.settings.tools)[0]), model: 'claude-opus-5-5' };
+    s.plan('build', BUILD);
+    s.card('A-1', 'tool');
+    s.log.append({ kind: 'field', card: 'A-1', ref: 'model', data: { value: 'claude-opus-5-6', by: 'coordinator' } });
+    await s.until('built', () => s.state('A-1') === 'to_merge');
+    expect(s.log.events('lease')[0]?.data.model).toBe('claude-opus-5-6');
+    expect(s.faults).toEqual([]);
   });
 
   test('BLOCKED or no commit: its words go to the coordinator; his answer starts the next one, who gets it', slow, async () => {

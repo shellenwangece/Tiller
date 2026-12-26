@@ -207,6 +207,16 @@ describe('cards', () => {
   });
 });
 
+test('a card takes a model by its full name; none gives it back to the tool; no worker chooses', async () => {
+  const card = await newCard({ model: 'claude-opus-5-6' });
+  const said = (): unknown => t.env.log.one(`SELECT value FROM field WHERE card = ? AND name = 'model'`, card)?.value;
+  expect(said()).toBe('claude-opus-5-6');
+  expect(await cli('drive/edit_item', { item: card, model: 'opus' })).toMatchObject({ status: 422 });
+  expect(await cardCommands({ log: t.env.log } as never)['drive/edit_item']({ item: card, model: 'claude-fable-5-2' }, { by: 'attempt', from: 'cli', token: 'A-1.1.token' })).toMatchObject({ status: 409, body: { code: 'no_right' } });
+  await cli('drive/edit_item', { item: card, model: 'none' });
+  expect(said() || null).toBe(null);
+});
+
 test('goals: a new one comes last or first, an order moves only what changed place', async () => {
   const goal = async (title: string, more = {}) => String((await cli('drive/goal_new', { title, done_when: 'x', ...more })).body.goal);
   const order = (): string[] => t.env.log.all(`SELECT card FROM field WHERE name = 'rank' ORDER BY cast(value AS INTEGER)`).map((r) => String(r.card));
