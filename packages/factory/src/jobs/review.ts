@@ -117,7 +117,12 @@ export class Reviews {
     const text = existsSync(report) ? readFileSync(report, 'utf8') : '';
     const first = text.split(/\r?\n/)[0]?.trim();
     if (!open) return this.end(pull, head, 'dropped');
-    if (first === `write-time review: NOT OK ${head}`) return this.end(pull, head, 'not_ok', { report });
+    // on the pull request a refusal sends the card back to a builder by itself; without the record nobody would take it up
+    if (first === `write-time review: NOT OK ${head}`) {
+      const said = await effects.ask('pr.comment', `pr.comment:${pull}:${head}`, { ref: pull, body: text.slice(0, COMMENT_CHARS) });
+      if (said.phase === 'unsure') return;
+      return this.end(pull, head, 'not_ok', { report, ...(said.phase === 'done' ? {} : { why: `the record was not written: ${String(said.result.error ?? said.phase)}` }) });
+    }
     if (e?.how !== 'exited' || e.code !== '0' || first !== `write-time review: OK ${head}`) {
       return this.end(pull, head, 'failed', { why: !e ? 'it stopped with the machine' : e.code !== '0' ? `codex ${e.how} with ${e.code}, see ${files.file('err')}` : 'its answer has no verdict for this commit', ...(text ? { report } : {}) });
     }

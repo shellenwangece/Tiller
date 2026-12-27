@@ -90,7 +90,6 @@ describe('the review Tiller starts itself', () => {
   });
 
   test.each([
-    ['a refusal', `write-time review: NOT OK ${sha('1')}`, 0, 'says NOT OK'],
     ['an answer about another commit', `write-time review: OK ${sha('2')}`, 0, 'failed'],
     ['a Codex that failed', `write-time review: OK ${sha('1')}`, 1, 'failed'],
   ])('%s is the coordinator\'s, and nothing is written on the pull request', async (_, first, code, told) => {
@@ -102,6 +101,17 @@ describe('the review Tiller starts itself', () => {
     await s.reviews.round();
     expect([s.hub.comments, s.hub.units.length, s.rows()]).toEqual([[], 1, [expect.stringContaining(told)]]);
     expect(s.log.events('review')).toEqual([]);
+  });
+
+  test('a refusal is written on the pull request too, so that a builder takes it up, and the coordinator is told', async () => {
+    const s = stand();
+    s.put(s.pull(1));
+    await s.reviews.round();
+    s.answers(`write-time review: NOT OK ${sha('1')}`);
+    await s.reviews.round();
+    await s.reviews.round();
+    expect(s.hub.comments).toEqual([`#1 write-time review: NOT OK ${sha('1')}\n\nwhat was run`]);
+    expect([s.hub.units.length, s.rows()]).toEqual([1, [expect.stringContaining('says NOT OK')]]);
   });
 
   test('what cannot start, run to an end or be written down is the coordinator\'s', async () => {
