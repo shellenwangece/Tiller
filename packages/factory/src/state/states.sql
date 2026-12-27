@@ -223,11 +223,12 @@ CREATE TEMP VIEW label AS
   -- until its time; one that names no time, card or person (a pull request, a run, a deploy) until somebody or waitsThatEnd ends it
   UNION ALL SELECT w.card, 'not_before', coalesce(w.until, w.check_at, '') FROM wait w WHERE w.kind = 'wait'
     AND (w.until > now() OR w.until IS NULL AND w.person IS NULL AND coalesce(json_array_length(w.cards), 0) = 0)
-  -- the coordinator's wait is over once they name the cards to wait for: when those are done the card goes on by itself
+  -- the coordinator's wait is over once they name the cards to wait for: when those are done the card goes on by itself.
+  -- Code that is merged is there to build on: nobody waits for that card's deploy or verdict (a hold says so where it must)
   UNION ALL SELECT w.card, 'waits_for_person', w.person FROM wait w WHERE w.kind = 'wait' AND w.person IS NOT NULL
     AND NOT (w.person = 'coordinator' AND EXISTS (SELECT 1 FROM field f WHERE f.card = w.card AND f.name = 'depends_on' AND f.pos > w.pos AND f.value NOT IN ('', '[]')))
-  UNION ALL SELECT w.card, 'after', o.card FROM wait w, json_each(w.cards) d JOIN card o ON o.card = d.value WHERE w.kind = 'wait' AND o.state NOT IN ('done', 'to_release', 'dropped')
-  UNION ALL SELECT f.card, 'after', o.card FROM field f, json_each(iif(json_valid(f.value), f.value, '[]')) d JOIN card o ON o.card = d.value WHERE f.name = 'depends_on' AND o.state NOT IN ('done', 'to_release', 'dropped')
+  UNION ALL SELECT w.card, 'after', o.card FROM wait w, json_each(w.cards) d JOIN card o ON o.card = d.value WHERE w.kind = 'wait' AND o.state NOT IN ('done', 'to_release', 'dropped') AND NOT (o.state = 'to_verify' AND EXISTS (SELECT 1 FROM now_merge m WHERE m.card = o.card AND m.now))
+  UNION ALL SELECT f.card, 'after', o.card FROM field f, json_each(iif(json_valid(f.value), f.value, '[]')) d JOIN card o ON o.card = d.value WHERE f.name = 'depends_on' AND o.state NOT IN ('done', 'to_release', 'dropped') AND NOT (o.state = 'to_verify' AND EXISTS (SELECT 1 FROM now_merge m WHERE m.card = o.card AND m.now))
   UNION ALL SELECT card, 'on_hold', value FROM now_hold
   -- facts of one moment that contradict each other: nobody starts until a newer one says which it is
   UNION ALL SELECT card, 'facts_conflict', 'hold' FROM now_hold WHERE disputed
