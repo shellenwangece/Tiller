@@ -110,7 +110,7 @@ export function queueFor(log: Log, s: Settings, now: string, f: QueueFacts = {})
   const rest = f.rest_ms ?? REST_MS;
   const ended = new Map(log.all(`SELECT l.card, max(l.end_at) AS at FROM lease l JOIN event e ON e.pos = l.end_pos WHERE coalesce(e.data ->> 'why', '') <> ? GROUP BY l.card`, NEVER_STARTED).map((r) => [r.card, Date.parse(String(r.at))]));
   const only = s.drive.only;
-  return log.all('SELECT card, role FROM queue').map((q) => {
+  return log.kept('SELECT card, role FROM queue').map((q) => {
     const [card, role] = [String(q.card), q.role as Role];
     // an end that lies ahead was stored before the clock was set back: it holds nobody
     const end = ended.get(card) ?? 0;

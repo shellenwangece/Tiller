@@ -114,9 +114,10 @@ export function inboxRows(log: Log): InboxRow[] {
     rest.push({ id: `hold:${h.card}:${String(h.pos).slice(0, 24)}`, kind: 'wait', item: String(h.card), reason: 'wait-due', text: `${h.card}: it is still on hold (${quoted(h.value)}), older than the last answer or merge on it, and nobody starts: release it, or say again why it stays on hold`, since: String(h.at), answer: ['card', 'change', String(h.card), '--hold', 'none'], or: ['card', 'change', String(h.card), '--hold', 'WHY IT STAYS ON HOLD'] });
   }
   // a wait that is over, on a card no machine takes on by itself
+  const queued = new Set(log.kept('SELECT card, role FROM queue').map((q) => q.card));
   for (const w of log.all(`SELECT w.card, w.until, w.check_at, w.note, w.pos FROM wait w JOIN card c ON c.card = w.card WHERE w.kind = 'wait' AND coalesce(w.until, w.check_at) <= now() AND c.state IN ('to_start', 'to_verify', 'to_merge')
-      AND w.card NOT IN (SELECT card FROM queue) AND NOT EXISTS (SELECT 1 FROM lease l WHERE l.card = w.card AND l.end_pos IS NULL) AND NOT EXISTS (SELECT 1 FROM label l WHERE l.card = w.card AND l.label IN ('asked_you', 'answered', 'refused', 'stuck'))`)) {
-    if (held.some((h) => h.card === w.card)) continue;
+      AND NOT EXISTS (SELECT 1 FROM lease l WHERE l.card = w.card AND l.end_pos IS NULL) AND NOT EXISTS (SELECT 1 FROM label l WHERE l.card = w.card AND l.label IN ('asked_you', 'answered', 'refused', 'stuck'))`)) {
+    if (queued.has(w.card) || held.some((h) => h.card === w.card)) continue;
     rest.push({ id: `wait:${w.card}:${String(w.pos).slice(0, 24)}`, kind: 'wait', item: String(w.card), reason: 'wait-due', text: `${w.card}: ${w.until ? 'the time it waited for is there, and nothing goes on by itself' : 'what it waits for is still not there, and until then nobody starts'}${w.note ? `. Note: ${quoted(w.note)}` : ''}`, since: String(w.until ?? w.check_at), answer: ['wait', 'clear', String(w.card), ...NOTE] });
   }
   for (const p of log.all(`SELECT p.ref, p.repo, p.head, p.state, p.held, p.at, p.cards, (SELECT data ->> 'title' FROM event e WHERE e.pos = p.pos) AS title FROM pull p WHERE p.ref LIKE '%#%' AND p.state IN ('open', 'draft') AND (p.held <> '[]' OR p.state = 'draft') AND ${SETTLED} 'pr:' || p.ref || ':' || p.at)`)) {

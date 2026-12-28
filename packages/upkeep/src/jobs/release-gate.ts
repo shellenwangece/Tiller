@@ -34,21 +34,28 @@ export const buildsOf = (log: Log, env: string): Build[] =>
 
 export const titleOf = (log: Log, card: string): string => String(log.one(`SELECT value FROM field WHERE card = ? AND name = 'title'`, card)?.value ?? card);
 
-/** Whose each commit is: the cards of the pull request that brought it, an `Item:` line, or a person who accepted it by name. */
-function attribute(log: Log, commits: Commit[], question: string): Change[] {
+/** What `attribute` reads of the log, once for all builds: `card_pull` and `pull` are worked out whole at every look, so not one look per commit. */
+function known(log: Log, question: string) {
   const state = new Map(log.all('SELECT card, state FROM card').map((c) => [String(c.card), String(c.state)]));
-  const accepted = (card: string): boolean => ['done', 'to_release'].includes(state.get(card) ?? '');
   const pulls = new Map(log.all(`SELECT p.merge_sha, p.ref, e.data ->> 'title' AS title FROM pull p JOIN event e ON e.pos = p.pos WHERE p.state = 'merged' AND p.merge_sha IS NOT NULL`).map((p) => [String(p.merge_sha), { ref: String(p.ref), title: String(p.title ?? '') }]));
+  const cardsOf = new Map<string, string[]>();
+  for (const r of log.all('SELECT ref, card FROM card_pull ORDER BY card')) cardsOf.set(String(r.ref), [...(cardsOf.get(String(r.ref)) ?? []), String(r.card)]);
+  const byName = new Map(log.events('answer').filter((a) => a.ref.startsWith(`${question}:change:`)).map((a) => [a.data.text, a.data.by]));
+  return { state, pulls, cardsOf, byName };
+}
+
+/** Whose each commit is: the cards of the pull request that brought it, an `Item:` line, or a person who accepted it by name. */
+function attribute({ state, pulls, cardsOf, byName }: ReturnType<typeof known>, commits: Commit[]): Change[] {
+  const accepted = (card: string): boolean => ['done', 'to_release'].includes(state.get(card) ?? '');
   const via = new Map<string, { ref: string; title: string }>();
   for (const c of commits) {
     const pull = pulls.get(c.sha);
     if (pull) for (const x of [c.sha, ...c.side.filter((s) => !pulls.has(s) && !via.has(s))]) via.set(x, pull);
   }
-  const byName = new Map(log.events('answer').filter((a) => a.ref.startsWith(`${question}:change:`)).map((a) => [a.data.text, a.data.by]));
   return commits.map((c) => {
     const pull = via.get(c.sha);
     const title = pull?.title || c.title;
-    const all = pull ? log.all('SELECT card FROM card_pull WHERE ref = ? ORDER BY card', pull.ref).map((r) => String(r.card)).filter((k) => state.has(k)) : [];
+    const all = pull ? (cardsOf.get(pull.ref) ?? []).filter((k) => state.has(k)) : [];
     // a card that was dropped is out as long as another one carries the change; all the others must be accepted
     const open = all.filter((k) => state.get(k) !== 'dropped');
     const cards = open.length ? open : all.length ? all : c.items.filter((k) => state.has(k)).slice(0, 1);
@@ -70,17 +77,22 @@ function guessed(log: Log, t: Target, sha: string): Commit[] {
 export async function propose(log: Log, history: History, t: Target, question: string): Promise<Proposal> {
   const base = buildsOf(log, t.env)[0];
   const builds = buildsOf(log, t.from);
-  const batches: Batch[] = [];
+  const found: (Build & { range: Range })[] = [];
   let old = 0;
   for (const b of base ? builds : []) {
     const range = await history.range((base as Build).sha, b.sha);
     // builds from before the last release bring nothing; a few of them in a row, and there is nothing further back
     if (range.ok && !range.commits.length && ++old >= 3) break;
     if (range.ok && !range.commits.length) continue;
-    const changes = attribute(log, range.ok ? range.commits : guessed(log, t, b.sha), question);
-    batches.push({ ...b, range, changes, items: [...new Set(changes.flatMap((c) => (typeof c.attributed_to === 'object' && 'item' in c.attributed_to && c.approved ? [c.attributed_to.item] : [])))].sort() });
-    if (batches.length >= BATCHES) break;
+    found.push({ ...b, range });
+    if (found.length >= BATCHES) break;
   }
+  // after git, in one go: all builds are judged by the log as it is at one moment
+  const facts = found.length ? known(log, question) : undefined;
+  const batches: Batch[] = found.map((b) => {
+    const changes = attribute(facts as ReturnType<typeof known>, b.range.ok ? b.range.commits : guessed(log, t, b.sha));
+    return { ...b, changes, items: [...new Set(changes.flatMap((c) => (typeof c.attributed_to === 'object' && 'item' in c.attributed_to && c.approved ? [c.attributed_to.item] : [])))].sort() };
+  });
   const clean = batches.find((b) => b.range.ok && b.changes.every((c) => c.approved));
   const pick = clean ?? batches[0];
   return { ...(base ? { base } : {}), batches, ...(pick ? { pick } : {}), builds: builds.length };

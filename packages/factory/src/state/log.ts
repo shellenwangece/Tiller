@@ -77,6 +77,9 @@ export class EventLog implements Log {
   /** Cards with an event of their own since `card` was made; undefined: judge all of them. */
   private touched: Set<string> | undefined;
   private stale = true;
+  /** Goes up with every event stored here or taken back: what `kept` holds is of one of these. */
+  private version = 0;
+  private readonly held = new Map<string, { of: string; rows: Row[] }>();
   /** Why the last write failed; undefined: it did not. */
   private failed: string | undefined;
   private probeTimer: ReturnType<typeof setInterval> | undefined;
@@ -141,6 +144,7 @@ export class EventLog implements Log {
         if (OF_CARD.has(kind as Kind)) this.touched?.add(card);
         if (OF_CARD.has(kind as Kind) || OF_COPY.has(kind as Kind)) this.stale = true;
         this.fresh.add(kind as Kind);
+        this.version++;
       }
     });
   }
@@ -177,6 +181,7 @@ export class EventLog implements Log {
         if (OF_CARD.has(e.kind)) this.touched?.add(card);
         if (OF_CARD.has(e.kind) || OF_COPY.has(e.kind)) this.stale = true;
         this.fresh.add(e.kind);
+        this.version++;
       }
       return n;
     });
@@ -220,6 +225,7 @@ export class EventLog implements Log {
     const cards = (): Map<string, Row> => new Map(this.all('SELECT * FROM card').map((r) => [String(r.card), r]));
     const was = cards();
     [this.stale, this.touched] = [true, undefined];
+    this.version++;
     const is = cards();
     return [...new Set([...was.keys(), ...is.keys()])].flatMap((card) => {
       const [a, b] = [was.get(card), is.get(card)];
@@ -231,6 +237,20 @@ export class EventLog implements Log {
   all(query: string, ...values: SQLInputValue[]): Row[] {
     this.refresh(query);
     return this.db.prepare(query).all(...values) as Row[];
+  }
+
+  /**
+   * As `all`, worked out once for all who ask while nothing was stored and within one second (`now()` stands in these views).
+   * For `queue` and `label`: tens of milliseconds each, and many pages, rounds and files read them after one event. The rows
+   * are shared: do not write into them.
+   */
+  kept(query: string): readonly Row[] {
+    const of = `${this.version} ${this.due().slice(0, 19)}`;
+    const had = this.held.get(query);
+    if (had?.of === of) return had.rows;
+    const rows = this.all(query);
+    this.held.set(query, { of, rows });
+    return rows;
   }
 
   /** As `all`, one row at a time: for what reads much of the history, which then is never in memory at once. Write nothing on the way. */
@@ -299,6 +319,7 @@ export class EventLog implements Log {
         this.depth--;
         this.fresh.clear();
         [this.stale, this.touched] = [true, undefined];
+        this.version++;
         // after some errors (a full disk) SQLite has rolled back already
         if (this.db.isTransaction) this.db.exec('ROLLBACK');
       }

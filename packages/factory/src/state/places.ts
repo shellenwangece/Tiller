@@ -71,11 +71,11 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
     fields.set(String(f.card), mine);
   }
   const labels = new Map<string, Map<string, string[]>>();
-  for (const l of log.all('SELECT card, label, about FROM label')) {
+  for (const l of log.kept('SELECT card, label, about FROM label')) {
     const mine = labels.get(String(l.card)) ?? new Map<string, string[]>();
     labels.set(String(l.card), mine.set(String(l.label), [...(mine.get(String(l.label)) ?? []), String(l.about ?? '')]));
   }
-  const queue = new Map(log.all('SELECT card, role FROM queue').map((q, i) => [String(q.card), { place: i + 1, role: String(q.role) }]));
+  const queue = new Map(log.kept('SELECT card, role FROM queue').map((q, i) => [String(q.card), { place: i + 1, role: String(q.role) }]));
   const pulls = new Map<string, { local: boolean; held: boolean }>();
   for (const p of log.all(`SELECT p.card, p.held, s.local FROM now_pull p LEFT JOIN repo s ON s.repo = p.repo WHERE p.state IN ('open', 'draft')`)) pulls.set(String(p.card), { local: !!p.local, held: p.held !== '[]' });
 

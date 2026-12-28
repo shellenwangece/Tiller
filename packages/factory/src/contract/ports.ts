@@ -25,6 +25,8 @@ export interface Log {
   /** Stores it only when the last event of this kind, card and ref says something else. */
   appendIfNew(event: EventIn): boolean;
   all(sql: string, ...values: SQLInputValue[]): Row[];
+  /** As `all` for a view that is dear and asked often: the same rows until an event is stored or a second is over. */
+  kept(sql: string): readonly Row[];
   /** As `all`, one row at a time, for what reads much of the history. */
   each(sql: string, ...values: SQLInputValue[]): Iterable<Row>;
   one(sql: string, ...values: SQLInputValue[]): Row | undefined;

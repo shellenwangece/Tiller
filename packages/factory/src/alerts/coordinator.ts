@@ -48,7 +48,7 @@ export const parked = (log: Log, card: string): boolean => !!log.one(`SELECT 1 A
 export function trackCoordinator(cards: Cards): void {
   const { log } = cards;
   const labels = new Map<string, { label: string; about: string }[]>();
-  for (const l of log.all('SELECT card, label, about FROM label')) labels.set(String(l.card), [...(labels.get(String(l.card)) ?? []), { label: String(l.label), about: String(l.about) }]);
+  for (const l of log.kept('SELECT card, label, about FROM label')) labels.set(String(l.card), [...(labels.get(String(l.card)) ?? []), { label: String(l.label), about: String(l.about) }]);
   const open = new Map(coordinatorWaits(log).map((w) => [w.card, w]));
   const mark = (card: string, ok: boolean, value: Record<string, unknown>): void => void log.append({ kind: 'reading', ref: `${REF}${card}`, data: { ok, value } });
   // in work is not done: the wait goes on, with its time, until the card itself moves

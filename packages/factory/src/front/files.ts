@@ -19,7 +19,7 @@ export class Files {
 
   private labels(): Map<string, Map<string, string>> {
     const out = new Map<string, Map<string, string>>();
-    for (const l of this.d.log.all('SELECT card, label, about FROM label')) out.set(String(l.card), (out.get(String(l.card)) ?? new Map<string, string>()).set(String(l.label), String(l.about ?? '')));
+    for (const l of this.d.log.kept('SELECT card, label, about FROM label')) out.set(String(l.card), (out.get(String(l.card)) ?? new Map<string, string>()).set(String(l.label), String(l.about ?? '')));
     return out;
   }
   private open(): CardRow[] {

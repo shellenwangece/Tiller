@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS event (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS event_card ON event (card, kind, pos);
 CREATE INDEX IF NOT EXISTS event_kind ON event (kind, ref, pos);
+-- What the views ask of one kind and ref for one card. Without it each look reads every event of that kind and ref (all `hold`
+-- words, all `title` fields), and the copies of states.sql took seconds.
+CREATE INDEX IF NOT EXISTS event_ref_card ON event (kind, ref, card, at, pos);
 CREATE TRIGGER IF NOT EXISTS event_no_update BEFORE UPDATE ON event
 BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS event_no_delete BEFORE DELETE ON event

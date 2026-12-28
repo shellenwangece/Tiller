@@ -186,7 +186,7 @@ function itemsOf(log: Log, board: Dispatcher): Dispatch['items'] {
   const can = new Set(startable(board).map((n) => n.card));
   const queue = new Map(board.next().map((n) => [n.card, n]));
   const labels = new Map<string, { label: string; about: string }[]>();
-  for (const l of log.all('SELECT card, label, about FROM label')) labels.set(String(l.card), [...(labels.get(String(l.card)) ?? []), { label: String(l.label), about: String(l.about) }]);
+  for (const l of log.kept('SELECT card, label, about FROM label')) labels.set(String(l.card), [...(labels.get(String(l.card)) ?? []), { label: String(l.label), about: String(l.about) }]);
   const risk = new Map(log.all(`SELECT card, value FROM field WHERE name = 'labels'`).map((f) => [f.card, RISKS.find((r) => String(f.value).includes(`"${r}`))]));
   const out: Dispatch['items'] = {};
   for (const c of log.all(`SELECT card, state FROM card WHERE state NOT IN ('done', 'dropped')`)) {
