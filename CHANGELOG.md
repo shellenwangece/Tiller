@@ -4,7 +4,7 @@
 
 ### Added
 
-- With the automatic review on, Tiller also tries a change of money on an empty shop itself, and starts both as soon as the pull request is open, beside the checks (REQ-815, docs/merging.md). A refusal of either sends the card back to a builder with the findings.
+- With the automatic review on, Tiller also tries a change of money on an empty shop itself, and starts both as soon as the pull request is open, beside the checks (REQ-815, docs/merging.md). A refusal of either goes back with the findings to the worker who wrote the change, in the same session where it can be resumed.
 - Coordinator turns are back (REQ-801): off by default; `front.coordinator` in settings.json switches them on (docs/coordinator.md).
 
 ### Removed

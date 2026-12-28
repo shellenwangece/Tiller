@@ -9,6 +9,7 @@ import type { Doer, Env, Observer, RepoSettings, Settings } from '../contract/po
 import type { GithubWrites } from '../effects/github.ts';
 import { asWork } from '../effects/model-gate.ts';
 import { must, type Run } from '../effects/run.ts';
+import { scrub } from '../effects/scrub.ts';
 import { dropReviewTree, reviewTree } from '../effects/tree.ts';
 import { endOf, pathOf, type Units } from '../effects/units.ts';
 import { REVIEW_BRIEF, SHOP_BRIEF } from '../outside/overhead.ts';
@@ -23,6 +24,8 @@ type Running = { kind: Kind; pull: string; head: string; at: string };
 const PREPARE_MS = 10 * 60_000;
 /** GitHub takes no longer comment. */
 const COMMENT_CHARS = 60_000;
+/** An event holds 20,000 characters. */
+const TOLD_CHARS = 15_000;
 
 const RULES = 'NOT OK only when a normal user doing normal daily work would hit it (wrong money, money seen or data changed by someone who may not, lost data, a broken main flow), or for a migration that could damage real data. Anything else is a one-line note.';
 const HANDS_OFF = 'Do not commit, push, comment or label anything. Read no secret files beyond what local tests load. Stop everything you start.';
@@ -146,6 +149,7 @@ export class Reviews {
     if (first === KINDS[kind].refusal(head)) {
       const said = await comment();
       if (said.phase === 'unsure') return;
+      if (said.phase === 'done') this.tellWorker(kind, pull, head, text);
       return this.end(kind, pull, head, 'not_ok', { report, ...(said.phase === 'done' ? {} : { why: `the record was not written: ${String(said.result.error ?? said.phase)}` }) });
     }
     if (e?.how !== 'exited' || e.code !== '0' || first !== KINDS[kind].pass(head)) {
@@ -155,6 +159,16 @@ export class Reviews {
     if (r.phase === 'unsure') return;
     if (r.phase !== 'done') return this.end(kind, pull, head, 'failed', { why: `it passed, but the record was not written: ${String(r.result.error ?? r.phase)}`, report });
     return this.end(kind, pull, head, 'passed', { report });
+  }
+
+  /**
+   * A worker still on the card gets the refusal in its own session, when it ends its turn (work/attempts.ts). One that has
+   * handed over is gone on with by the start of the next build.
+   */
+  private tellWorker(kind: Kind, pull: string, head: string, report: string): void {
+    const on = this.d.log.all(`SELECT DISTINCT l.card FROM card_pull p JOIN lease l ON l.card = p.card WHERE p.ref = ? AND l.role = 'build' AND l.end_pos IS NULL`, pull);
+    const words = scrub(`${pull} was refused. Mend it on the branch, commit and push. It said:\n${report.slice(0, TOLD_CHARS)}`).text;
+    for (const l of on) this.d.log.append({ kind: 'told', card: String(l.card), ref: readingOf(kind, pull, head), data: { by: 'tiller', text: words } });
   }
 
   /** The worktree goes, the files stay. */

@@ -113,6 +113,16 @@ describe('the review Tiller starts itself', () => {
     expect([s.hub.units.length, s.rows()]).toEqual([1, [expect.stringContaining('says NOT OK')]]);
   });
 
+  test('a worker still on the card is told what a refusal found', async () => {
+    const s = stand();
+    s.put({ kind: 'lease', card: 'A-1', ref: 'A-1.1', data: { role: 'build', by: 'tiller' } }, s.pull(1));
+    await s.reviews.round();
+    s.answers(`write-time review: NOT OK ${sha('1')}`);
+    await s.reviews.round();
+    await s.reviews.round();
+    expect(s.log.events('told', { card: 'A-1' }).map((t) => t.data.text)).toEqual([expect.stringMatching(/me\/web#1 was refused[\s\S]*NOT OK[\s\S]*what was run/)]);
+  });
+
   test('what cannot start, run to an end or be written down is the coordinator\'s', async () => {
     const no = stand();
     no.hub.fetchFails = true;

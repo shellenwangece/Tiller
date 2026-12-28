@@ -67,8 +67,10 @@ itself is fetched, never one of a fork. A head is reviewed once.
 
 - Passed: the answer is written as a comment on the pull request, with the login of `gh`, which has to be one of
   `review_logins`. The merging takes it from there.
-- `NOT OK`: written on the pull request the same way. The card goes back to a builder, who is told what was found. The
-  coordinator gets the `pr-held` row too, with the path of the report.
+- `NOT OK`: written on the pull request the same way, and what was found goes back to the worker who wrote it. One still on
+  the card gets it in its session when it ends its turn. After a hand-over, the next build goes on with that session
+  (`claude --resume`) when tool, worktree and machine are the same; else, or when that run ends with nothing, a new session
+  reads it in its brief. The coordinator gets the `pr-held` row too, with the path of the report.
 - An answer without a verdict, a run that failed or took too long, a comment that was not written: nothing is written and
   nothing is merged. The coordinator gets the row. After `NOT OK` or a failed run the card stands under 待协调, until a new
   head or a record that passes.

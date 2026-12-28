@@ -260,6 +260,8 @@ export class Workers implements Attempts {
     const own = log.one(`SELECT value FROM field WHERE card = ? AND name = 'model'`, card)?.value;
     const model = !byScript && own ? String(own) : tool.model;
     const unit = `tiller-${settings.factory}-${attempt}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    // looked for before the lease: afterwards the newest build of the card is this one
+    const session = role === 'build' ? this.refusedSession(card, { tool: tool.id, worktree: path, machine: host?.id ?? null }) : undefined;
     // looked at and taken in one step: whoever comes second finds the card gone from the queue
     let got: boolean;
     try {
@@ -305,11 +307,25 @@ export class Workers implements Attempts {
     }
     const words = role === 'build' ? untold(log, card) : [];
     writeFileSync(f.brief, brief(log, { card, role, repo: p.repo, worktree: path, temp: there ? join(there.dir(attempt), 'tmp') : f.temp, merges: p.merges, ...(p.branch ? { branch: p.branch } : {}), ...siteOfBrief(this.d, p.env), ...(role === 'verify' ? { files: leftBy(this.d, card), vars: varsOf(this.d.settings) } : {}) }), { mode: 0o600 });
-    const r = await effects.ask('agent.start', `${attempt}:start`, { attempt, role }, card);
+    const r = await effects.ask('agent.start', `${attempt}:start`, { attempt, role, ...(session ? { session } : {}) }, card);
     // over there it may run although no answer came: the lease stays while that is not ruled out, so no second one starts
     if (r.phase !== 'done' && (!host || (await this.alive(attempt)) === 'no')) return host ? this.machineFailed(lease, host, String(r.result.error)) : failed(r.result.error);
     this.gave(card, attempt, words);
     return undefined;
+  }
+
+  /**
+   * A refused pull request goes back to the worker who wrote it: the session of the last build that ran, when it can be gone
+   * on with here (same tool, folder and machine). One that ended with nothing is not tried again: the next starts fresh.
+   */
+  private refusedSession(card: string, here: { tool: string; worktree: string; machine: string | null }): string | undefined {
+    const { log } = this.d;
+    if (!log.one(`SELECT 1 AS yes FROM card_pull WHERE card = ? AND state = 'open' AND review_ok = 0`, card)) return undefined;
+    const last = log.one(
+      `SELECT l.attempt, l.how, l.worktree, e.data ->> 'tool' AS tool, e.data ->> 'machine' AS machine FROM lease l JOIN event e ON e.pos = l.pos
+       WHERE l.card = ? AND l.role = 'build' AND EXISTS (SELECT 1 FROM event s WHERE s.kind = 'effect' AND s.ref = l.attempt || ':start') ORDER BY l.pos DESC`, card);
+    if (!last || last.how === 'nothing' || last.tool !== here.tool || last.worktree !== here.worktree || last.machine !== here.machine) return undefined;
+    return this.output(String(last.attempt)).read().session;
   }
 
   /** The machine's fault: no failed try, and no long wait for the card, so that it starts soon after there is room again. */

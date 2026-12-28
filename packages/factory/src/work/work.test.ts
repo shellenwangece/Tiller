@@ -212,6 +212,8 @@ describe('an open pull request that somebody refuses', () => {
     expect(s.briefOf('A-1.2')).toMatch(/Branch: a-1-1 [\s\S]*is open: the push is enough/);
     expect(head()).not.toBe(old);
     expect(s.hub.asked).toContain(`pull:${ref}`);
+    // the worker who wrote it goes on: its session, not a new one
+    expect(s.log.events('effect', { ref: 'A-1.2:start' }).find((e) => e.data.phase === 'asked')?.data.args).toMatchObject({ session: 's-A-1.1' });
   });
 
   test('red checks: the same, and the brief names the run', slow, async () => {
