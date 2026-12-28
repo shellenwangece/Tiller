@@ -23,7 +23,10 @@ commit that was looked at, after one more reading. The branch is deleted. Never 
 - A change of migrations, money, or of who may do, see or delete something (`outside/risk.ts`) waits for
   `write-time review: OK <full sha>` as the first line of a comment by one of `review_logins`. When GitHub does not list the
   files, nothing is merged.
-- A change of money also waits for a line `blank-shop: PASS` in the body of the pull request.
+- A change of money also waits for the empty shop: a line `blank-shop: PASS` in the body of the pull request, or
+  `blank-shop: PASS <full sha>` as the first line of a comment by one of `review_logins`. Once there is such a comment, or
+  `blank-shop: NOT OK <full sha>`, the newest one counts and the line in the body does not. A `NOT OK` sends the card back
+  to a builder, as a refused review does.
 - While a P0 card of the repository is being worked on, only pull requests of P0 cards, or with the label `P0`, are merged.
 - A merge that failed is tried again after 10 minutes.
 
@@ -55,17 +58,23 @@ Off until `automerge` has `review`, and only with `merge: true` on a live Tiller
 "automerge": { "...": "...", "review": { "command": "codex", "model": "optional", "at_once": 2, "max_minutes": 45 } }
 ```
 
-A pull request that waits for a review, has no record for its head, and whose card no worker is on, gets one Codex run
-(`jobs/review.ts`) on a worktree of that commit under `reviews/` in the factory's home, made ready by the repository's
-`prepare`. Only a branch of the repository itself is fetched, never one of a fork. A head is reviewed once.
+A pull request that needs a review and has no record for its head gets one Codex run (`jobs/review.ts`) on a worktree of
+that commit under `reviews/` in the factory's home, made ready by the repository's `prepare`. It starts as soon as the
+pull request is read, beside the checks, also while its worker is still on the card. A draft and a conflicting one wait.
+A change of money that still needs the empty shop gets a second run for that (REQ-815), which sets the shop up as the
+repository's rules say; `at_once` counts both. A new head stops the runs of the old one. Only a branch of the repository
+itself is fetched, never one of a fork. A head is reviewed once.
 
 - Passed: the answer is written as a comment on the pull request, with the login of `gh`, which has to be one of
   `review_logins`. The merging takes it from there.
-- `NOT OK`, an answer without a verdict, a run that failed or took too long, a comment that was not written: nothing is
-  written and nothing is merged. The coordinator gets the `pr-held` row, with the path of the report.
-  After `NOT OK` or a failed run the card stands under 待协调, until a new head or a record that passes.
+- `NOT OK`: written on the pull request the same way. The card goes back to a builder, who is told what was found. The
+  coordinator gets the `pr-held` row too, with the path of the report.
+- An answer without a verdict, a run that failed or took too long, a comment that was not written: nothing is written and
+  nothing is merged. The coordinator gets the row. After `NOT OK` or a failed run the card stands under 待协调, until a new
+  head or a record that passes.
 
-A change of money is reviewed once its `blank-shop: PASS` line is there.
+The empty shop is the same, with `blank-shop: PASS <sha>` and `blank-shop: NOT OK <sha>`, and a `NOT OK` is written on the
+pull request like that of a review. A shop that could not be run is a failed run.
 
 ## The test site
 

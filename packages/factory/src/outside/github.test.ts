@@ -115,6 +115,28 @@ describe('why a pull request is not merged', () => {
     expect(await data({ ...pull(reviewed), body: 'x\nblank-shop: PASS\n' }, files('src/lib/money.ts'))).toMatchObject({ held: [], ready: true });
   });
 
+  test('what a head needs is told while its checks run; not for a draft, nor once it is answered', async () => {
+    const needs = async (p: Pull, file = 'src/lib/money.ts'): Promise<unknown> => ((await fake(() => [p], files(file)).github.pulls())[0] as { data: { needs?: string[] } }).data.needs;
+    const running = { checks: [check('CI', null)] };
+    expect(await needs(pull(running))).toEqual(['blank_shop', 'review']);
+    expect(await needs(pull(running), 'README.md')).toBeUndefined();
+    expect(await needs(pull({ ...running, isDraft: true }))).toBeUndefined();
+    expect(await needs(pull({ ...running, ...said(`blank-shop: PASS ${sha('a')}`) }))).toEqual(['review']);
+    expect(await needs(pull({ ...running, ...said(`blank-shop: NOT OK ${sha('a')}`) }))).toEqual(['review']);
+    expect(await needs(pull({ ...running, ...said(`write-time review: NOT OK ${sha('a')}`), body: 'blank-shop: PASS' }))).toBeUndefined();
+  });
+
+  test('a refusal of the empty shop stands against a later OK of the review, with its own words', async () => {
+    const comment = (databaseId: number, body: string, min: number) => ({ databaseId, body, createdAt: ago(min), author: { login: 'rev' } });
+    const reviews = async (...nodes: ReturnType<typeof comment>[]) => (await fake(() => [pull({ comments: { nodes } })], files('src/lib/money.ts')).github.pulls()).filter((e) => e.kind === 'review').map((e) => e.data as { ok: boolean; text: string });
+    const no = comment(1, `blank-shop: NOT OK ${sha('a')}\ntax is wrong`, 9);
+    const ok = comment(2, `write-time review: OK ${sha('a')}`, 5);
+    expect((await reviews(no, ok)).map((r) => [r.ok, r.text])).toEqual([[false, no.body], [false, no.body]]);
+    expect((await reviews(no, ok, comment(3, `blank-shop: PASS ${sha('a')}`, 2))).at(-1)?.ok).toBe(true);
+    expect(await reviews(comment(1, `blank-shop: PASS ${sha('a')}`, 9))).toEqual([]);
+    expect(await held(pull({ comments: { nodes: [comment(1, `blank-shop: PASS ${sha('a')}`, 9), ok] } }), files('src/lib/money.ts'))).toEqual([]);
+  });
+
   test('a line that says who may is seen in any file; a test is not; files GitHub does not list leave it unready', async () => {
     const line = (filename: string) => ({ '/pulls/1/files': [{ filename, changes: 1, patch: '@@ -1 +1 @@\n+  if (isAdmin(user)) return' }] });
     expect(await held(pull(), line('src/app/page.tsx'))).toEqual(['review_missing']);

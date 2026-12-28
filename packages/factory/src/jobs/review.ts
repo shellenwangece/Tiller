@@ -1,6 +1,7 @@
-// The write-time review Tiller starts itself (REQ-639): a pull request that waits for one and has no record gets a Codex run
-// in a unit of its own. A pass is written on the pull request, which frees it for the merging. Anything else is the
-// coordinator's: front/rows.ts reads what is stored here, a `reading` for each head.
+// The write-time review (REQ-639) and the try on an empty shop (REQ-815) Tiller starts itself: a pull request the reader says
+// needs one gets a Codex run in a unit of its own, beside its checks. A pass or a refusal is written on the pull request:
+// the pass frees it for the merging, the refusal sends the card back to a builder. Anything else is the coordinator's:
+// front/rows.ts reads what is stored here, a `reading` for each kind and head.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,23 +11,46 @@ import { asWork } from '../effects/model-gate.ts';
 import { must, type Run } from '../effects/run.ts';
 import { dropReviewTree, reviewTree } from '../effects/tree.ts';
 import { endOf, pathOf, type Units } from '../effects/units.ts';
-import { REVIEW_BRIEF } from '../outside/overhead.ts';
+import { REVIEW_BRIEF, SHOP_BRIEF } from '../outside/overhead.ts';
 import type { JobSettings } from './settings.ts';
 
 export type ReviewDeps = Pick<Env, 'log' | 'effects' | 'clock' | 'home' | 'fault'> & { settings: Settings; jobs: () => JobSettings; run: Run; units: Units; github: Pick<GithubWrites, 'comment' | 'commented'> };
-type Due = { ref: string; head: string; branch: string; base: string; cards: string[] };
+type Kind = 'review' | 'shop';
+type Due = { kind?: Kind; ref: string; head: string; branch: string; base: string; cards: string[] };
 type State = 'running' | 'passed' | 'not_ok' | 'failed' | 'dropped';
-type Running = { pull: string; head: string; at: string };
+type Running = { kind: Kind; pull: string; head: string; at: string };
 
 const PREPARE_MS = 10 * 60_000;
 /** GitHub takes no longer comment. */
 const COMMENT_CHARS = 60_000;
 
-const brief = (d: Due): string => `${REVIEW_BRIEF}${d.ref}, head ${d.head} against origin/${d.base}: read the change with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
-It decides who may see money or who may delete or change data, it changes money, or it migrates the database. Reproduce every finding (failing test, command output, or an exact code path with its input); drop what you cannot reproduce. NOT OK only when a normal user doing normal daily work would hit it (wrong money, money seen or data changed by someone who may not, lost data, a broken main flow), or for a migration that could damage real data. Anything else is a one-line note.
-Do not commit, push, comment or label anything. Read no secret files beyond what local tests load. Stop everything you start.
+const RULES = 'NOT OK only when a normal user doing normal daily work would hit it (wrong money, money seen or data changed by someone who may not, lost data, a broken main flow), or for a migration that could damage real data. Anything else is a one-line note.';
+const HANDS_OFF = 'Do not commit, push, comment or label anything. Read no secret files beyond what local tests load. Stop everything you start.';
+
+const KINDS: Record<Kind, { pass: (head: string) => string; refusal: (head: string) => string; brief: (d: Due) => string }> = {
+  review: {
+    pass: (head) => `write-time review: OK ${head}`,
+    refusal: (head) => `write-time review: NOT OK ${head}`,
+    brief: (d) => `${REVIEW_BRIEF}${d.ref}, head ${d.head} against origin/${d.base}: read the change with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
+It decides who may see money or who may delete or change data, it changes money, or it migrates the database. Reproduce every finding (failing test, command output, or an exact code path with its input); drop what you cannot reproduce. ${RULES}
+${HANDS_OFF}
 The first line of your answer is exactly \`write-time review: OK ${d.head}\` or \`write-time review: NOT OK ${d.head}\`. Then the findings, what you ran, and what you did not check.
-`;
+`,
+  },
+  shop: {
+    pass: (head) => `blank-shop: PASS ${head}`,
+    refusal: (head) => `blank-shop: NOT OK ${head}`,
+    brief: (d) => `${SHOP_BRIEF}${d.ref}, head ${d.head} against origin/${d.base}: the change touches money. Read it with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
+Try it on a fresh empty shop of your own, set up from nothing as the repository says: a new local database, the migrations, no data a new customer would not have. Never use production or the data of a shared test site. Do what a new shop does wherever the change shows, and check every amount. ${RULES}
+${HANDS_OFF}
+The first line of your answer is exactly \`blank-shop: PASS ${d.head}\` or \`blank-shop: NOT OK ${d.head}\`. When you could not set up or run the empty shop it is neither: write \`blank-shop: COULD NOT RUN\` and what failed. Then the findings, what you did in the shop, and what you did not check.
+`,
+  },
+};
+
+const readingOf = (kind: Kind, pull: string, head: string): string => `${kind}:${pull}@${head}`;
+/** The effect of a kind and head; the review's is as it was before there were two. */
+const effectOf = (effect: 'pr.review' | 'pr.comment', kind: Kind, pull: string, head: string): string => `${effect}:${pull}:${head}${kind === 'review' ? '' : `:${kind}`}`;
 
 export class Reviews {
   constructor(private readonly d: ReviewDeps) {}
@@ -40,18 +64,18 @@ export class Reviews {
     if (!r) throw new Error(`no checkout of ${name} in the repos of settings.json`);
     return r;
   }
-  /** Everything of one review: its worktree (the path itself), and the files beside it. */
-  private at(ref: string, head: string): { unit: string; path: string; file: (end: string) => string } {
-    const name = `${createHash('sha256').update(ref).digest('hex').slice(0, 8)}-${/#(\d+)$/.exec(ref)?.[1]}-${head.slice(0, 12)}`;
+  /** Everything of one run: its worktree (the path itself), and the files beside it. */
+  private at(kind: Kind, ref: string, head: string): { unit: string; path: string; file: (end: string) => string } {
+    const name = `${createHash('sha256').update(ref).digest('hex').slice(0, 8)}-${/#(\d+)$/.exec(ref)?.[1]}-${head.slice(0, 12)}${kind === 'review' ? '' : `-${kind}`}`;
     const path = join(this.d.home, 'reviews', name);
     return { unit: `tiller-review-${name}`, path, file: (end) => `${path}.${end}` };
   }
-  private note(pull: string, head: string, state: State, more: { why?: string; report?: string } = {}): void {
-    this.d.log.appendIfNew({ kind: 'reading', ref: `review:${pull}@${head}`, data: { ok: true, value: { state, pull, head, ...more } } });
+  private note(kind: Kind, pull: string, head: string, state: State, more: { why?: string; report?: string } = {}): void {
+    this.d.log.appendIfNew({ kind: 'reading', ref: readingOf(kind, pull, head), data: { ok: true, value: { state, pull, head, ...more } } });
   }
   private running(): Running[] {
-    return this.d.log.all(`SELECT data ->> '$.value.pull' AS pull, data ->> '$.value.head' AS head, data ->> '$.value.state' AS state, at, max(pos) AS pos FROM event WHERE kind = 'reading' AND ref LIKE 'review:%@%' GROUP BY ref`)
-      .filter((r) => r.state === 'running').map((r) => ({ pull: String(r.pull), head: String(r.head), at: String(r.at) }));
+    return this.d.log.all(`SELECT ref, data ->> '$.value.pull' AS pull, data ->> '$.value.head' AS head, data ->> '$.value.state' AS state, at, max(pos) AS pos FROM event WHERE kind = 'reading' AND (ref LIKE 'review:%@%' OR ref LIKE 'shop:%@%') GROUP BY ref`)
+      .filter((r) => r.state === 'running').map((r) => ({ kind: String(r.ref).startsWith('shop:') ? 'shop' : 'review', pull: String(r.pull), head: String(r.head), at: String(r.at) }));
   }
 
   async round(): Promise<void> {
@@ -65,31 +89,29 @@ export class Reviews {
     for (const p of this.due(a.repo, a.base)) {
       const going = this.running();
       if (going.length >= a.review.at_once) return;
-      if (going.some((r) => r.pull === p.ref)) continue;
+      if (going.some((r) => r.pull === p.ref && r.kind === p.kind)) continue;
       // stored first: a Tiller that ends now finds it and says that it failed
-      if (live) this.note(p.ref, p.head, 'running');
-      const r = await this.d.effects.ask('pr.review', `pr.review:${p.ref}:${p.head}`, { ...p });
-      if (r.phase === 'failed') this.note(p.ref, p.head, 'failed', { why: String(r.result.error) });
+      if (live) this.note(p.kind, p.ref, p.head, 'running');
+      const r = await this.d.effects.ask('pr.review', effectOf('pr.review', p.kind, p.ref, p.head), { ...p });
+      if (r.phase === 'failed') this.note(p.kind, p.ref, p.head, 'failed', { why: String(r.result.error) });
     }
   }
 
-  /** Waits for a review, has no record of one for this head, was never tried, and no worker is on it. P0 first. */
-  private due(repo: string, base: string): Due[] {
+  /** Needs a run by the newest reading of it, and was never tried for this head, or dropped. P0 first. */
+  private due(repo: string, base: string): (Due & { kind: Kind })[] {
     const { log } = this.d;
-    return log.all(`SELECT p.ref, p.head, p.cards, e.data ->> 'branch' AS branch FROM pull p JOIN event e ON e.pos = p.pos
-        WHERE p.repo = ? AND p.state = 'open' AND e.data ->> 'base' = ? AND EXISTS (SELECT 1 FROM json_each(p.held) h WHERE h.value = 'review_missing')
-          AND NOT EXISTS (SELECT 1 FROM event r WHERE r.kind = 'review' AND r.ref = p.ref AND r.data ->> 'head' = p.head)
-          AND NOT EXISTS (SELECT 1 FROM event t WHERE t.kind = 'reading' AND t.ref = 'review:' || p.ref || '@' || p.head)
-        ORDER BY coalesce(e.data ->> 'p0', 0) DESC, p.pos`, repo, base)
-      .map((r) => ({ ref: String(r.ref), head: String(r.head), branch: String(r.branch), base, cards: JSON.parse(String(r.cards)) as string[] }))
-      .filter((p) => !p.cards.some((c) => log.one('SELECT 1 AS x FROM lease WHERE card = ? AND end_pos IS NULL', c)));
+    return log.all(`SELECT p.ref, p.head, p.cards, e.data ->> 'branch' AS branch, iif(n.value = 'blank_shop', 'shop', 'review') AS kind FROM pull p JOIN event e ON e.pos = p.pos, json_each(e.data, '$.needs') n
+        WHERE p.repo = ? AND p.state = 'open' AND e.data ->> 'base' = ?
+          AND coalesce((SELECT t.data ->> '$.value.state' FROM event t WHERE t.kind = 'reading' AND t.ref = iif(n.value = 'blank_shop', 'shop', 'review') || ':' || p.ref || '@' || p.head ORDER BY t.pos DESC LIMIT 1), 'dropped') = 'dropped'
+        ORDER BY coalesce(e.data ->> 'p0', 0) DESC, p.pos, kind`, repo, base)
+      .map((r) => ({ kind: r.kind as Kind, ref: String(r.ref), head: String(r.head), branch: String(r.branch), base, cards: JSON.parse(String(r.cards)) as string[] }));
   }
 
   /** One that runs: still at work, or ended and now recorded. */
-  private async look({ pull, head, at }: Running): Promise<void> {
+  private async look({ kind, pull, head, at }: Running): Promise<void> {
     const { log, effects, clock, units } = this.d;
-    const files = this.at(pull, head);
-    const id = `pr.review:${pull}:${head}`;
+    const files = this.at(kind, pull, head);
+    const id = effectOf('pr.review', kind, pull, head);
     const asked = log.latest('effect', { ref: id });
     // no end of the start: a Tiller ended while it was being done
     if (asked?.data.phase !== 'done') {
@@ -99,43 +121,46 @@ export class Reviews {
       if (r.phase !== 'done') {
         // it may have got as far as the unit
         await units.stop(files.unit);
-        return this.end(pull, head, 'failed', { why: String(r.result.error ?? 'it did not start') });
+        return this.end(kind, pull, head, 'failed', { why: String(r.result.error ?? 'it did not start') });
       }
     }
-    const open = log.one(`SELECT 1 AS x FROM pull WHERE ref = ? AND state = 'open'`, pull);
+    const open = log.one(`SELECT head FROM pull WHERE ref = ? AND state = 'open'`, pull);
     const max = this.auto?.review?.max_minutes ?? 45;
     const late = Date.parse(clock.now()) - Date.parse(at) > max * 60_000;
     const alive = await units.alive(files.unit);
     if (alive === 'unknown') return;
     if (alive === 'yes') {
-      if (open && !late) return;
+      // a newer head has a run of its own: this one only holds its place
+      const current = open?.head === head;
+      if (current && !late) return;
       await units.stop(files.unit);
-      return this.end(pull, head, open ? 'failed' : 'dropped', open ? { why: `it did not end within ${max} minutes` } : {});
+      return this.end(kind, pull, head, current ? 'failed' : 'dropped', current ? { why: `it did not end within ${max} minutes` } : {});
     }
     const e = endOf(files.file('exit'));
     const report = files.file('md');
     const text = existsSync(report) ? readFileSync(report, 'utf8') : '';
     const first = text.split(/\r?\n/)[0]?.trim();
-    if (!open) return this.end(pull, head, 'dropped');
+    if (!open) return this.end(kind, pull, head, 'dropped');
+    const comment = () => effects.ask('pr.comment', effectOf('pr.comment', kind, pull, head), { ref: pull, body: text.slice(0, COMMENT_CHARS) });
     // on the pull request a refusal sends the card back to a builder by itself; without the record nobody would take it up
-    if (first === `write-time review: NOT OK ${head}`) {
-      const said = await effects.ask('pr.comment', `pr.comment:${pull}:${head}`, { ref: pull, body: text.slice(0, COMMENT_CHARS) });
+    if (first === KINDS[kind].refusal(head)) {
+      const said = await comment();
       if (said.phase === 'unsure') return;
-      return this.end(pull, head, 'not_ok', { report, ...(said.phase === 'done' ? {} : { why: `the record was not written: ${String(said.result.error ?? said.phase)}` }) });
+      return this.end(kind, pull, head, 'not_ok', { report, ...(said.phase === 'done' ? {} : { why: `the record was not written: ${String(said.result.error ?? said.phase)}` }) });
     }
-    if (e?.how !== 'exited' || e.code !== '0' || first !== `write-time review: OK ${head}`) {
-      return this.end(pull, head, 'failed', { why: !e ? 'it stopped with the machine' : e.code !== '0' ? `codex ${e.how} with ${e.code}, see ${files.file('err')}` : 'its answer has no verdict for this commit', ...(text ? { report } : {}) });
+    if (e?.how !== 'exited' || e.code !== '0' || first !== KINDS[kind].pass(head)) {
+      return this.end(kind, pull, head, 'failed', { why: !e ? 'it stopped with the machine' : e.code !== '0' ? `codex ${e.how} with ${e.code}, see ${files.file('err')}` : 'its answer has no verdict for this commit', ...(text ? { report } : {}) });
     }
-    const r = await effects.ask('pr.comment', `pr.comment:${pull}:${head}`, { ref: pull, body: text.slice(0, COMMENT_CHARS) });
+    const r = await comment();
     if (r.phase === 'unsure') return;
-    if (r.phase !== 'done') return this.end(pull, head, 'failed', { why: `it passed, but the record was not written: ${String(r.result.error ?? r.phase)}`, report });
-    return this.end(pull, head, 'passed', { report });
+    if (r.phase !== 'done') return this.end(kind, pull, head, 'failed', { why: `it passed, but the record was not written: ${String(r.result.error ?? r.phase)}`, report });
+    return this.end(kind, pull, head, 'passed', { report });
   }
 
   /** The worktree goes, the files stay. */
-  private async end(pull: string, head: string, state: State, more: { why?: string; report?: string } = {}): Promise<void> {
-    this.note(pull, head, state, more);
-    await this.clear(pull.slice(0, pull.lastIndexOf('#')), this.at(pull, head).path);
+  private async end(kind: Kind, pull: string, head: string, state: State, more: { why?: string; report?: string } = {}): Promise<void> {
+    this.note(kind, pull, head, state, more);
+    await this.clear(pull.slice(0, pull.lastIndexOf('#')), this.at(kind, pull, head).path);
   }
   private async clear(repo: string, path: string): Promise<void> {
     if (!existsSync(path)) return;
@@ -145,7 +170,7 @@ export class Reviews {
   readonly observers = {
     'pr.review': (async (args) => {
       const p = args as Due;
-      const files = this.at(p.ref, p.head);
+      const files = this.at(p.kind ?? 'review', p.ref, p.head);
       if (existsSync(files.file('exit'))) return { is: 'done', result: {} };
       const alive = await this.d.units.alive(files.unit);
       if (alive === 'unknown') return { is: 'unknown', why: `systemd does not say whether ${files.unit} runs` };
@@ -160,18 +185,19 @@ export class Reviews {
   readonly doers = {
     'pr.review': (async (args) => {
       const p = args as Due;
+      const kind = p.kind ?? 'review';
       const review = this.auto?.review;
       if (!review) throw new Error('the automatic review is switched off');
       const name = p.ref.slice(0, p.ref.lastIndexOf('#'));
       const repo = this.repoOf(name);
-      const files = this.at(p.ref, p.head);
+      const files = this.at(kind, p.ref, p.head);
       const env = { ...repo.env, PATH: pathOf(repo.node_bin) };
       mkdirSync(join(this.d.home, 'reviews'), { recursive: true, mode: 0o700 });
       for (const end of ['md', 'out', 'err', 'exit']) rmSync(files.file(end), { force: true });
       await reviewTree(this.d.run, { repo: repo.path, path: files.path, base: p.base, branch: p.branch, head: p.head });
       try {
         if (repo.prepare) await must(this.d.run, 'bash', ['-c', repo.prepare], { cwd: files.path, env: { ...(process.env as Record<string, string>), ...env }, limit_ms: PREPARE_MS });
-        writeFileSync(files.file('in'), brief(p), { mode: 0o600 });
+        writeFileSync(files.file('in'), KINDS[kind].brief(p), { mode: 0o600 });
         const argv = [review.command, 'exec', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...(review.model ? ['-m', review.model] : []), '-C', files.path, '-o', files.file('md'), '-'];
         await asWork(() => this.d.units.start({ unit: files.unit, cwd: files.path, argv, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') }));
       } catch (e) {

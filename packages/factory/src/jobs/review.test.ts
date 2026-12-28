@@ -38,7 +38,7 @@ function stand(o: { mode?: 'live' | 'withheld'; review?: boolean; home?: string 
   const reviews = new Reviews({ log, effects, clock, home, settings, jobs: () => jobs, run, units, github, fault: (_, e) => { throw e; } });
   effects.register(reviews.doers, reviews.observers);
   const put = (...e: EventIn[]): void => void log.append(...e);
-  const pull = (n: number, more: object = {}): EventIn => ({ kind: 'pull', ref: `me/web#${n}`, data: { repo: 'me/web', state: 'open', head: sha(String(n)), base: 'dev', branch: `a-${n}`, cards: [`A-${n}`], checks: 'green', held: ['review_missing'], ...more } });
+  const pull = (n: number, more: object = {}): EventIn => ({ kind: 'pull', ref: `me/web#${n}`, data: { repo: 'me/web', state: 'open', head: sha(String(n)), base: 'dev', branch: `a-${n}`, cards: [`A-${n}`], checks: 'green', held: ['review_missing'], needs: ['review'], ...more } });
   /** Codex ends, with this as its answer. */
   const answers = (first: string, code = 0, unit = hub.units.at(-1) as UnitSpec): void => {
     hub.alive = 'no';
@@ -64,10 +64,9 @@ describe('the review Tiller starts itself', () => {
     expect([s.hub.units.length, s.hub.comments.length, s.hub.alive]).toEqual([0, 1, 'yes']);
   });
 
-  test('one that waits for a review without a record gets one, once, and nobody is called while it runs', async () => {
+  test('one that needs a review gets one while its checks run, once, and nobody is called', async () => {
     const s = stand();
-    s.put(s.pull(1), s.pull(2, { held: ['hold_label'] }), s.pull(3));
-    s.put({ kind: 'review', ref: 'me/web#3', data: { head: sha('3'), ok: false, text: 'write-time review: NOT OK', by: 'rev' } });
+    s.put(s.pull(1, { checks: 'running', held: [] }), s.pull(2, { held: ['hold_label'], needs: [] }));
     await s.reviews.round();
     await s.reviews.round();
     expect(s.hub.units.map((u) => u.argv.slice(0, 2))).toEqual([['codex', 'exec']]);
@@ -137,9 +136,42 @@ describe('the review Tiller starts itself', () => {
     expect(mute.rows()).toEqual([expect.stringContaining('GitHub answered 403')]);
   });
 
-  test('two run at once; a worker on the card is waited for; a closed one is stopped', async () => {
+  test('money gets the review and the empty shop side by side; each is written on the pull request', async () => {
     const s = stand();
-    s.put({ kind: 'lease', card: 'A-4', ref: 'A-4.1', data: { role: 'build', by: 'tiller' } }, s.pull(1), s.pull(2), s.pull(3), s.pull(4));
+    s.put(s.pull(1, { checks: 'running', held: [], needs: ['blank_shop', 'review'] }));
+    await s.reviews.round();
+    expect(s.hub.units.map((u) => u.unit.endsWith('-shop'))).toEqual([false, true]);
+    const [review, shop] = s.hub.units as [UnitSpec, UnitSpec];
+    s.answers(`write-time review: OK ${sha('1')}`, 0, review);
+    s.answers(`blank-shop: NOT OK ${sha('1')}`, 0, shop);
+    await s.reviews.round();
+    await s.reviews.round();
+    expect(s.hub.comments.map((c) => c.split('\n')[0]).sort()).toEqual([`#1 blank-shop: NOT OK ${sha('1')}`, `#1 write-time review: OK ${sha('1')}`]);
+    expect(s.hub.units.length).toBe(2);
+  });
+
+  test('an empty shop that could not be run is the coordinator\'s', async () => {
+    const s = stand();
+    s.put(s.pull(1, { held: ['blank_shop_pass_missing'], needs: ['blank_shop'] }));
+    await s.reviews.round();
+    expect(s.rows()).toEqual([]);
+    s.answers('blank-shop: COULD NOT RUN');
+    await s.reviews.round();
+    expect([s.hub.comments, s.rows()]).toEqual([[], [expect.stringContaining('empty shop by Codex')]]);
+  });
+
+  test('a new head stops the run of the old one and gets its own', async () => {
+    const s = stand();
+    s.put(s.pull(1));
+    await s.reviews.round();
+    s.put(s.pull(1, { head: sha('2') }));
+    await s.reviews.round();
+    expect([s.hub.units.length, s.hub.git.filter((g) => g.startsWith('worktree remove')).length]).toEqual([2, 1]);
+  });
+
+  test('two run at once; a worker on the card is not waited for; a closed one is stopped', async () => {
+    const s = stand();
+    s.put({ kind: 'lease', card: 'A-1', ref: 'A-1.1', data: { role: 'build', by: 'tiller' } }, s.pull(1), s.pull(2), s.pull(3));
     await s.reviews.round();
     expect(s.hub.units.length).toBe(2);
     s.put(s.pull(1, { state: 'closed', held: [] }), s.pull(2, { state: 'closed', held: [] }), s.pull(3, { state: 'closed', held: [] }));

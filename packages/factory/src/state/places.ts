@@ -107,8 +107,8 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   const still = new Set(log.all('SELECT card FROM still_held').map((h) => h.card));
   const yours = new Set(log.all('SELECT card FROM for_you').map((h) => h.card));
   // jobs/review.ts stores how its run of each head ended
-  const unpassed = new Set(log.all(`SELECT p.card FROM now_pull p JOIN event e ON e.kind = 'reading' AND e.ref = 'review:' || p.ref || '@' || p.head
-    WHERE p.state = 'open' AND coalesce(p.review_ok, 0) = 0 AND e.data ->> '$.value.state' IN ('not_ok', 'failed')`).map((r) => r.card));
+  const unpassed = new Set(log.all(`SELECT p.card FROM now_pull p JOIN event e ON e.kind = 'reading' AND e.ref IN ('review:' || p.ref || '@' || p.head, 'shop:' || p.ref || '@' || p.head)
+    WHERE p.state = 'open' AND iif(e.ref LIKE 'shop:%', p.held LIKE '%blank_shop_pass_missing%', coalesce(p.review_ok, 0) = 0) AND e.data ->> '$.value.state' IN ('not_ok', 'failed')`).map((r) => r.card));
   // the newest lease of the card is a script that ran its commands and did not pass: the page says a verifier is needed
   const scriptFailed = new Set(log.all(`SELECT l.card FROM event l JOIN event e ON e.kind = 'lease_end' AND e.card = l.card AND e.ref = l.ref AND e.pos > l.pos
     WHERE l.kind = 'lease' AND l.data ->> 'tool' = 'script' AND e.data ->> 'why' LIKE 'script:%'

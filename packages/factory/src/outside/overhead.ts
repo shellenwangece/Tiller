@@ -63,8 +63,10 @@ export const isWatch = (input: unknown): boolean => partsOf(commandOf(input)).so
 
 /** The first words of the review Tiller starts itself (jobs/review.ts). It checks a result on its way to the person: no run of a turn's. */
 export const REVIEW_BRIEF = 'Write-time review of pull request ';
+/** The same for the try on an empty shop. */
+export const SHOP_BRIEF = 'Blank-shop acceptance of pull request ';
 /** Tiller names the pull request `repo#n`; a script of the coordinator's with the same first words does not. */
-export const isTillerReview = (text: string): boolean => text.startsWith(REVIEW_BRIEF) && /^\S+#\d+,/.test(text.slice(REVIEW_BRIEF.length));
+export const isTillerReview = (text: string): boolean => [REVIEW_BRIEF, SHOP_BRIEF].some((b) => text.startsWith(b) && /^\S+#\d+,/.test(text.slice(b.length)));
 const BEFORE = String.raw`^\s*(?:\w+=\S*\s+)*(?:(?:nohup|setsid|heavy|bash|sh|timeout\s+\S+)\s+)*(?:\S*\/)?`;
 const CODEX_RUN = new RegExp(String.raw`${BEFORE}codex\s+(?:\S+\s+)*?(?:exec|review)(?=\s|$)`);
 /** A script named for Codex: what it runs is not in the command. */

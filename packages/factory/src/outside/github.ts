@@ -37,8 +37,9 @@ const NEWEST = 'orderBy:{field:UPDATED_AT,direction:DESC}';
 
 const BAD = ['FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR'];
 const REVIEW_LINE = /^write-time review:[ \t]*(.*)$/i;
-/** A change of money also needs this line in the body of the pull request: it was tried on an empty shop. */
+/** A change of money also needs a try on an empty shop: this line in the body of the pull request, or a comment (`shopsOf`). */
 const BLANK_SHOP = /^[ \t]*blank-shop:[ \t]*PASS\b/m;
+const SHOP_LINE = /^blank-shop:[ \t]*(PASS|NOT OK) ([0-9a-f]{40})$/;
 /** GitHub lists at most this many files of a comparison, and of a pull request 3000. */
 const COMPARE_CAP = 300;
 const FILE_PAGES = 30;
@@ -82,6 +83,34 @@ export function reviewsOf(comments: Comment[], logins: string[]): Review[] {
     const sha = /\b[0-9a-f]{7,40}\b/.exec(said)?.[0] ?? '';
     return [{ id: c.databaseId, at: c.createdAt, by: c.author.login, ok: /^OK [0-9a-f]{40}$/.test(said), sha, text: c.body.slice(0, 20_000) }];
   }).sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+/** The results of the empty shop written as a comment, oldest first. Only a whole first line counts. */
+function shopsOf(comments: Comment[], logins: string[]): Review[] {
+  return comments.flatMap((c) => {
+    const said = SHOP_LINE.exec(c.body.split(/\r?\n/)[0]?.trimEnd() ?? '');
+    if (!said || !c.author || !logins.includes(c.author.login)) return [];
+    return [{ id: c.databaseId, at: c.createdAt, by: c.author.login, ok: said[1] === 'PASS', sha: said[2] as string, text: c.body.slice(0, 20_000) }];
+  }).sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+/**
+ * What the log gets as reviews of a head. The newest one decides there, so a refusal of one kind stands until the same kind
+ * passes: a later OK of the other kind carries it on, with its text for the builder. A pass of the shop alone is no review.
+ */
+function recorded(reviews: Review[], shops: Review[]): Review[] {
+  const last = new Map<string, Review>();
+  return [...reviews.map((r) => ({ r, shop: false })), ...shops.map((r) => ({ r, shop: true }))]
+    .sort((a, b) => (a.r.at < b.r.at ? -1 : a.r.at > b.r.at ? 1 : a.r.id - b.r.id))
+    .flatMap(({ r, shop }) => {
+      const other = last.get(`${!shop} ${r.sha}`);
+      const before = last.get(`${shop} ${r.sha}`);
+      last.set(`${shop} ${r.sha}`, r);
+      const stands = r.ok && other && !other.ok ? other : undefined;
+      // a pass of the shop says something only where it lifts its own refusal of a head that has a review
+      if (shop && r.ok && !(before && !before.ok && other)) return [];
+      return [stands ? { ...r, ok: false, text: stands.text } : r];
+    });
 }
 
 const STATE: Record<string, DataIn<'run'>['state']> = { success: 'green', failure: 'red', timed_out: 'red', startup_failure: 'red', cancelled: 'cancelled', stale: 'cancelled', skipped: 'cancelled', neutral: 'cancelled' };
@@ -214,10 +243,13 @@ export class Github {
       const key = `${ref} ${p.headRefOid} ${p.baseRefName}`;
       if (p.mergeable && p.mergeable !== 'UNKNOWN') this.conflicts.set(key, p.mergeable === 'CONFLICTING');
       const reviews = reviewsOf(p.comments?.nodes ?? [], this.o.automerge?.review_logins ?? []);
-      const { held, ready } = auto ? await this.held(auto, p, checked, reviews, key) : this.otherHeld(p, checked, key);
+      const shops = shopsOf(p.comments?.nodes ?? [], this.o.automerge?.review_logins ?? []);
+      const { held, ready } = auto ? await this.held(auto, p, checked, reviews, shops, key) : this.otherHeld(p, checked, key);
+      // at once, beside the checks: not for a draft, nor a head that has to change anyway because of a conflict
+      const needs = auto && !p.isDraft && !this.conflicts.get(key) ? await this.needs(auto, p, reviews, shops) : [];
       const p0 = (p.labels?.nodes ?? []).some((l) => l.name.toLowerCase() === 'p0');
-      out.push({ kind: 'pull', ref, ...version, data: { ...base, state: p.isDraft ? 'draft' : 'open', checks: checked.checks, conflict: this.conflicts.get(key) ?? false, held, ...(ready ? { ready } : {}), ...(p0 ? { p0 } : {}), ...(p.isCrossRepository ? { fork: true } : {}) } });
-      for (const r of reviews) out.push({ kind: 'review', ref, ...iso(r.at), src: `github:comment:${r.id}`, data: { head: p.headRefOid.startsWith(r.sha) ? p.headRefOid : r.sha, ok: r.ok, text: r.text, by: r.by } });
+      out.push({ kind: 'pull', ref, ...version, data: { ...base, state: p.isDraft ? 'draft' : 'open', checks: checked.checks, conflict: this.conflicts.get(key) ?? false, held, ...(needs.length ? { needs } : {}), ...(ready ? { ready } : {}), ...(p0 ? { p0 } : {}), ...(p.isCrossRepository ? { fork: true } : {}) } });
+      for (const r of recorded(reviews, shops)) out.push({ kind: 'review', ref, ...iso(r.at), src: `github:comment:${r.id}`, data: { head: p.headRefOid.startsWith(r.sha) ? p.headRefOid : r.sha, ok: r.ok, text: r.text, by: r.by } });
     }
     return out;
   }
@@ -234,7 +266,7 @@ export class Github {
   }
 
   /** Why it is not merged. Nothing held and not ready: checks run, or something is not known yet. */
-  private async held(a: Automerge, p: Pull, c: Checked, reviews: Review[], key: string): Promise<{ held: string[]; ready: boolean }> {
+  private async held(a: Automerge, p: Pull, c: Checked, reviews: Review[], shops: Review[], key: string): Promise<{ held: string[]; ready: boolean }> {
     const out: string[] = [];
     const labels = (p.labels?.nodes ?? []).map((l) => l.name.toLowerCase());
     if (!this.firstSeen.has(key)) this.firstSeen.set(key, this.now());
@@ -244,18 +276,37 @@ export class Github {
     if (c.checks === 'red') out.push('checks_not_green');
     else if (c.checks !== 'green' && this.now() - Math.max(c.since, this.firstSeen.get(key) as number) >= STUCK_MS) out.push('checks_missing');
     if (out.length || c.checks !== 'green' || p.mergeable !== 'MERGEABLE') return { held: out, ready: false };
-    const last = reviews.at(-1);
     try {
-      // a review that was written counts, whatever the files: it may be a refusal
-      const risks = await this.risks(p);
-      if (risks.includes('money') && !BLANK_SHOP.test(p.body ?? '')) return { held: ['blank_shop_pass_missing'], ready: false };
-      const wanted = last !== undefined || risks.length > 0;
-      if (wanted && !(last?.ok && (await this.covers(a.base, last.sha, p.headRefOid)))) return { held: ['review_missing'], ready: false };
+      const missing = await this.missing(a, p, reviews, shops);
+      if (missing.length) return { held: [missing[0] === 'blank_shop' ? 'blank_shop_pass_missing' : 'review_missing'], ready: false };
     } catch {
       return { held: [], ready: false }; // what is not known is not merged
     }
     // a label taken off or a comment counts too: the merge gets its time after each
     return { held: this.now() - Math.max(c.done, ms(p.updatedAt)) >= STUCK_MS ? ['not_merged'] : [], ready: true };
+  }
+
+  /** Which of the two passes this head has not got, the empty shop first. */
+  private async missing(a: Automerge, p: Pull, reviews: Review[], shops: Review[]): Promise<('blank_shop' | 'review')[]> {
+    const passes = async (r: Review): Promise<boolean> => r.ok && (await this.covers(a.base, r.sha, p.headRefOid));
+    const risks = await this.risks(p);
+    const [last, shop] = [reviews.at(-1), shops.at(-1)];
+    const out: ('blank_shop' | 'review')[] = [];
+    // a comment of the shop says more than the line in the body: that line names no commit
+    if (risks.includes('money') && !(shop ? await passes(shop) : BLANK_SHOP.test(p.body ?? ''))) out.push('blank_shop');
+    // a review that was written counts, whatever the files: it may be a refusal
+    if ((last !== undefined || risks.length > 0) && !(last && (await passes(last)))) out.push('review');
+    return out;
+  }
+
+  /** What is missing and has no record for this head: that one has been answered, and its refusal is a builder's. */
+  private async needs(a: Automerge, p: Pull, reviews: Review[], shops: Review[]): Promise<('blank_shop' | 'review')[]> {
+    try {
+      const said = (all: Review[]): boolean => all.some((r) => r.sha !== '' && p.headRefOid.startsWith(r.sha));
+      return (await this.missing(a, p, reviews, shops)).filter((n) => !said(n === 'review' ? reviews : shops));
+    } catch {
+      return []; // asked again with the next reading
+    }
   }
 
   private async risks(p: Pull): Promise<Risk[]> {

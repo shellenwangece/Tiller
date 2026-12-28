@@ -58,19 +58,22 @@ const RECORD_MS = 10 * 60_000;
  * Where Tiller's own review of this head stands (jobs/review.ts). Undefined: Tiller starts none, the row is as without it.
  * `wait`: it is to come or runs, nobody is needed.
  */
-function ownReview(log: Log, ref: string, head: string): 'wait' | { text: string; since: string } | undefined {
+function ownReview(log: Log, ref: string, head: string, kind: 'review' | 'shop'): 'wait' | { text: string; since: string } | undefined {
   const value = (of: string): { v: Record<string, unknown>; at: string } | undefined => {
     const r = log.one(`SELECT data -> 'value' AS v, at FROM event WHERE kind = 'reading' AND ref = ? ORDER BY pos DESC LIMIT 1`, of);
     return r ? { v: JSON.parse(String(r.v)) as Record<string, unknown>, at: String(r.at) } : undefined;
   };
   // a record on the pull request says it all, whoever wrote it
-  if (!value('review:auto')?.v.on || log.one(`SELECT 1 AS x FROM event WHERE kind = 'review' AND ref = ? AND data ->> 'head' = ?`, ref, head)) return undefined;
-  const r = value(`review:${ref}@${head}`);
+  // the record of a review says nothing about the empty shop
+  if (!value('review:auto')?.v.on || (kind === 'review' && log.one(`SELECT 1 AS x FROM event WHERE kind = 'review' AND ref = ? AND data ->> 'head' = ?`, ref, head))) return undefined;
+  const r = value(`${kind}:${ref}@${head}`);
   if (!r || r.v.state === 'running' || r.v.state === 'dropped') return 'wait';
   const report = r.v.report ? ` Report: ${String(r.v.report)}` : '';
-  const own = `or review the change yourself (not its author), then write a comment with this first line: write-time review: OK ${head}`;
-  if (r.v.state === 'not_ok') return { since: r.at, text: `the review by Codex of ${head} says NOT OK.${report} -> check each finding; when one holds, write a comment with this first line: write-time review: NOT OK ${head}, and the findings; when none does: write-time review: OK ${head}` };
-  if (r.v.state === 'failed') return { since: r.at, text: `the review by Codex of ${head} failed: ${quoted(r.v.why)}.${report} -> repair what failed, ${own}` };
+  const [what, try_, ok, no] = kind === 'review'
+    ? ['the review by Codex', 'review the change yourself (not its author)', `write-time review: OK ${head}`, `write-time review: NOT OK ${head}`]
+    : ['the empty shop by Codex', 'try the change on a fresh empty shop yourself', `blank-shop: PASS ${head}`, `blank-shop: NOT OK ${head}`];
+  if (r.v.state === 'not_ok') return { since: r.at, text: `${what} of ${head} says NOT OK.${report} -> check each finding; when one holds, write a comment with this first line: ${no}, and the findings; when none does: ${ok}` };
+  if (r.v.state === 'failed') return { since: r.at, text: `${what} of ${head} failed: ${quoted(r.v.why)}.${report} -> repair what failed, or ${try_}, then write a comment with this first line: ${ok}` };
   if (Date.parse(String(log.one('SELECT now() AS t')?.t)) - Date.parse(r.at) < RECORD_MS) return 'wait';
   return { since: r.at, text: `Codex passed ${head} and Tiller wrote that on the pull request, but it does not count.${report} -> is the login of gh on this machine one of review_logins?` };
 }
@@ -132,7 +135,8 @@ export function inboxRows(log: Log): InboxRow[] {
     // a conflict and red checks go back to a worker by themselves
     if (!code) continue;
     const n = /#(\d+)$/.exec(String(p.ref))?.[1] ?? '';
-    const own = code === 'review_missing' ? ownReview(log, String(p.ref), String(p.head)) : undefined;
+    const kind = code === 'review_missing' ? 'review' : code === 'blank_shop_pass_missing' ? 'shop' : undefined;
+    const own = kind ? ownReview(log, String(p.ref), String(p.head), kind) : undefined;
     if (own === 'wait') continue;
     // the end of a review is a row of its own, settled by itself
     const id = `pr:${p.ref}:${own?.since ?? p.at}`;
