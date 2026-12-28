@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { failWord, post } from '../stream.ts';
 import { newKey } from '../decisions/send.ts';
 import type { TalkView } from '../views.ts';
+import { Wakes } from './Wakes.tsx';
 
 type T = (zh: string) => string;
 type Kind = TalkView['posts'][number]['kind'];
@@ -66,6 +67,7 @@ export function Talk({ t, v, factory, item, close }: { t: T; v?: TalkView; facto
           </span>
         ) : null}
       </div>
+      {v?.wakes ? <Wakes t={t} v={v.wakes} factory={factory} /> : null}
       <div className="tk-bar">
         <div className="tk-kinds" role="tablist">
           {KINDS.map((k) => (

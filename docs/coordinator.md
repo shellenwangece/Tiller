@@ -136,10 +136,11 @@ session (never `--resume`) in a process of its own. A change of the settings nee
 - **Caps.** `max_per_hour` (default 6) and `max_per_day` (default 40, the factory's local day). At a cap what can wait
   waits. Urgent rows pass both, up to twice `max_per_hour`; past that only a message or an answer of the user starts one.
 - **A waiting session.** While turns are started (switched on, live, nothing missing), `tiller inbox wait` gets only the
-  rows an ended turn left open. Switched off, or with a setting missing, it gets every row.
+  rows that a turn left open after its model answered; a row without an answer is tried again by a turn. Switched off, or
+  with a setting missing, it gets every row except those of a turn that still runs.
 - **Model.** `model` of the settings, without one `claude-sonnet-5-6`. A choice with
   `scripts/tiller coordinator` and `model NAME` stays above it.
-- **Seen.** `scripts/tiller coordinator`: today's turns and the cap, how many were urgent, what they
+- **Seen.** On the talk panel of the page and with `scripts/tiller coordinator`: today's turns and the cap, how many were urgent, what they
   were for, the tokens, each turn. In the cost view they are `control`, in the overhead `inbox` or `alert`.
 - **Too long.** After `max_minutes` (default 30) its process group gets SIGTERM.
 - Output of each turn: `coordinator/turn-*.out` in the factory folder, kept 14 days.

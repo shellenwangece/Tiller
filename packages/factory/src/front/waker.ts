@@ -1,7 +1,7 @@
 // When a turn of the coordinator starts. Each reads its context anew, so things that can wait are collected into one: it
 // starts when the oldest has waited long enough, or at once for what is urgent, and takes everything that is open. The
 // limits hold back only what can wait. No model is asked whether one is needed, and no row is given to two turns. While
-// this is on, a session that waits for the inbox gets only what an ended turn left open (REQ-801).
+// this is on, a session that waits for the inbox gets only what a turn answered by its model left open (REQ-801).
 import type { Stored } from '../contract/events.ts';
 import type { Answer, Clock, Doer, Effects, Log, Settings } from '../contract/ports.ts';
 import { shownName } from '../contract/projects.ts';
@@ -99,11 +99,21 @@ export class Waker {
   next(): number | undefined {
     return this.set?.enabled === true ? 15_000 : undefined;
   }
-  /** What `tiller inbox wait` is given. While turns are started the rows are theirs, else two would answer one. */
+  /**
+   * What `tiller inbox wait` is given, so that two never answer one row. A row of a turn that runs is that turn's, also
+   * when waking was switched off meanwhile. While turns are started the session gets only what a turn left open after an
+   * answer of its model: a row without one is tried again by the next turn. A copy runs no turn: it gets every row.
+   */
   forSession(rows: InboxRow[]): InboxRow[] {
-    if (!this.on()) return rows;
-    const left = new Set(this.list().flatMap((t) => (t.end ? t.rows : [])));
-    return rows.filter((r) => left.has(r.id));
+    if (this.d.effects.mode !== 'live') return rows;
+    // the last turn that had a row says whose it is
+    const last = new Map(this.list().flatMap((t) => t.rows.map((r) => [r, t] as const)));
+    const on = this.on();
+    return rows.filter((r) => {
+      const t = last.get(r.id);
+      if (t && !t.end) return false;
+      return !on || (t !== undefined && t.end?.data.why !== 'no_answer');
+    });
   }
 
   /** The reason nobody is woken, stored when it changes. */

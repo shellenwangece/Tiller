@@ -36,7 +36,7 @@ function stand(more: object = {}, mode: 'live' | 'withheld' = 'live') {
     writeFileSync(s.exit, `exited ${code}\n`);
     over.add(s.unit);
   };
-  return { log, started, stopped, waker, alert, say, end, go: async (minutes: number) => ((t += minutes * MIN), waker.round()) };
+  return { coordinator, log, started,stopped, waker, alert, say, end, go: async (minutes: number) => ((t += minutes * MIN), waker.round()) };
 }
 
 test('what can wait is collected into one turn; the words of the person start one at once, beside it', async () => {
@@ -136,6 +136,26 @@ test('while turns are started, a waiting session gets only what an ended turn le
   // and it is given to no second turn
   await s.go(60);
   expect(s.started).toHaveLength(1);
+});
+
+test('a row of a turn that got no answer stays with the turns, and one that runs keeps its row also when switched off', async () => {
+  const s = stand({ batch_minutes: 0, max_per_hour: 20 });
+  const session = (): string[] => s.waker.forSession(inboxRows(s.log)).map((r) => r.id);
+  s.say(1);
+  await s.go(1);
+  s.end(0, false, '1');
+  await s.go(1);
+  // waits for its retry: not the session's
+  expect(session()).toEqual([]);
+  s.waker.chooseModel({ model: 'fable' }, 'person');
+  await s.go(1);
+  expect(s.started).toHaveLength(2);
+  expect(session()).toEqual([]);
+  s.coordinator.enabled = false;
+  expect(session()).toEqual([]);
+  s.end(1);
+  await s.go(1);
+  expect(session()).toEqual(['message:post-1']);
 });
 
 test('switched off, or unable to start a turn, the waiting session gets every row and nobody else starts', async () => {
