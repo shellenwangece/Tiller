@@ -316,7 +316,8 @@ export class RepoRead {
       if (o.only && o.only.path !== w.path) continue;
       const dir = /^gitdir:\s*(.+)$/m.exec((await quiet(() => readFile(join(w.path, '.git'), 'utf8'))) ?? '')?.[1]?.trim();
       const t: Tree = { path: w.path, main: i === 0, locked: w.lock !== undefined && lockHolds(w.lock), leased: this.leased(w), held: o.held(w.path), clean: true, done: { pr: 'unknown', merged: 'unknown', contained: 'unknown', idle_min: 'unknown' } };
-      if (i > 0) t.done = await done(w.head, w.branch, dir ? await idle(w.path, ...['HEAD', 'index', 'logs/HEAD'].map((f) => join(dir, f))) : 'unknown', w.path);
+      // not the log of HEAD: git rewrites it in every tree when it expires reflogs, after any fetch
+      if (i > 0) t.done = await done(w.head, w.branch, dir ? await idle(w.path, ...['HEAD', 'index'].map((f) => join(dir, f))) : 'unknown', w.path);
       // it reads the whole tree, so only for one that nothing else keeps
       if (treeVerdict(t, c.worktree_roots, o.limits).go) {
         const s = await this.git(w.path, ['status', '--porcelain', '--untracked-files=all']);

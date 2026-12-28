@@ -145,7 +145,9 @@ describe('worktrees and branches', { timeout: SPAWN_TIMEOUT }, () => {
       }
       writeFileSync(join(p, 'mine.txt'), 'not committed');
       writeFileSync(join(admin, 'tiller-prepared'), 'h');
-      old(1, p, join(admin, 'HEAD'), join(admin, 'index'), join(admin, 'logs/HEAD'));
+      old(1, p, join(admin, 'HEAD'), join(admin, 'index'));
+      // as git leaves it after expiring reflogs: new, with nobody at work
+      utimesSync(join(admin, 'logs/HEAD'), new Date(), new Date());
       if (leased) s.put({ kind: 'lease', card: 'REQ-1', ref: 'REQ-1.1', data: { role: 'build', by: 'tiller', worktree: p } });
       return p;
     };
