@@ -7,6 +7,7 @@ import type { EventIn } from '../contract/events.ts';
 import type { Answer, Attempts, Caller, Clock, Log, Settings } from '../contract/ports.ts';
 import { scrub } from '../effects/scrub.ts';
 import { boardOf, startable } from '../state/decide.ts';
+import { nextKey } from '../state/next-key.ts';
 
 export type Body = Record<string, unknown>;
 export const ok = (body: Record<string, unknown>): Answer => ({ status: 200, body: { ok: true, ...body } });
@@ -128,10 +129,7 @@ export function cardCommands(d: CardDeps) {
     const card = log.alone(() => {
       const had = madeBy(log, src);
       if (had) return had;
-      const own = settings.front.key_prefix;
-      const prefix = (typeof own === 'string' ? own : (settings.factory.split(/[^A-Za-z0-9]/).find(Boolean) ?? 'T')).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'T';
-      const n = Number(log.one(`SELECT max(cast(substr(card, ?) AS INTEGER)) AS n FROM event WHERE kind = 'card' AND card GLOB ?`, prefix.length + 2, `${prefix}-[0-9]*`)?.n ?? 0);
-      const key = `${prefix}-${n + 1}`;
+      const key = nextKey(log, settings);
       log.append({ kind: 'card', card: key, data: { by: by(who) }, src }, put(key, 'title', title, who), put(key, 'text', text, who), put(key, 'source', who.from === 'browser' ? 'user' : 'coordinator', who), ...(b.intent === 'note' ? [put(key, 'intent', 'note', who)] : []),...(verify ? [put(key, 'verify', verify, who)] : []), ...set.map((w) => put(key, w.name, w.value, who)));
       return key;
     });

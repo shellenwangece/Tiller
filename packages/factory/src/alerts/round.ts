@@ -6,6 +6,7 @@ import { Cards } from '../state/cards.ts';
 import { alarms } from './alarms.ts';
 import { agentHeld, coordinatorWaits, trackCoordinator } from './coordinator.ts';
 import { notYet } from './not-yet.ts';
+import { redCard } from './red-card.ts';
 
 type AlertsView = NonNullable<Shapes['cockpit.alerts']>;
 type Row = AlertsView['alerts'][number];
@@ -73,6 +74,7 @@ export class Alerts {
     } catch (e) {
       fault('coordinator waits', e);
     }
+    let reds: Evidence[] = [];
     for (const a of this.all) {
       let found: Evidence[];
       try {
@@ -83,6 +85,7 @@ export class Alerts {
         for (const l of lit.values()) if (l.code === a.code) seen.add(l.ref);
         continue;
       }
+      if (a.code === 'base-red') reds = found;
       await Promise.all(found.map(async (e) => {
         const ref = `${a.code}@${e.on}`;
         seen.add(ref);
@@ -104,6 +107,11 @@ export class Alerts {
     const worked = agentHeld(log);
     const owed = new Set(coordinatorWaits(log).filter((w) => !worked.has(w.card)).map((w) => `card-stuck@item:${w.card}`));
     for (const l of lit.values()) if (!seen.has(l.ref) && !owed.has(l.ref)) await this.apart(`alert ${l.code}`, () => this.clear(l));
+    // each round while it is lit: a card that could not be stored is made the next time
+    for (const l of this.lit()) {
+      const e = reds.find((x) => l.ref === `base-red@${x.on}`);
+      if (e) await this.apart('card of a red check', () => redCard(this.env, e, l.lit_at));
+    }
     // lit and not delivered: sent again, whoever has taken it
     for (const l of this.lit()) if (this.all.find((a) => a.code === l.code)?.phone) await this.apart(`alert ${l.code}`, () => this.ringAlert(l));
     await this.apart('blind alerts', () => this.ringForBlind());

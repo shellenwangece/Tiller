@@ -101,7 +101,7 @@ const namedAt = (log: Log, card: string, since: string): string => [since, Strin
   UNION ALL SELECT substr(pos, 1, 24) FROM field WHERE card = ?1 AND name = 'depends_on')`, card)?.at ?? '')].sort()[1] as string;
 
 export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)): Alarm[] {
-  const { log, settings, effects } = env;
+  const { log, settings } = env;
   const outside = (): Settings => settings.outside as Settings;
   /** Asked again at this moment: is it still so? The answer is in the log when `ask` comes back. */
   const again = (a: () => Alarm, source: (e: Evidence) => string) => async (e: Evidence, ask: Outside, _w: unknown, now: string): Promise<Witness> => {
@@ -183,22 +183,16 @@ export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)):
     },
   };
 
-  /** The newest run of the check on each base branch. */
+  /** The newest finished run of the check on each base branch: one that waits or runs says nothing, and hides nothing (REQ-822). */
   const baseRuns = (l: Log): { repo: string; branch: string; ref: string; sha: string; state: string; at: string; no_machine: unknown }[] =>
-    l.all(`SELECT data ->> 'repo' AS repo, data ->> 'branch' AS branch, ref, data ->> 'sha' AS sha, data ->> 'state' AS state, data ->> 'no_machine' AS no_machine, at, max(pos) AS pos
-      FROM event WHERE kind = 'run' AND data ->> 'what' = 'check' AND data ->> 'state' <> 'cancelled' GROUP BY 1, 2`)
+    l.all(`SELECT data ->> 'repo' AS repo, data ->> 'branch' AS branch, ref, data ->> 'sha' AS sha, data ->> 'state' AS state, data ->> 'no_machine' AS no_machine, max(at) AS at
+      FROM event WHERE kind = 'run' AND data ->> 'what' = 'check' AND data ->> 'state' IN ('green', 'red') GROUP BY 1, 2`)
       .filter((r) => r.branch === 'main' || settings.repos.some((s) => s.id === r.repo && s.base === r.branch)) as ReturnType<typeof baseRuns>;
   const base: Alarm = {
-    code: 'base-red', phone: false, fix: 'Nothing can merge: find the commit that broke it, mend it or take it back.',
+    code: 'base-red', phone: false, fix: 'P0: find the commit that broke it, mend it or take it back, with [P0] in the title.',
     evidence: (l) => baseRuns(l).filter((r) => r.state === 'red' && !r.no_machine).map((r) => ({ on: `branch:${r.repo}:${r.branch}`, since: r.at, text: `the checks of ${r.repo} ${r.branch} are red on ${r.sha.slice(0, 8)}`, facts: [r.ref, r.sha] })),
-    // a second run of the same commit: it is asked for once, and its answer comes in with the runs
-    witness: async (e, _ask, _w, now) => {
-      const [run = '', sha = ''] = e.facts;
-      const reds = Number(log.one(`SELECT count(*) AS n FROM event WHERE kind = 'run' AND data ->> 'what' = 'check' AND data ->> 'sha' = ? AND data ->> 'state' = 'red'`, sha)?.n);
-      if (reds > 1) return says('a second run', now, true);
-      void effects.ask('run.repeat', `base-red:${run}`, { run }).catch((x: unknown) => env.fault('base-red', x));
-      return says('a second run', now, undefined);
-    },
+    // lit at once: a second run of the same commit took an hour, and the next merge replaced it
+    witness: async (_e, _ask, _w, now) => says('the run', now, true),
   };
 
   /** Attempts whose process was found gone, and when first. */

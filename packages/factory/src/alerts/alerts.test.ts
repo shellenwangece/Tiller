@@ -40,6 +40,7 @@ function factory(witness: Record<string, EventIn[]> = {}, more: { alive?: 'yes' 
     answer: (id, a) => (log.one('SELECT 1 AS x FROM open_question WHERE ref = ?', id) ? (log.append({ kind: 'answer', ref: id, data: a }), 'stored') : 'gone'),
   };
   const settings = {
+    factory: 'acme', front: {},
     drive: { mode: 'drive', ceiling: 2, min_mem_gb: 1, min_disk_gb: 20 }, tools: [], repos: [{ id: WEB, aliases: [], base: 'dev', local: false }],
     outside: { machine: 'here', janitor: { disks: [{ path: '/data', min_free_gb: 150 }] }, probes: [{ env: 'production', monitor: 'prod' }, { env: 'staging' }], services: [{ id: 'b2-backup', kind: 'b2' }] },
   } as unknown as Settings;
@@ -101,20 +102,37 @@ describe('an alert is lit when its witness says yes, and only then', () => {
     }
   });
 
-  test('base-red: a second run of the same commit is asked for once, and decides', async () => {
+  test('base-red: a red finished run lights at once, and one that waits or runs does not hide it', async () => {
     const f = factory();
     f.put(-5, run(1, 'red'));
+    f.put(-1, run(2, 'running'));
     await f.go(0);
-    await f.go(2);
-    expect([f.codes(), f.unknown(), f.effects.map((e) => [e.kind, e.id])]).toEqual([[], [`base-red@branch:${WEB}:dev`], [['run.repeat', `base-red:${WEB}:1`], ['run.repeat', `base-red:${WEB}:1`]]]);
-    f.put(3, run(1, 'running'));
-    await f.go(4);
-    f.put(5, run(1, 'red'));
-    await f.go(6);
-    expect(f.codes()).toEqual([`base-red@branch:${WEB}:dev`]);
+    expect([f.codes(), f.effects]).toEqual([[`base-red@branch:${WEB}:dev`], []]);
     f.put(7, run(2, 'green'));
     await f.go(8);
     expect(f.codes()).toEqual([]);
+  });
+
+  test('base-red: one P0 card with the alert, a new one only when the branch turns red again after the last was dealt with', async () => {
+    const f = factory();
+    const cards = (): unknown[] => f.log.all(`SELECT c.card, (SELECT value FROM field p WHERE p.card = c.card AND p.name = 'priority') AS priority FROM card c ORDER BY c.card`).map((r) => [r.card, r.priority]);
+    const turn = async (min: number, id: number, state: 'red' | 'green'): Promise<void> => (f.put(min, run(id, state)), f.go(min));
+    f.put(-6, { kind: 'run', ref: `${WEB}:0`, data: { repo: WEB, workflow: 'CI', branch: 'dev', sha: sha('c'), state: 'cancelled', what: 'check' } });
+    await f.go(-5);
+    expect(cards()).toEqual([]);
+    await turn(0, 1, 'red');
+    await turn(1, 2, 'red');
+    expect([f.codes(), cards()]).toEqual([[`base-red@branch:${WEB}:dev`], [['ACME-1', 'P0']]]);
+    // green and red again while the card is open: the same card
+    await turn(2, 3, 'green');
+    await turn(3, 4, 'red');
+    expect(cards()).toEqual([['ACME-1', 'P0']]);
+    f.put(4, { kind: 'dropped', card: 'ACME-1', data: { by: 'coordinator', reason: 'flaky' } });
+    await f.go(5);
+    expect(cards()).toEqual([['ACME-1', 'P0']]);
+    await turn(6, 5, 'green');
+    await turn(7, 6, 'red');
+    expect(cards()).toEqual([['ACME-1', 'P0'], ['ACME-2', 'P0']]);
   });
 
   // the three lists that promise something, each broken once
