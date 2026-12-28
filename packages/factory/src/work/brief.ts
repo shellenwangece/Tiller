@@ -85,7 +85,7 @@ const forVerifier = (o: BriefInput, what: string[], clauses: string[], place: st
   `\`${passLine(o)} CHECK CHECK ...\``,
   "- --run 'COMMAND', from your list: you saw the thing do it (a test, a script, the program); exit 0 passes, and it must fail if the clause does not hold.",
   "- --run 'COMMAND' --shows 'TEXT': the same, and its output must show TEXT. For a clause about what is printed: a program that prints the wrong thing ends with 0 too.",
-  "- --look 'PASS: WHAT YOU SAW' FILE: a page, screenshot or log of it, in the temporary folder; 'FAIL: WHAT IS WRONG' when it is wrong.",
+  "- --look 'PASS: WHAT YOU SAW' FILE: a page, screenshot or log of it, in the temporary folder; 'FAIL: WHAT IS WRONG' when it is wrong. A change that shows on screen passes only with a browser screenshot (png, jpg) that you looked at.",
   "- --text 'COMMAND' --shows 'TEXT': only for a clause that is itself about the text of a file. The source is no proof of behaviour.",
   `Example with two clauses: \`${passLine(o)} --run 'npm run check' --look 'PASS: the total shows 226.00' ${o.temp}/total.png\``,
   'Exit 0 accepted; 1 recorded as failed: stop; 2 refused: correct the call.',

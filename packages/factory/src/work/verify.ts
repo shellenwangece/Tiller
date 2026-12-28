@@ -91,6 +91,22 @@ export function asWritten(log: Log, card: string, now: string, merge: string): b
   return !log.one(`SELECT 1 AS yes FROM event WHERE kind = 'field' AND card = ? AND ref = 'verify' AND pos > ? AND data ->> 'value' != ?`, card, began, now);
 }
 
+// what a person sees: pages, styles and the scripts and files the browser loads
+const INTERFACE = /(\.(tsx|jsx|css|scss|vue)|(^|\/)public\/.*\.(js|html))$/;
+const IS_TEST = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[jt]sx?$/;
+const PICTURE = /\.(png|jpe?g|webp|gif)$/i;
+
+/** A merge of this card changes what a person sees. A merge that git cannot read here says nothing. */
+async function changesInterface(d: VerifyDeps, card: string): Promise<boolean> {
+  for (const m of d.log.all('SELECT repo, merge_sha FROM merged WHERE card = ?', card)) {
+    const path = d.settings.repos.find((x) => x.id === m.repo)?.path;
+    if (!path) continue;
+    const diff = await d.run('git', ['-C', path, 'diff', '--name-only', `${String(m.merge_sha)}^1`, String(m.merge_sha)]);
+    if (diff.exit === 0 && diff.out.split('\n').some((f) => INTERFACE.test(f) && !IS_TEST.test(f))) return true;
+  }
+  return false;
+}
+
 /** The build the test site had at the check before the commands ran: another one now means they saw two builds. */
 export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/outlook' | 'verify/pass' | 'verify/script' | 'verify/skip', Command> {
   const seen = new Map<string, string | undefined>();
@@ -140,11 +156,11 @@ export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/o
     'verify/pass': answer(async (b, who) => {
       const changedCopy = await leftChanged(d, b.item, who);
       if (changedCopy) return refuse(changedCopy);
-      return record(b, who);
+      return record(b, who, await changesInterface(d, b.item));
     }),
   };
 
-  function record(b: Asked, who: Caller): Answer {
+  function record(b: Asked, who: Caller, onScreen: boolean): Answer {
     return d.log.alone(() => {
       // sent again because the answer got lost: what was recorded stands
       const mine = who.token ? d.workers.whoIs(who.token) : undefined;
@@ -162,6 +178,9 @@ export function verifyCommands(d: VerifyDeps): Record<'verify/check' | 'verify/o
       if (bad) return refuse('a clause is either a command with its exit code or a look with its file');
       const read = b.clauses.find((c) => c.seen === 'ran' && onlyReads(c.run ?? ''));
       if (read) return refuse(`\`${read.run}\` only reads files: it does not show what the program does`);
+      if (onScreen && b.clauses.every((c) => c.pass) && !b.clauses.some((c) => c.seen === 'looked' && PICTURE.test(c.file ?? ''))) {
+        return refuse("this change shows on screen: open it in a browser, take a screenshot, look at it, and give it with --look 'PASS: what you saw' shot.png");
+      }
       const dir = join(d.home, 'evidence', r.attempt);
       const clauses = b.clauses.map(({ shows, shown, ...given }, i) => {
         const c = shows === undefined ? given : { ...given, look: `${shown ? 'shows' : 'does not show'} "${shows}"` };

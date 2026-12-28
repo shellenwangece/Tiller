@@ -164,6 +164,18 @@ describe('who may judge', () => {
     expect(onlyPrints(cmd)).toBe(yes);
   });
 
+  test.each([['page.tsx', /refused, nothing is recorded: this change shows on screen[^]*A-1: accepted\n/], ['page.test.tsx', /^((?!refused)[^])*A-1: accepted\n/]] as const)('a change of %s: a page is accepted only with a screenshot', slow, async (file, said) => {
+    await open();
+    s.plan('build', `echo x > ${file}\n${BUILD}`);
+    const pass = 'tiller verify pass $TILLER_CARD --sha $(git rev-parse HEAD)';
+    s.plan('verify', `${pass} --text 'git show HEAD:work.txt' --shows A-1.1 > "$PLAN/said"\necho shot > "$TMPDIR/shot.png"\n${pass} --look 'PASS: the page shows it' "$TMPDIR/shot.png" >> "$PLAN/said"\nsay done\n`);
+    s.card('A-1', 'tool');
+    await s.until('handed over', () => s.state('A-1') === 'to_merge');
+    s.merge('tool', 'a-1-1');
+    await s.until('judged', () => s.state('A-1') === 'done');
+    expect(readFileSync(s.at('plan', 'said'), 'utf8')).toMatch(said);
+  });
+
   test('a clause about a file: printing it is no check, what it must show is', slow, async () => {
     await open();
     s.plan('build', BUILD);

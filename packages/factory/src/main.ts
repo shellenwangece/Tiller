@@ -259,7 +259,7 @@ export async function start(o: StartOptions): Promise<Running> {
 }
 
 /** What this machine's command line may send; everything else is the signed-in person's alone. */
-const CLI = /^(drive\/(new_item|edit_item|drop_item|reopen_item|retry_item|ask_user|withdraw_question|record_answer|mode|ceiling|cancel|login|follow_up|take|coordinator_model|goal_new|goal_first|goal_drop|goal_group|wait|ruling_add|ruling_link)|alerts\/ack|inbox(\/(done|reply|read))?|verify\/\w+|link|grant|where|project\/plan)$/;
+const CLI = /^(drive\/(new_item|edit_item|drop_item|reopen_item|retry_item|ask_user|withdraw_question|record_answer|mode|ceiling|cancel|login|follow_up|take|coordinator_model|goal_new|goal_first|goal_change|goal_drop|goal_group|wait|ruling_add|ruling_link)|alerts\/ack|inbox(\/(done|reply|read))?|verify\/\w+|link|grant|where|project\/plan)$/;
 /** And what the page may not: it is the coordinator's, or a verifier's. */
 const NOT_PAGE = /^(drive\/(ask_user|withdraw_question|record_answer|goal_first|ruling_add|ruling_link)|inbox\/(done|reply)|verify\/\w+|where|project\/plan)$/;
 /** A session of a worker, by the token Tiller gave it: only this. Whether the token is one is the part's to say. */

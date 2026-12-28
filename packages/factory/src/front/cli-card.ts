@@ -121,6 +121,10 @@ export async function cmdGoal(c: Call): Promise<number> {
     for (const goal of keys) await command(c, 'drive/goal_drop', { goal });
     return (c.log(`${keys.join(', ')} dropped`), 0);
   }
+  if (action === 'change' && keys.length === 1 && !only(c.opt, ['done-when']) && typeof doneWhen === 'string' && doneWhen.trim()) {
+    await command(c, 'drive/goal_change', { goal: keys[0], done_when: doneWhen });
+    return (c.log(`${keys[0]} changed: done-when`), 0);
+  }
   if (action === 'group' && keys.length && !only(c.opt, ['name']) && typeof c.opt.name === 'string') {
     for (const goal of keys) await command(c, 'drive/goal_group', { goal, group: c.opt.name });
     return (c.log(`${keys.length} goal(s) ${c.opt.name.trim() ? `in the group ${c.opt.name.trim()}` : 'out of their group'}`), 0);
