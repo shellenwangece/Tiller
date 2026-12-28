@@ -1,4 +1,4 @@
-// The part `front`: the questions, the chat, the cards as a person changes them, the coordinator's inbox, the
+// The part `front`: the questions, the chat, the cards as a person changes them, the coordinator's inbox and its turns, the
 // small files for scripts, the phone's copy, and the new versions of Tiller itself.
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -10,16 +10,21 @@ import type { Answer, Caller, Command, Env, Part } from '../contract/ports.ts';
 import { extraProjects, memberOf, projectFinder, projectNames, shownName } from '../contract/projects.ts';
 import type { Shapes } from '../contract/shapes.ts';
 import { Beat } from '../effects/beat.ts';
+import { run } from '../effects/run.ts';
+import { Turns } from '../effects/turn.ts';
+import { systemd } from '../effects/units.ts';
 import { LATE, SelfUpdate } from '../effects/update.ts';
+import { lookOnly } from '../effects/withheld.ts';
 import { settleAnswers } from './answers.ts';
 import { cardCommands, isText, listOf, no, ok, waitsThatEnd, type Body } from './cards.ts';
 import { Files, whereIs } from './files.ts';
-import { pageLang, setPageLang, type Factory } from './home.ts';
+import { pageLang, setPageLang, tillerLine, type Factory } from './home.ts';
 import { roView, type Known } from './phone.ts';
 import { questionPart, releaseIsYours, type Asked } from './questions.ts';
 import { grant } from './rights.ts';
 import { rulingCommands, rulingsView } from './rulings.ts';
 import { talkCommands, talkView } from './talk.ts';
+import { Waker } from './waker.ts';
 import type { Age } from './wire.ts';
 
 export type FrontDeps = {
@@ -47,8 +52,9 @@ export function makeFront(env: Env, d: FrontDeps): Part {
   // the lists as they are now, not as the page last got them: a file is written right after what changed
   const places = new Cards(env);
   const holders = (): Map<string, Shown> => new Map([...standsOf(places)].map(([key, b]) => [key, b.list]));
-  const files = new Files({ log, settings, now, dir: d.factory.dir, factory: d.factory.key ?? d.factory.name, look: d.look, holders, mode, ceiling, board: () => boardOf(env) });
+  const files = new Files({ log, settings, now, dir: d.factory.dir, factory: d.factory.key ?? d.factory.name, look: d.look, holders, mode, ceiling, forSession: (rows) => waker.forSession(rows), board: () => boardOf(env) });
   const q = questionPart({ log, clock, effects, asked: env.questions as Asked, factory: () => shownName(settings), releasable: () => releaseIsYours(d.look('cockpit.release_pipeline'), d.look('cockpit.release_journey')) });
+  const waker = new Waker({ log, clock, settings, effects, turns: new Turns(join(d.factory.dir, 'coordinator'), d.tillerHome, systemd(live() ? run : lookOnly(run))), line: (args) => tillerLine(d.tillerHome, shownName(settings))(args) });
   const beatUrl = live() && d.restart ? process.env.TILLER_HEARTBEAT_URL : undefined;
   const beat = new Beat(beatUrl);
   const updater = new SelfUpdate(d.root, join(d.factory.dir, 'self-update'));
@@ -169,6 +175,7 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     'drive/retry_item': answerFirst(cards['drive/retry_item']!),
     'drive/edit_item': (b, who) => (b.acceptance === undefined ? cards['drive/edit_item']!(b, who) : answerFirst(cards['drive/edit_item']!)(b, who)),
     'drive/ask_user': q.askUser, 'drive/withdraw_question': q.withdraw, 'drive/record_answer': q.record,
+    'drive/coordinator_model': (b, who) => waker.chooseModel(b, who.by),
     lang: (b) => {
       if (b.lang !== 'zh' && b.lang !== 'en') return { status: 422, body: { error: 'lang is zh or en' } };
       setPageLang(d.tillerHome, b.lang);
@@ -202,21 +209,26 @@ export function makeFront(env: Env, d: FrontDeps): Part {
     };
   }
 
-  const TALK = ['message', 'message_seen'] as const;
+  const TALK = ['message', 'message_seen', 'turn', 'setting', 'question', 'answer', 'alert', 'wait', 'pull'] as const;
   return {
     name: 'front',
     commands,
-    views: { meta: () => ({ ...meta(), ...switcher() }), decisions: q.decisions, 'cockpit.needs_you': q.needsYou, talk: () => talkView(log), rulings: () => rulingsView(log), ro: () => phoneView() },
+    views: { meta: () => ({ ...meta(), ...switcher() }), decisions: q.decisions, 'cockpit.needs_you': q.needsYou, talk: () => talkView(log, waker.view()), rulings: () => rulingsView(log), ro: () => phoneView() },
     of: (project) => ({ meta: () => metaOf(project), decisions: () => decisionsOf(project), 'cockpit.needs_you': () => needsOf(project), rulings: () => rulingsOfProject(project), ro: () => phoneView(project) }),
     reads: { meta: ['setting', 'lease', 'lease_end', 'card', 'field', 'question', 'answer', 'wait', 'wait_end', 'verdict', 'dropped', 'arrived', 'build', 'pull'], talk: TALK, rulings: ['ruling'] },
-    doers: { 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
-    // what an old log left open is closed: it would stay "not known" for ever
-    observers: { 'coordinator.wake': () => Promise.resolve({ is: 'failed', error: 'no turn is started any more' }) },
+    doers: { 'coordinator.wake': waker.wake, 'self.update': (a) => updater.update({ ui: a.ui === true, code: a.code === true }), 'phone.page': () => Promise.reject(new Error('the page of the phone is fetched with `tiller readonly snapshot`')) },
+    // asked and no result seen: a turn that is in the log is watched to its end by the round; anything else is closed
+    observers: { 'coordinator.wake': (a) => Promise.resolve(log.latest('turn', { ref: String(a.turn) }) ? { is: 'done' as const, result: {} } : { is: 'failed' as const, error: 'there is no such turn' }) },
     rounds: [
       { name: 'files', every_ms: 60_000,limit_ms: 5 * 60_000, on: WRITES_FILES, run: () => files.write() },
       { name: 'cards.json', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['verdict', 'pull', 'arrived', 'build', 'lease', 'lease_end'], run: () => files.writeCards() },
       { name: 'waits', every_ms: 5 * 60_000,limit_ms: 5 * 60_000, on: ['pull', 'run', 'arrived', 'build', 'wait'], run: () => waitsThatEnd(log) },
       { name: 'answers', every_ms: 5 * 60_000,limit_ms: 5 * 60_000, on: ['answer'], run: () => settleAnswers(log, cards['drive/drop_item']) },
+      // a rule comes first: an answer it settles wakes nobody
+      { name: 'coordinator', every_ms: 60_000, limit_ms: 5 * 60_000, on: ['message', 'answer', 'alert'], next: () => waker.next(), run: async () => {
+        if (waker.next()) await settleAnswers(log, cards['drive/drop_item']);
+        await waker.round();
+      } },
       { name: 'heartbeat', every_ms: beatUrl ? 60_000 : 10 * 60_000, limit_ms: 2 * 60_000, run: () => beat.ping() },
       // building and checking a new version takes several steps of minutes, at times twice
       { name: 'update', every_ms: 60_000, limit_ms: 45 * 60_000, next: () => (stale() ? 3_000 : undefined), run: update },
@@ -226,4 +238,4 @@ export function makeFront(env: Env, d: FrontDeps): Part {
 
 const LABEL: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
 const PHONE_READS = ['stations', 'items','lists', 'goals', 'alerts', 'waits', 'metrics', 'line_station_counts', 'lines', 'step_sources', 'release_journey', 'release_pipeline', 'release', 'quota', 'ci', 'needs_you', 'done_today', 'done_yesterday', 'p0_open', 'lead_time_median_min', 'first_time_right_pct', 'runners', 'tokens'] as const;
-const WRITES_FILES = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'arrived', 'build', 'question', 'answer', 'wait', 'wait_end', 'message', 'alert', 'setting'] as const;
+const WRITES_FILES = ['card', 'field', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'link', 'review', 'arrived', 'build', 'question', 'answer', 'wait', 'wait_end', 'message', 'alert', 'setting', 'turn'] as const;

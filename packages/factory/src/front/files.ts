@@ -9,10 +9,10 @@ import type { Shapes } from '../contract/shapes.ts';
 import { byHand, type Board } from '../state/decide.ts';
 import { field, listOf } from './cards.ts';
 import { writeWhole } from './home.ts';
-import { INBOX_FILE, inboxRows, type InboxFile } from './rows.ts';
+import { INBOX_FILE, inboxRows, type InboxFile, type InboxRow } from './rows.ts';
 import { SNAPSHOT_FILE, STATUS_FILE, type GateFile, type StatusFile, type StatusRow } from './snapshots.ts';
 
-export type FileDeps = { log: Log; settings: Settings; now: () => string; dir: string; factory: string; look: <K extends keyof Shapes>(key: K) => Shapes[K]; /** Each card's word, as the pages have it: the list it stands in. */ holders: () => Map<string, Shown>; mode: () => string; ceiling: () => number; /** Who may start (state/decide.ts). */ board: () => Board };
+export type FileDeps = { log: Log; settings: Settings; now: () => string; dir: string; factory: string; look: <K extends keyof Shapes>(key: K) => Shapes[K]; /** Each card's word, as the pages have it: the list it stands in. */ holders: () => Map<string, Shown>; mode: () => string; ceiling: () => number; /** Who may start (state/decide.ts). */ board: () => Board; /** The rows of the inbox file: not those a turn of the coordinator takes. */ forSession?: (rows: InboxRow[]) => InboxRow[] };
 
 export class Files {
   constructor(private readonly d: FileDeps) {}
@@ -30,7 +30,7 @@ export class Files {
   }
 
   inbox(): void {
-    writeWhole(join(this.d.dir, INBOX_FILE), JSON.stringify({ v: 1, seq: this.seq(), at: this.d.now(), factory: this.d.factory, rows: inboxRows(this.d.log) } satisfies InboxFile));
+    writeWhole(join(this.d.dir, INBOX_FILE), JSON.stringify({ v: 1, seq: this.seq(), at: this.d.now(), factory: this.d.factory, rows: (this.d.forSession ?? ((r) => r))(inboxRows(this.d.log)) } satisfies InboxFile));
   }
 
   /** What `tiller stop-gate` judges: work that is left and nobody does. While Tiller starts workers itself, starting is not the coordinator's. */

@@ -118,17 +118,77 @@ scripts/tiller card ask REQ-12 --question 'Keep the old invoices?' --options 'Ye
   user said in chat, in their words and marked `via: chat`; `--go-on` settles it in the same call: only when the answer
   lets the card go on.
 
-## The daemon wakes no model (REQ-699)
+## Turns started by the daemon (REQ-801)
 
-Tiller starts no turn of the coordinator. What no rule decides stays a row for a person, or for a session that a person
-started and that runs `tiller inbox wait`. A `coordinator` section in the settings starts nothing; its `cwd` is still read,
-so that the cost of earlier turns stays apart from the work of cards.
+Off by default. With `front.coordinator.enabled: true` in the factory's `settings.json`, a daemon of a **live** factory
+looks at the same rows, without a model, and starts one headless Claude Code turn when it is time. A turn is always a new
+session (never `--resume`) in a process of its own. A change of the settings needs no restart.
 
-A model is started for a work task only: a builder, a verifier, the write-time review. `effects/model-gate.ts` refuses
-while Tiller runs every unit, and every start of a model's program, from anywhere else, and every call of a model over the
-network. `control.test.ts` walks a live Tiller through a question, alerts, a retry and the inbox and counts none. Not
-covered: a script with another name that starts a model itself, as a plain process. The reading process runs
+- **Rules first.** An answer that its question's `--then` settles wakes nobody.
+- **Input.** A summary made from the facts: the rows with the command that answers each, their cards, the state of the
+  factory, the paths of the rule files. At most 90,000 characters.
+- **When.** What can wait is collected: a turn starts when the oldest row has waited `batch_minutes` (default 25, 0: at
+  once). A message or an answer of the user, `production-down` and everything about a P0 card start one at the next look.
+  Whatever starts a turn, it gets every open row (at most 20).
+- **One at a time**, except that something urgent starts a turn beside the one that runs, six at most.
+- **Never two for one row.** A row is given to one turn. Only a turn that never began, or whose model gave no answer, gives
+  its rows back: after 10 minutes, at once when another model was chosen.
+- **Caps.** `max_per_hour` (default 6) and `max_per_day` (default 40, the factory's local day). At a cap what can wait
+  waits. Urgent rows pass both, up to twice `max_per_hour`; past that only a message or an answer of the user starts one.
+- **A waiting session.** While turns are started (switched on, live, nothing missing), `tiller inbox wait` gets only the
+  rows an ended turn left open. Switched off, or with a setting missing, it gets every row.
+- **Model.** `model` of the settings, without one `claude-sonnet-5-6`. A choice with
+  `scripts/tiller coordinator` and `model NAME` stays above it.
+- **Seen.** `scripts/tiller coordinator`: today's turns and the cap, how many were urgent, what they
+  were for, the tokens, each turn. In the cost view they are `control`, in the overhead `inbox` or `alert`.
+- **Too long.** After `max_minutes` (default 30) its process group gets SIGTERM.
+- Output of each turn: `coordinator/turn-*.out` in the factory folder, kept 14 days.
+
+```json
+"front": {
+  "coordinator": {
+    "enabled": true,
+    "command": "/home/you/.local/bin/claude",
+    "model": "claude-sonnet-5-6",
+    "cwd": "/home/you/work",
+    "rules": ["/home/you/work/AGENTS.md"],
+    "batch_minutes": 25,
+    "max_per_hour": 6,
+    "max_per_day": 40,
+    "max_minutes": 30,
+    "permissions": {
+      "allow": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash(/home/you/tiller/scripts/tiller ack *)",
+        "Bash(/home/you/tiller/scripts/tiller inbox done *)",
+        "Bash(/home/you/tiller/scripts/tiller inbox reply *)",
+        "Bash(/home/you/tiller/scripts/tiller wait *)",
+        "Bash(/home/you/tiller/scripts/tiller verify check *)",
+        "Bash(git status *)",
+        "Bash(git log *)",
+        "Bash(git diff *)",
+        "Bash(git show *)",
+        "Bash(ghc --caller *)"
+      ],
+      "deny": []
+    }
+  }
+}
+```
+
+`command`, `cwd` and `permissions.allow` have no default. While one is missing or wrong, or the list lets every command
+through, no turn starts and `scripts/tiller coordinator` says why. The turn runs with `--permission-mode dontAsk`: what the list does not
+name is refused (the CLI's own user and folder settings apply too). Always refused: `gh pr merge`, `gh api`,
+`gh workflow run`, forced pushes, `ScheduleWakeup`, `CronCreate`, `Monitor`.
+
+## No other model (REQ-699)
+
+A model is started for a work task (a builder, a verifier, the write-time review) and for a turn above.
+`effects/model-gate.ts` refuses while Tiller runs every other unit, every other start of a model's program, and every call
+of a model over the network. `control.test.ts` walks a live Tiller through a question, alerts, a retry and the inbox.
+Not covered: a script with another name that starts a model itself, as a plain process. The reading process runs
 `claude -p "/usage"` for the quota, which calls no model.
 
-The cost view keeps three accounts apart: `items` (the work of cards), `review`, and `control` (turns that only steered;
-zero from this version on).
+The cost view keeps three accounts apart: `items` (the work of cards), `review`, and `control` (turns that only steered).

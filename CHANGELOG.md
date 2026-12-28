@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Coordinator turns are back (REQ-801): off by default; `front.coordinator` in settings.json switches them on (docs/coordinator.md).
+
 ### Removed
 
 - Second copies of the same numbers and pages (REQ-714): the offline single-file page and `tiller readonly snapshot` (the phone opens the read-only copy), the daily report, the tile wall, accuracy block and overhead detail of the efficiency page, the playbook comparison page, and the CI usage and GitHub quota blocks of the rail with their two lamps.

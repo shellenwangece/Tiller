@@ -295,7 +295,24 @@ export type CockpitView = {
 
 export type TalkPost = { id: string; kind: 'message' | 'answer' | 'comment'; text: string; at: string; item?: string; by: string; replies: { text: string; at: string; by?: string }[]; unread: number; open: boolean; done?: { note: string; at: string } };
 /** Talk with the coordinator (REQ-275, card 25). */
-export type TalkView = { posts: TalkPost[]; unread: number; listener: { state: 'listening' | 'stopped' | 'silent' | 'never'; last_at?: string; age_s?: number }; banner: boolean; next_changes: string[] };
+export type TalkView = { posts: TalkPost[]; unread: number; listener: { state: 'listening' | 'stopped' | 'silent' | 'never'; last_at?: string; age_s?: number }; banner: boolean; next_changes: string[]; wakes?: WakesView };
+/** Today's turns of the coordinator and its model (REQ-512); absent without a `coordinator` section in the settings. */
+export type WakesView = {
+  state: 'on' | 'off';
+  model?: string;
+  models: string[];
+  running: { id: string; model: string }[];
+  waiting: { n: number; at?: string };
+  held?: { reason: string; detail: string };
+  today: {
+    n: number;
+    cap: number;
+    urgent: number;
+    reasons: { reason: string; n: number }[];
+    tokens: { read: number; cached: number; written: number; missing: number };
+    turns: { id: string; at: string; model: string; why?: 'urgent' | 'deadline' | 'batch'; about: { reason: string; item?: string }[]; end?: string; read?: number; written?: number }[];
+  };
+};
 
 export const VIEWS = ['meta', 'flow', 'sessions', 'cost', 'health', 'services', 'machines', 'gateway', 'decisions', 'agents', 'cockpit', 'talk', 'rulings', 'check'] as const;
 
@@ -363,7 +380,7 @@ export type LinksView = {
   day: string;
   audit: AuditRow[];
 };
-/** `items`: the work of cards. `review`: the write-time reviews Tiller starts. `control`: turns that only steered the work; none are started since REQ-699. */
+/** `items`: the work of cards. `review`: the write-time reviews Tiller starts. `control`: turns that only steered the work, the coordinator turns among them. */
 export type CostSummary = { total: Money; items: ({ item: string } & Money)[]; unattributed: { sessions: number } & Money; excluded?: { sessions: number } & Money; review?: { sessions: number } & Money; control?: { sessions: number } & Money };
 
 export type AgentState = 'running' | 'waiting_machine' | 'stalled' | 'lost' | 'waiting_you';

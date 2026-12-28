@@ -1,10 +1,11 @@
-// Orchestration starts no model (REQ-699). A live Tiller, with the real state, work and command line, is walked through what
+// Orchestration starts no model (REQ-699), but the one turn of the coordinator that is switched on (REQ-801). A live Tiller, with the real state, work and command line, is walked through what
 // steers the work: a question and its answer, alerts, a retry, the inbox. Every process it starts goes through stand-ins that
 // write down what they were asked to run.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../tools/test-setup/temp-root.ts';
+import { SPAWN_TIMEOUT } from '../../../tools/test-setup/timeouts.ts';
 import { waitFor } from '../../../tools/test-setup/wait.ts';
 import { upkeep } from '../../upkeep/src/index.ts';
 import { refused } from './effects/model-gate.ts';
@@ -53,8 +54,8 @@ test('answering a question, alerts, a retry and the inbox start no model', async
   const home = newHome({
     drive: { mode: 'observe', ceiling: 0, min_mem_gb: 0, min_disk_gb: 0 },
     tools: [],
-    // as a factory that had the coordinator switched on
-    front: { key_prefix: 'REQ', coordinator: { enabled: true, command: join(programs.bin, 'claude'), model: 'opus', cwd, permissions: { allow: ['Read'] }, batch_minutes: 0 } },
+    // as a factory that has its coordinator switched off
+    front: { key_prefix: 'REQ', coordinator: { enabled: false, command: join(programs.bin, 'claude'), model: 'opus', cwd, permissions: { allow: ['Read'] }, batch_minutes: 0 } },
   });
   takeLive(home);
   const t = (running = await stand({ home, makers: real, live: true }));
@@ -108,6 +109,21 @@ test('answering a question, alerts, a retry and the inbox start no model', async
   expect(await answered('-|-', 'Yes', 5)).toEqual({ state: 'to_start', open: true });
 
   expect(programs.started()).toEqual([]);
+  expect(refused).toEqual([]);
+});
+
+test('switched on, a row that no rule settles starts one turn, and no other model', { timeout: SPAWN_TIMEOUT }, async () => {
+  const programs = standInPrograms();
+  vi.stubEnv('PATH', `${programs.bin}${delimiter}${process.env.PATH}`);
+  const cwd = makeTemp('tiller-control-wake-');
+  const command = join(programs.bin, 'claude');
+  const home = newHome({ drive: { mode: 'observe', ceiling: 0, min_mem_gb: 0, min_disk_gb: 0 }, tools: [], front: { key_prefix: 'REQ', coordinator: { enabled: true, command, cwd, permissions: { allow: ['Read'] }, batch_minutes: 0 } } });
+  takeLive(home);
+  const t = (running = await stand({ home, makers: real, live: true }));
+  t.put({ kind: 'message', ref: 'post-1', data: { by: 'person', kind: 'message', text: 'what now?' } });
+  await waitFor(() => programs.started().length > 0);
+  await waitFor(() => t.caughtUp);
+  expect(programs.started()).toEqual([expect.stringMatching(new RegExp(`^systemd-run .*--unit=tiller-turn-\\d+ .* -- /usr/bin/env ${command} -p .*--model claude-sonnet-5-6 `))]);
   expect(refused).toEqual([]);
 });
 

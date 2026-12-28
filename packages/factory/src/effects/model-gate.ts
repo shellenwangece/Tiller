@@ -1,5 +1,5 @@
-// A model is started for a work task and for nothing else (REQ-699). A builder, a verifier and a review say that they are
-// one (`asWork`); everything else that starts a unit or a model's program is refused while it runs, whatever the name it
+// A model is started for a work task (REQ-699) and for one turn of the coordinator (REQ-801), and for nothing else. A
+// builder, a verifier and a review say that they are a task (`asWork`), the turn names its unit (`asWake`); everything else that starts a unit or a model's program is refused while it runs, whatever the name it
 // got the command from. A wrapper with another name, started as a plain process, is not recognised: only a unit is.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ChildProcess } from 'node:child_process';
@@ -8,6 +8,16 @@ import { basename } from 'node:path';
 const work = new AsyncLocalStorage<true>();
 export const asWork = <T>(start: () => T): T => work.run(true, start);
 const inWork = (): boolean => work.getStore() === true;
+
+const waking = new AsyncLocalStorage<string>();
+/** The one start that is no work task: the unit of a turn of the coordinator (effects/turn.ts), by that very name. */
+export const asWake = <T>(unit: string, start: () => T): T => waking.run(unit, start);
+const wakeUnit = (): string | undefined => {
+  const unit = waking.getStore();
+  return unit && /^tiller-turn-\d+$/.test(unit) ? unit : undefined;
+};
+/** The call that starts that unit; a model's program started any other way stays refused. */
+const startsWake = (file: string, args: readonly string[]): boolean => !!wakeUnit() && basename(file) === 'systemd-run' && args.includes('--') && args.slice(0, args.indexOf('--')).includes(`--unit=${wakeUnit()}`);
 
 const asking = new AsyncLocalStorage<true>();
 /** `codex app-server` asked for the account's limits only: no model is called. That one command line and no other. */
@@ -24,7 +34,7 @@ function refuse(what: string): never {
 
 /** A unit can run anything under any name, so no unit starts outside a work task. */
 export function workOnly(unit: string): void {
-  if (!inWork()) refuse(`the unit ${unit}`);
+  if (!inWork() && unit !== wakeUnit()) refuse(`the unit ${unit}`);
 }
 
 const NAMES = 'claude|codex|opencode|gemini|aider|llm';
@@ -53,7 +63,7 @@ export function guardModelStarts(): void {
   const spawn = proto.spawn;
   proto.spawn = function (o) {
     const args = o.args?.slice(1) ?? [];
-    const model = inWork() || asksLimits(o.file, args) ? undefined : modelProgram(o.file, args);
+    const model = inWork() || asksLimits(o.file, args) || startsWake(o.file, args) ? undefined : modelProgram(o.file, args);
     if (model) refuse(model);
     return spawn.call(this, o);
   };
