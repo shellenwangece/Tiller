@@ -453,6 +453,26 @@ describe('the test site', { timeout: SPAWN_TIMEOUT }, () => {
     expect([say(), s.r.pipeline()?.test_site.verifiable]).toEqual(['nothing_waiting', ['REQ-1']]);
   });
 
+  test('the newest commit not green yet: the newest green one goes, with the cards it holds, and never an older one than the site runs', async () => {
+    const s = await stand({ jobs });
+    const decision = (): unknown => s.r.pipeline()?.test_site.decision;
+    const [a, b] = [s.card('REQ-1', { accepted: false }), s.card('REQ-2', { accepted: false })];
+    const c = s.card('REQ-3', { accepted: false });
+    s.later(20);
+    s.runOf(a, 'check', 'green');
+    s.runOf(b, 'check', 'green');
+    s.runOf(c, 'check', 'running');
+    expect(decision()).toEqual({ action: 'deploy', sha: b, items: ['REQ-1', 'REQ-2'] });
+    expect(s.r.pipeline()?.test_site.built).toBe(true);
+    // the site already runs a newer one than the only green commit left: nothing goes backwards
+    const d = s.card('REQ-4', { accepted: false });
+    s.build('staging', c);
+    s.later(20);
+    expect(decision()).toEqual({ action: 'hold', reason: 'not_green' });
+    s.runOf(d, 'check', 'green');
+    expect(decision()).toEqual({ action: 'deploy', sha: d, items: ['REQ-4'] });
+  });
+
   test('it says when an image is being built, when one is built and waits, and when it is deployed (REQ-690)', async () => {
     const s = await stand({ jobs });
     const now = (): object => {
