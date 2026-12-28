@@ -307,6 +307,8 @@ export function cardCommands(d: CardDeps) {
     'drive/goal_first': (b: Body, who: Caller) => (Array.isArray(b.goals) && b.goals.length ? order([...b.goals, ...goalsOf(log).map((g) => g.key).filter((k) => !(b.goals as unknown[]).includes(k))], who) : bad('goals is a list of goal keys')),
     // `archived` set to false by a person also keeps it open when all its cards are done
     'drive/goal_reopen': onGoal(() => true, 'goal is a goal key', (k, _b, who) => [[put(k, 'archived', false, who)], {}]),
+    // a goal made by mistake leaves the pages; one with unfinished cards stays
+    'drive/goal_drop': onGoal((b) => !log.one(`SELECT 1 AS n FROM card c JOIN field f ON f.card = c.card AND f.name = 'goal' WHERE f.value = ? AND c.state NOT IN ('done', 'to_release', 'dropped')`, String(b.goal)), 'goal is a goal key without unfinished cards', (k, _b, who) => [[put(k, 'archived', true, who)], {}]),
     'drive/goal_group': onGoal((b) => typeof b.group === 'string' && b.group.length <= 80, 'goal and group (a name of up to 80 characters, empty to leave the group) are required', (k, b, who) => [[put(k, 'group', (b.group as string).trim(), who)], { group: (b.group as string).trim() }]),
   };
 }
