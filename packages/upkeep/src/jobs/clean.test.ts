@@ -133,6 +133,29 @@ describe('worktrees and branches', { timeout: SPAWN_TIMEOUT }, () => {
     }
   });
 
+  test('a resting tree of Tiller loses what was installed, keeps its files; not while somebody has it', async () => {
+    const s = stand();
+    const make = (branch: string, leased = false): string => {
+      const p = s.at('home', 'worktrees', branch);
+      git(s.at('repo'), 'worktree', 'add', '-q', '-b', branch, p, 'main');
+      const admin = s.at('repo/.git/worktrees', branch);
+      for (const d of ['node_modules', '.next']) {
+        mkdirSync(join(p, d));
+        writeFileSync(join(p, d, 'x'), 'x');
+      }
+      writeFileSync(join(p, 'mine.txt'), 'not committed');
+      writeFileSync(join(admin, 'tiller-prepared'), 'h');
+      old(1, p, join(admin, 'HEAD'), join(admin, 'index'), join(admin, 'logs/HEAD'));
+      if (leased) s.put({ kind: 'lease', card: 'REQ-1', ref: 'REQ-1.1', data: { role: 'build', by: 'tiller', worktree: p } });
+      return p;
+    };
+    const [rests, held] = [make('rests'), make('held', true)];
+    await s.cleaner.round();
+    expect(['node_modules', '.next', 'mine.txt'].map((n) => existsSync(join(rests, n)))).toEqual([false, false, true]);
+    expect(existsSync(s.at('repo/.git/worktrees/rests/tiller-prepared'))).toBe(false);
+    expect([existsSync(join(held, 'node_modules')), s.faults]).toEqual([true, []]);
+  });
+
   test('a merged worktree in a folder of Tiller goes within the hour, also when the settings name neither folder nor repository', async () => {
     for (const named of [true, false]) {
       const s = stand(named ? {} : { settings: { repos: [] } });

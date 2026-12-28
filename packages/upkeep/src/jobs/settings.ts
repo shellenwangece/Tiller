@@ -23,7 +23,7 @@ const Clean = z.object({
   docker: z.strictObject({ cap_gb: z.number().min(1).max(10_000).default(20) }).optional(),
   /** Forgotten background work. `keep`: a part of the name of what stays and is not listed. */
   leftovers: z.union([z.literal(false), z.object({ keep: z.array(z.string().trim().min(1)).default([]), max_per_run: count.default(20) })]).default({ keep: [], max_per_run: 20 }),
-  limits: z.object({ temp_min_age_min: z.number(), worktree_grace_min: z.number(), worktree_abandoned_days: z.number(), scratch_idle_days: z.number() }).partial().default({}),
+  limits: z.object({ temp_min_age_min: z.number(), worktree_grace_min: z.number(), worktree_abandoned_days: z.number(), scratch_idle_days: z.number(), deps_idle_min: z.number() }).partial().default({}),
   max_temp_per_run: count.default(2000),
   /** With the grace and `every_min`, merged work is gone within the hour: a low number here lets a backlog fill the disk. */
   max_worktrees_per_run: count.default(100),

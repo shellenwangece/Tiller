@@ -4,14 +4,14 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import type { Clock, Doer, Effects, Log, Observed, Observer, RepoSettings } from '../../../factory/src/contract/ports.ts';
-import { dropBranch, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
+import { depsIn, dropBranch, dropDeps, dropFolder, dropTree, keepCommits, pruneDocker } from '../effects/clean.ts';
 import { git, type Run } from '../../../factory/src/effects/run.ts';
 import { Leftovers } from './clean-left.ts';
 import { attemptScraps, heldNow, PROC, RepoRead, sessionFolder, sessionFolders, sessionsNow, tempFolder, tempFolders, type BranchRow, type Held, type TreeRow } from './clean-read.ts';
-import { branchVerdict, LIMITS, PLAIN, sessionVerdict, sizeGb, tempVerdict, treeVerdict, under, type Limits, type TempFolder, type Verdict } from './clean-rules.ts';
+import { branchVerdict, depsVerdict, LIMITS, PLAIN, sessionVerdict, sizeGb, tempVerdict, treeVerdict, under, type Limits, type TempFolder, type Verdict } from './clean-rules.ts';
 import type { CleanSettings } from './settings.ts';
 
-const WHAT = ['worktree', 'branch', 'attempt', 'temp', 'scratch', 'process', 'container'] as const;
+const WHAT = ['worktree', 'branch', 'attempt', 'temp', 'scratch', 'process', 'container', 'deps'] as const;
 type What = (typeof WHAT)[number] | 'docker';
 type Plan = Verdict & { what: What; name: string };
 /** `trees_only`: a repository the cleaning's settings do not name; only the worktrees Tiller made of it may go. */
@@ -48,13 +48,16 @@ export class Cleaner {
   }
   /** The repositories to look at. The folders Tiller puts its workers in count without being named. */
   private places(s: CleanSettings): RepoPlace[] {
-    const dir = this.d.worktrees_dir?.();
-    const own = [join(this.d.home, 'worktrees'), ...(typeof dir === 'string' && dir ? [dir] : [])];
+    const own = this.own();
     const named = new Set(s.repos.map((c) => c.repo));
     return [
       ...s.repos.map((c) => ({ ...c, worktree_roots: [...c.worktree_roots, ...own] })),
       ...this.d.repos().filter((r) => r.path && !named.has(r.path)).map((r) => ({ repo: r.path, base: r.local ? r.base : `origin/${r.base}`, worktree_roots: own, keep_branches: [], trees_only: true })),
     ];
+  }
+  private own(): string[] {
+    const dir = this.d.worktrees_dir?.();
+    return [join(this.d.home, 'worktrees'), ...(typeof dir === 'string' && dir ? [dir] : [])];
   }
   private read(s: CleanSettings, c: RepoPlace, held: Held, only?: { path?: string; branch?: string }): ReturnType<RepoRead['read']> {
     mkdirSync(this.objects, { recursive: true });
@@ -112,6 +115,8 @@ export class Cleaner {
         const went = v.go && !dry && left-- > 0 && (await go('worktree', { repo: c.repo, path: w.path, sha: w.head }, [w.path])) > 0;
         if (went || (dry && v.go)) free.add(w.branch ?? '');
         if (!went) plan.push({ what: 'worktree', name: w.path, ...v });
+        // a tree that stays keeps its files, not what can be installed again
+        if (!went && !dry && depsVerdict(w.tree, this.own(), limits).go && depsIn(w.path).length) await go('deps', { repo: c.repo, path: w.path }, [w.path]);
       }
       left = s.max_branches_per_run;
       for (const b of c.trees_only ? [] : found.branches) {
@@ -193,6 +198,7 @@ export class Cleaner {
     if (what === 'process') return this.leftovers.processSeen(Number(args.pid), String(args.start));
     if (what === 'container') return this.leftovers.containerSeen(String(args.id), String(args.key));
     if (what === 'docker') return this.cacheSeen();
+    if (what === 'deps') return depsIn(String(args.path)).length ? { is: 'not_done' } : { is: 'done', result: { n: 1 } };
     if (what === 'attempt' && strings(args.paths)) {
       let n = 0;
       for (const p of args.paths) if (!(await attemptScraps(p)).length) n++;
@@ -224,6 +230,7 @@ export class Cleaner {
     if (!s || s.dry_run || this.d.effects.mode === 'withheld') throw new Error('the cleaning is switched off');
     const { what } = args;
     if (what === 'worktree' || what === 'branch') return this.dropWork(s, what, args);
+    if (what === 'deps') return this.dropBuilt(s, args);
     if (what === 'docker' && s.docker) return (await pruneDocker(this.d.run, s.docker.cap_gb), { n: 1 });
     if (what === 'process' || what === 'container') return this.leftovers.end(s, what, args);
     if ((what !== 'attempt' && what !== 'temp' && what !== 'scratch') || !strings(args.paths)) throw new Error(`nothing to clean by the name ${String(what)}`);
@@ -256,6 +263,15 @@ export class Cleaner {
     for (const p of args.paths) out[!(await may(p)) ? 'refused' : (await drop(p)) ? 'n' : 'failed']++;
     return out;
   };
+
+  /** Looked at anew: a worker may have come since the plan. */
+  private async dropBuilt(s: CleanSettings, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const c = this.places(s).find((r) => r.repo === args.repo);
+    if (!c) throw new Error('not a repository of the settings');
+    const row = (await this.read(s, c, await heldNow(this.d.files), { path: String(args.path) })).trees[0];
+    if (!row || !depsVerdict(row.tree, this.own(), limitsOf(s)).go) return { n: 0 };
+    return { n: (await dropDeps(row.path)) ? 1 : 0 };
+  }
 
   private async dropWork(s: CleanSettings, what: 'worktree' | 'branch', args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const c = this.places(s).find((r) => r.repo === args.repo);

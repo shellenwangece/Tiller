@@ -14,7 +14,7 @@ fi
 copy=$cache-$(sha256sum package-lock.json | cut -c1-12)
 exec 9>"$dir.lock"
 flock 9
-if [ ! -f "$copy/.done" ]; then
+if [ ! -f "$copy/.done" ] || [ ! -d "$copy/node_modules" ]; then
   echo "prepare-npm: first worktree with this lock file, installing into $copy"
   rm -rf "$copy"
   mkdir "$copy"

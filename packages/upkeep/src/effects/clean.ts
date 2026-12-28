@@ -1,5 +1,6 @@
 // The commands that remove something, each by the narrowest call there is: git itself refuses a worktree that is not clean
 // and a branch that is checked out. Whether a thing may go is asked right before, in jobs/clean.ts.
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { chmod, lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, must, type Run } from '../../../factory/src/effects/run.ts';
@@ -33,6 +34,32 @@ async function openUp(path: string): Promise<void> {
 export async function dropFolder(path: string): Promise<boolean> {
   const gone = (): Promise<boolean> => rm(path, { recursive: true, force: true }).then(() => true, () => false);
   return (await gone()) || (await openUp(path), gone());
+}
+
+const BUILT = ['node_modules', '.next'];
+const stampIn = (path: string): string | undefined => {
+  try {
+    const dir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(path, '.git'), 'utf8'))?.[1]?.trim();
+    return dir && join(dir, 'tiller-prepared');
+  } catch {
+    return undefined;
+  }
+};
+/** What of a prepared tree can go. A tree that was never prepared has nothing that Tiller could put back. */
+export function depsIn(path: string): string[] {
+  const stamp = stampIn(path);
+  if (!stamp || !existsSync(stamp)) return [];
+  return BUILT.map((n) => join(path, n)).filter((p) => lstatSync(p, { throwIfNoEntry: false })?.isDirectory());
+}
+/** The stamp first: without it the next worker prepares the tree again, however far the removal came. */
+export async function dropDeps(path: string): Promise<boolean> {
+  const found = depsIn(path);
+  const stamp = stampIn(path);
+  if (!found.length || !stamp) return false;
+  await rm(stamp, { force: true });
+  let all = true;
+  for (const p of found) all = (await dropFolder(p)) && all;
+  return all;
 }
 
 export const pruneDocker = (run: Run, keep_gb: number): Promise<string> => must(run, 'docker', ['builder', 'prune', '--force', '--keep-storage', `${Math.floor(keep_gb)}GB`], { limit_ms: 30 * 60_000 });

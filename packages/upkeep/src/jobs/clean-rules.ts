@@ -5,7 +5,7 @@ export type Known = boolean | 'unknown';
 /** `backup`: its commits are in no base, so a ref keeps them before it goes. */
 export type Verdict = { go: boolean; why: string; backup?: true };
 export type TempName = { name: string; only?: string[] | undefined };
-export const LIMITS = { temp_min_age_min: 60, worktree_grace_min: 30, worktree_abandoned_days: 14, scratch_idle_days: 7 };
+export const LIMITS = { temp_min_age_min: 60, worktree_grace_min: 30, worktree_abandoned_days: 14, scratch_idle_days: 7, deps_idle_min: 10 };
 export type Limits = typeof LIMITS;
 
 const stay = (why: string): Verdict => ({ go: false, why });
@@ -110,6 +110,19 @@ export function treeVerdict(t: Tree, roots: string[], l: Limits): Verdict {
   if (t.held !== false) return stay('a process is in it, or not known');
   const d = doneVerdict(t.done, l);
   return d.go && t.clean !== true ? stay('files that are not committed, or not known') : d;
+}
+
+/**
+ * What a preparing put into a worktree of Tiller, and the next preparing puts there again. It goes long before the tree
+ * does: a few trees of open pull requests fill a disk.
+ */
+export function depsVerdict(t: Tree, own: string[], l: Limits): Verdict {
+  if (t.main || !own.some((r) => under(t.path, r) && !under(r, t.path))) return stay('outside the folders of Tiller');
+  if (t.leased) return stay('somebody has it');
+  if (t.locked) return stay('locked');
+  if (t.held !== false) return stay('a process is in it, or not known');
+  if (t.done.idle_min === 'unknown' || t.done.idle_min < l.deps_idle_min) return stay('touched lately');
+  return { go: true, why: `nobody worked in it for ${l.deps_idle_min} min` };
 }
 
 export type Branch = { name: string; kept: boolean; out: boolean; leased: boolean; done: Done };
