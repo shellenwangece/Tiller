@@ -52,7 +52,7 @@ export function untold(log: Log, card: string): { ref: string; text: string }[] 
   return all.filter((t) => t.data.text && !given.has(t.ref)).map((t) => ({ ref: t.ref, text: String(t.data.text) }));
 }
 
-export type BriefInput = { card: string; role: Role; repo: RepoSettings; branch?: string; worktree: string; temp: string; merges: string[]; /** The test site to check on, its address and the build it runs. */ env?: string; site?: string; build?: string; /** What earlier runs of the card left: pictures, logs, notes. */ files?: string[] };
+export type BriefInput = { card: string; role: Role; repo: RepoSettings; branch?: string; worktree: string; temp: string; merges: string[]; /** The test site to check on, its address and the build it runs. */ env?: string; site?: string; build?: string; /** What earlier runs of the card left: pictures, logs, notes. */ files?: string[]; /** Names of the variables of `work.pass_env` it has, never their values. */ vars?: string[] };
 
 export function brief(log: Log, o: BriefInput): string {
   const { card, repo } = o;
@@ -73,6 +73,7 @@ const forVerifier = (o: BriefInput, what: string[], clauses: string[], place: st
   `Merges: ${o.merges.map((m) => m.slice(0, 12)).join(', ') || 'none'}   Checked on: ${o.env ?? 'the merge'}   Worktree (the merge): ${o.worktree}`,
   o.env ? `${o.env}${o.site ? ` (${o.site})` : ''} runs build ${(o.build ?? '?').slice(0, 12)}, which holds the merge: you need not check that.` : '',
   ...place,
+  o.vars?.length ? `Set in your environment: ${o.vars.join(', ')}. A sign-in a clause needs is among these: use it, never print a value.` : '',
   o.env && o.env === o.repo.production ? `${o.env} is PRODUCTION: a hotfix, checked there. Only read. Change no data there: submit no form that writes, create, edit or delete nothing, call no API that writes.` : '',
   o.files?.length ? `Files that earlier runs left for this card (open them with Read): ${o.files.join(', ')}` : 'Earlier runs left no files for this card.',
   'Fix nothing: no commit or push. Check every clause yourself.',

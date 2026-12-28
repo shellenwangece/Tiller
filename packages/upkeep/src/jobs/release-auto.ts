@@ -55,10 +55,12 @@ function refused(log: Log, question: string, sha: string): boolean {
 const FOR_A_PERSON = ['irreversible', 'deletes_data'];
 
 /** Nothing goes by itself now, because what waits needs a person's click. */
-export function waitsForClick(log: Log): boolean {
+export function waitsForClick(log: Log, branch: string): boolean {
   // a line of an earlier release that moves on says nothing about what waits now
   const last = log.events('auto').findLast((e) => e.data.state === 'not_released' || e.data.state === 'releasing');
-  return FOR_A_PERSON.includes(last?.data.why ?? '');
+  if (!FOR_A_PERSON.includes(last?.data.why ?? '')) return false;
+  // the person's click may have been given outside Tiller: the version it waited with is merged already
+  return !log.one(`SELECT 1 AS x FROM pull p JOIN event e ON e.pos = p.pos WHERE p.state = 'merged' AND p.head = ? AND e.data ->> 'base' = ?`, last?.data.candidate ?? '', branch);
 }
 
 /** A live release started after this one: production is that one's now, and nothing is taken back under it. */

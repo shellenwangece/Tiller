@@ -304,7 +304,7 @@ export class Workers implements Attempts {
       return none;
     }
     const words = role === 'build' ? untold(log, card) : [];
-    writeFileSync(f.brief, brief(log, { card, role, repo: p.repo, worktree: path, temp: there ? join(there.dir(attempt), 'tmp') : f.temp, merges: p.merges, ...(p.branch ? { branch: p.branch } : {}), ...siteOfBrief(this.d, p.env), ...(role === 'verify' ? { files: leftBy(this.d, card) } : {}) }), { mode: 0o600 });
+    writeFileSync(f.brief, brief(log, { card, role, repo: p.repo, worktree: path, temp: there ? join(there.dir(attempt), 'tmp') : f.temp, merges: p.merges, ...(p.branch ? { branch: p.branch } : {}), ...siteOfBrief(this.d, p.env), ...(role === 'verify' ? { files: leftBy(this.d, card), vars: varsOf(this.d.settings) } : {}) }), { mode: 0o600 });
     const r = await effects.ask('agent.start', `${attempt}:start`, { attempt, role }, card);
     // over there it may run although no answer came: the lease stays while that is not ruled out, so no second one starts
     if (r.phase !== 'done' && (!host || (await this.alive(attempt)) === 'no')) return host ? this.machineFailed(lease, host, String(r.result.error)) : failed(r.result.error);
@@ -603,4 +603,9 @@ export const shortOf = (temp: string): string => join('/tmp',`tla-${createHash('
 function link(temp: string): void {
   rmSync(shortOf(temp), { force: true });
   symlinkSync(temp, shortOf(temp));
+}
+
+function varsOf(settings: Parameters<typeof passed>[0]): string[] {
+  const pass = passed(settings);
+  return typeof pass === 'string' ? [] : Object.keys(pass.env);
 }

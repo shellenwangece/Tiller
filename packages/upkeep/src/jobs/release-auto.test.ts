@@ -251,6 +251,15 @@ describe('the drills of the release by itself (REQ-582)', { timeout: SPAWN_TIMEO
     expect(releaseIsYours(s.r.pipeline(), s.r.journey())).toBe(true);
   });
 
+  test('once the waiting version is merged outside Tiller, the queue asks no more', async () => {
+    const s = await drill('prisma/migrations/1/m.sql');
+    s.jobs.release.risk = [{ dimension: 'database', paths: ['**/migrations/**'], irreversible: true }];
+    await s.round();
+    const head = String(s.day() && s.log.events('auto').at(-1)?.data.candidate);
+    s.put({ kind: 'pull', ref: 'me/web#990', data: { repo: 'me/web', state: 'merged', head, base: 'main', branch: 'release/by-hand', cards: [], merge: 'f'.repeat(40) } });
+    expect(releaseIsYours(s.r.pipeline(), s.r.journey())).toBe(false);
+  });
+
   test('a path that starts with a dot is matched by a rule that names it', async () => {
     const s = await drill('.github/workflows/deploy.yml');
     s.jobs.release.risk = [{ dimension: 'database', paths: ['.github/**'], irreversible: true }];

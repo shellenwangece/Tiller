@@ -114,7 +114,7 @@ export class Releases {
     const runs = runsOf(log).slice(0, 5).map(({ left: _left, ...r }) => r);
     const merges = mergesOf(log);
     const days = daysOf(log);
-    return { test_site: testSite(log, t, this.now), merge_held: held, ...(gate ? { gate } : {}), runs, ...(merges.length ? { merges } : {}), ...(days.length ? { days } : {}), ...(takenBack(log) ? { taken_back: true } : {}), ...(waitsForClick(log) ? { waits_click: true } : {}),...(locked ? { locked_until: locked } : {}) };
+    return { test_site: testSite(log, t, this.now), merge_held: held, ...(gate ? { gate } : {}), runs, ...(merges.length ? { merges } : {}), ...(days.length ? { days } : {}), ...(takenBack(log) ? { taken_back: true } : {}), ...(waitsForClick(log, this.d.jobs().release.branch) ? { waits_click: true } : {}),...(locked ? { locked_until: locked } : {}) };
   }
   journey(): Shapes['cockpit.release_journey'] {
     const t = this.target();
