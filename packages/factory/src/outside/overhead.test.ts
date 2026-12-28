@@ -145,14 +145,16 @@ describe('overhead', () => {
     const agent = (rows: object[] = []): object[] => [say('a1', 'brief', { isSidechain: true }), call('before'), ...rows, call('edits', ['Edit', { file_path: '/w/a.ts' }])];
     const launch = (description: string): object => call('d', ['Agent', { description }, 'launch']);
     // the card in a task name says nothing: the coordinator has no task name, so it cannot count for an agent only
-    expect(await judge([say('t1', 'ship req-7', { origin: { kind: 'human' } }), woken, launch('REQ-7 chores')], agent())).toMatchObject({ d: 'notice', before: 'notice', edits: 'notice' });
+    expect(await judge([say('t1', 'ship req-7', { origin: { kind: 'human' } }), woken, launch('REQ-7 acceptance')], agent())).toMatchObject({ d: 'notice', before: '-', edits: '-' });
+    // a card nobody asked for leaves the agent the factory's
+    expect(await judge([say('t1', 'ship req-7', { origin: { kind: 'human' } }), woken, launch('REQ-8 acceptance')], agent())).toMatchObject({ before: 'notice', edits: 'notice' });
     // a message of the person's turn makes the agent theirs from there on; one of a woken turn does not
     const sent = { type: 'attachment', uuid: 'm', attachment: { type: 'queued_command', prompt: 'also ship it', origin: { kind: 'coordinator' } } };
     const send = call('s', ['SendMessage', { to: 'x1', message: 'also ship it' }]);
     expect(await judge([woken, launch('triage'), say('t3', 'and release'), send], agent([sent]))).toMatchObject({ before: 'notice', edits: '-' });
     expect(await judge([woken, launch('triage'), send], agent([sent]))).toMatchObject({ before: 'notice', edits: 'notice' });
   });
-  test('work on an asked card is judged alike for the coordinator, an agent and a reviewer', async () => {
+  test('work on an asked card: alike for coordinator and reviewer; an agent sent to the card is always theirs', async () => {
     const triggers = { notice: '<task-notification>done</task-notification>', hook: 'Stop hook feedback:\nwork left' };
     const copy = '/w/req-7-1';
     const deeds: [string, string, boolean][] = [['/w', 'cat a.ts', false], ['/w', `cat ${copy}/a.ts`, true], [copy, 'cat a.ts', true], [copy, 'git push', true]];
@@ -174,7 +176,7 @@ describe('overhead', () => {
         for (let i = 0; i < 4; i++) got.push(...(await usage.read()));
         const judged = Object.fromEntries(got.flatMap((e) => (e.kind === 'turn_use' ? e.data.ids!.map((id) => [id, e.data.why ?? '-']) : [])));
         const want = why === 'hook' ? 'hook' : theirs ? '-' : 'notice';
-        expect({ why, cwd, command, coordinator: judged.coordinator, agent: judged.agent, reviewer: judged.reviewer }).toEqual({ why, cwd, command, coordinator: want, agent: want, reviewer: want });
+        expect({ why, cwd, command, coordinator: judged.coordinator, agent: judged.agent, reviewer: judged.reviewer }).toEqual({ why, cwd, command, coordinator: want, agent: '-', reviewer: want });
       }
     }
   });

@@ -18,8 +18,9 @@ Who made the call (coordinator, agent, reviewer) does not matter.
 - A watch that ends in the middle of the person's turn takes the turn from there on, until the person speaks. The end of other
   work does not.
 - An agent has the matter of the call that launched it. A message from a turn of the person's gives it more to do and makes
-  it theirs from there on. The card in its task name says nothing: the coordinator has no task name, so the same work
-  would count for one and not for the other.
+  it theirs from there on.
+- An agent sent to a card the person had asked for (its description or brief names the card) is theirs, whoever's turn
+  launched it: acceptance and chores on their card are their work (the user, 12-28). The launching call is judged as any other.
 - A Codex run (a reviewer) has the matter of the call that started it, as an agent does. Its rollout names no launcher, so
   what it is told is matched to the last `codex exec`, or script named `codex*.sh`, at most 20 minutes before: in the
   folder the command spells out (`-C`, `cd`), else naming the numbers a script was given. A run nothing matches (a worker
@@ -41,6 +42,8 @@ Who made the call (coordinator, agent, reviewer) does not matter.
 
 ## Known limits
 
+- An agent sent to an asked card is theirs for all it does, also a fix of the factory whose brief only mentions the card.
+  The coordinator doing the same acceptance itself, outside the card's copy, in a turn the factory started, stays overhead.
 - **The cause of a failed card is known only when somebody has read it.** Rework that a fault of the factory caused, on a
   card the person asked for, is not seen as overhead. It takes a model or a mark on the card.
 - The cards a person asked for are those their words and the coordinator's calls for them name. A card a turn only looked at

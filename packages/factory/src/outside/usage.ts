@@ -27,7 +27,7 @@ const RUN_MS = 20 * 60_000;
 /** The calls of one turn with one reason, in ten minutes. */
 type Part = { use: Use; ids: string[] };
 type State = { files: Record<string, Place>; /** Whole key: session, model, start of the minute or of the ten minutes. */ minutes: Record<string, Use>; due: Record<string, Use>; /** Key of `due`, then turn and reason (`-`: none). */ turns: Record<string, Part>; /** Id of a launch of an agent or a command, or a message to an agent -> what it hands on. */ launches: Record<string, Handed>; /** Cards the person asked for: those their words and the calls made for them name, and since when. */ asked: Record<string, string>; runs: Run[]; sent: Record<string, number>; /** The floor of the reading that has still to get to its end. */ behind?: string };
-type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `say`: a message to an agent. */ launches: { id: string; watch: boolean; say?: string | undefined }[]; /** Cards its tools were given. */ names: string[]; /** Codex runs its commands start. */ runs: Pick<Run, 'dir' | 'names'>[] };
+type Call = { id: string; ref: string; model: string; at: string; use: Use; cwd: string; branch?: string | undefined; did: Did; /** Calls that may end in a notice or hand on a task; `watch`: it waits for the factory's inbox; `say`: a message to an agent. */ launches: { id: string; watch: boolean; say?: string | undefined; cards: string[] }[]; /** Cards its tools were given. */ names: string[]; /** Codex runs its commands start. */ runs: Pick<Run, 'dir' | 'names'>[] };
 const zero = (): Use => ({ input: 0, output: 0, cache_read: 0, cache_create: 0, calls: 0, usd: 0 });
 
 const MIN = 60_000;
@@ -65,8 +65,10 @@ function claudeCall(line: string, ref: string, ours: (cwd: string) => boolean): 
   const did = tools.reduce<Did>((all, x) => ({ ...all, ...didOf(x.name ?? '', x.input) }), {});
   const launches = tools.flatMap((x) => {
     if (!x.id || !LAUNCHES.test(x.name ?? '')) return [];
-    const i = (x.input ?? {}) as { run_in_background?: unknown; message?: unknown };
-    return [{ id: x.id, watch: i.run_in_background === true && isWatch(x.input), say: x.name === 'SendMessage' && typeof i.message === 'string' ? sayKey(i.message) : undefined }];
+    const i = (x.input ?? {}) as { run_in_background?: unknown; message?: unknown; description?: unknown; prompt?: unknown };
+    // the cards an agent is sent to: its work on them is theirs who asked for them
+    const cards = /^(?:Agent|Task)$/.test(x.name ?? '') ? cardsIn(`${String(i.description ?? '')}\n${String(i.prompt ?? '')}`) : [];
+    return [{ id: x.id, cards, watch: i.run_in_background === true && isWatch(x.input), say: x.name === 'SendMessage' && typeof i.message === 'string' ? sayKey(i.message) : undefined }];
   });
   const names = tools.length ? cardsIn(JSON.stringify(tools.map((x) => x.input))) : [];
   const runs = tools.flatMap((x) => codexRunOf(x.input, d.cwd ?? '') ?? []);
@@ -322,8 +324,9 @@ export class Usage {
           if (r.call) {
             const why = place.turn?.why;
             if (!why && !id[2]) this.ask(r.call.names, r.call.at);
-            for (const { id: launch, watch, say } of r.call.launches) {
-              this.state.launches[launch] = watch ? 'watch' : (why ?? '');
+            for (const { id: launch, watch, say, cards } of r.call.launches) {
+              const asked = cards.some((card) => (this.state.asked[card] ?? '~') <= (r.call as Call).at);
+              this.state.launches[launch] = watch ? 'watch' : asked ? '' : (why ?? '');
               if (say && !why) this.state.launches[say] = '';
             }
             for (const { dir, names } of r.call.runs) this.state.runs.push({ at: r.call.at, dir, names, from: why ?? '' });
