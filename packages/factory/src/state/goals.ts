@@ -88,16 +88,18 @@ function groupsOf(goals: Goal[]): Group[] {
   const out = new Map<string, Group>();
   const n = (g: Goal, ...h: Shown[]): number => h.reduce((a, k) => a + (g.chips[k] ?? 0), 0);
   for (const g of goals) {
-    if (!g.group || g.status === 'archived') continue;
+    // a finished goal stays in its meeting after it is put away; one put away unfinished was given up
+    if (!g.group || (g.status === 'archived' && g.done < g.total)) continue;
+    const status = g.status === 'archived' ? 'done' : g.status;
     const x = out.get(g.group) ?? { name: g.group, goals: [], total: 0, done: 0, pct: null, working: 0, waiting: 0, other: 0, goals_done: 0 };
-    x.goals.push({ key: g.key, title: g.title, status: g.status, total: g.total, done: g.done, pct: g.pct });
+    x.goals.push({ key: g.key, title: g.title, status, total: g.total, done: g.done, pct: g.pct });
     x.total += g.total;
     x.done += g.done;
     x.working += n(g, 'ai');
     x.waiting += n(g, 'you', 'outside');
     x.other += n(g, 'machine', 'queued', 'step', 'stuck', 'parked', 'none', 'backlog');
     x.pct = pctDone(x.done, x.total);
-    if (g.status === 'done') x.goals_done++;
+    if (status === 'done') x.goals_done++;
     out.set(g.group, x);
   }
   return [...out.values()].sort((a, b) => (a.name < b.name ? -1 : 1));

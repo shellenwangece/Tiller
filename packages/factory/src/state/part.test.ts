@@ -179,6 +179,8 @@ test('a goal: 100 % only when nothing is open, and one that was put away comes b
   expect(f.view('cockpit.goals').rows).toMatchObject([{ key: 'G-1', title: 'ship', status: 'done', pct: 100, done: 2, total: 2 }]);
   f.log.append({ kind: 'field', card: 'G-1', ref: 'archived', data: { value: true, by: 'person' }, at: at(-30) });
   expect(f.view('cockpit.goals').rows).toMatchObject([{ status: 'archived' }]);
+  f.log.append({ kind: 'field', card: 'G-1', ref: 'group', data: { value: 'meeting', by: 'person' }, at: at(-28) });
+  expect(f.view('cockpit.goals').groups).toMatchObject([{ goals: [{ key: 'G-1', status: 'done' }], goals_done: 1, done: 2, total: 2 }]);
   f.log.append({ kind: 'field', card: 'G-1', ref: 'archived', data: { value: false, by: 'person' }, at: at(-25) });
   expect(f.view('cockpit.goals').rows).toMatchObject([{ status: 'active', keep_open: true, pct: 100 }]);
   f.log.append({ kind: 'field', card: 'G-1', ref: 'archived', data: { value: true, by: 'person' }, at: at(-20) });
