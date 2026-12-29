@@ -62,8 +62,8 @@ export function memberOf(s: Settings, project: string): Membership {
 /** The project of a card:by the repository it names, else by that of its pull requests, else the first. */
 export function projectFinder(log: Log, s: Settings): (card: string) => string {
   const others = extraProjects(s).map((p) => ({ name: p.name, has: memberOf(s, p.name).has }));
-  const named = new Map(log.all(`SELECT card, value FROM field WHERE name = 'repo' AND value IS NOT NULL AND value <> ''`).map((r) => [String(r.card), String(r.value)]));
-  const pulled = new Map(log.all('SELECT card, repo FROM card_pull ORDER BY at').map((r) => [String(r.card), String(r.repo)]));
+  const named = log.derived('repo of cards', ['field'], () => new Map(log.all(`SELECT card, value FROM field WHERE name = 'repo' AND value IS NOT NULL AND value <> ''`).map((r) => [String(r.card), String(r.value)])));
+  const pulled = log.derived('repo of pulls', ['pull', 'link', 'review'], () => new Map(log.all('SELECT card, repo FROM card_pull ORDER BY at').map((r) => [String(r.card), String(r.repo)])));
   const first = shownName(s);
   return (card) => {
     const repo = named.get(card) ?? pulled.get(card);

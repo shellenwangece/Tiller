@@ -49,7 +49,7 @@ export class CostViews {
   private readonly judged = new Map<string, Judged>();
   private judgedSeq = 0;
   private made: { at: number; said: number; v: Cost } | undefined;
-  private whose: { said: number; card: Map<string, string>; out: Set<string>; boss: Set<string> } | undefined;
+  private whose: { said: number; card: ReadonlyMap<string, string>; out: Set<string>; boss: Set<string> } | undefined;
   private readonly day: (t: string | number) => string;
 
   constructor(private readonly o: { log: Log; reader: Reader; now: () => number; timezone: string; cap?: number; /** The folder of its turns. */ coordinator?: string; /** The folder of the reviews. */ reviews?: string }) {

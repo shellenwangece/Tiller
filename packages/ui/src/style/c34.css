@@ -184,9 +184,8 @@ button.cr{width:100%;text-align:left;border-radius:6px}button.cr:hover{backgroun
 #focus{width:520px;overflow:auto}
 .fx-h{display:flex;align-items:center;gap:8px;padding-right:32px;white-space:nowrap}
 .fx-fac{font-weight:700;font-size:11.5px;color:#a9c1ff;background:rgba(91,140,255,.14);border-radius:6px;padding:2px 8px}.fx-w{margin-left:auto;font-size:11px;color:var(--ink3)}
-.fx-rows,.fx-box{display:grid;gap:4px;margin-bottom:12px}.fx-r{display:grid;grid-template-columns:76px 1fr;gap:8px;align-items:baseline;font-size:12.5px}.fx-r>span{color:var(--ink3);font-size:11.5px}
+.fx-rows{display:grid;gap:4px;margin-bottom:12px}.fx-r{display:grid;grid-template-columns:76px 1fr;gap:8px;align-items:baseline;font-size:12.5px}.fx-r>span{color:var(--ink3);font-size:11.5px}
 .fx-r b{font-weight:500;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.fx-r small{color:var(--ink3);font-size:11px;font-weight:500}
-.fx-box{background:rgba(0,0,0,.22);border-radius:12px;padding:12px}
 .fx-after{margin:0 0 12px!important;padding:8px 12px;border-radius:8px;background:var(--fill);color:var(--ink)!important;font-size:12.5px}
 .fx-fail{margin-bottom:12px;padding:8px 12px;border-radius:8px;background:rgba(255,93,98,.14);color:#ffc9cb;font-size:12.5px}.fx-fail b{color:var(--red);margin-right:8px}
 .fx-ok{display:flex;gap:12px;align-items:center;margin:12px 0 16px}.fx-ok>i{width:34px;height:34px;border-radius:50%;background:rgba(53,208,162,.16);flex:none;position:relative}

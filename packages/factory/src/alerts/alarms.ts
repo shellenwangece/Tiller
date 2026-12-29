@@ -221,7 +221,9 @@ export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)):
     const waiting = new Set(owed.map((w) => w.card));
     const all = bucketsOf(cards);
     const lists = new Map(all.map(([p, b]) => [p.key, b.list]));
-    const loose = new Set(all.filter(([p, b]) => b.list === 'ai' && !own.has(p.key) && !held.has(p.key)).map(([p]) => p.key));
+    // one that waits for its worker stands there while the worker is started; the idle place says when none comes
+    const starting = (b: (typeof all)[number][1]): boolean => b.waits?.for === 'worker' || b.waits?.for === 'verify';
+    const loose = new Set(all.filter(([p, b]) => b.list === 'ai' && !starting(b) && !own.has(p.key) && !held.has(p.key)).map(([p]) => p.key));
     for (const card of unheld.keys()) if (!loose.has(card)) unheld.delete(card);
     for (const card of loose) if (!unheld.has(card)) unheld.set(card, now);
     for (const [p, b] of all) {

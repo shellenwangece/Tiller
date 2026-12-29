@@ -2,10 +2,11 @@
 import type { Log } from '../contract/ports.ts';
 import { cardOfSession, LEASES_SQL, type LeaseRow } from '../contract/whose.ts';
 
-export const leased = (log: Log) => cardOfSession(log.all(LEASES_SQL) as LeaseRow[]);
+export const leased = (log: Log) => log.derived('leased', ['lease'], () => cardOfSession(log.all(LEASES_SQL) as LeaseRow[]));
 
 /** The card of each session: the last link counts; without one the lease it worked under, unless somebody said that it is not its. */
-export function cardsOfSessions(log: Log): Map<string, string> {
+export const cardsOfSessions = (log: Log): ReadonlyMap<string, string> => log.derived('cardsOfSessions', ['link', 'lease', 'session'], () => ownersIn(log));
+function ownersIn(log: Log): Map<string, string> {
   const [linked, no, card] = [new Map<string, string>(), new Set<string>(), new Map<string, string>()];
   for (const l of log.all(`SELECT ref, card, data ->> 'on' AS yes, max(pos) AS pos FROM event WHERE kind = 'link' AND data ->> 'what' = 'session' GROUP BY ref, card ORDER BY pos`)) {
     if (l.yes) linked.set(String(l.ref), String(l.card));
@@ -24,7 +25,8 @@ export function cardsOfSessions(log: Log): Map<string, string> {
 /** Dollars per session, added to as the log grows: the rows of a month are not read again for every look. */
 const spent = new WeakMap<Log, { seq: number; usd: Map<string, number> }>();
 /** Dollars per card, of all its sessions. */
-export function spentOn(log: Log): Map<string, number> {
+export const spentOn = (log: Log): ReadonlyMap<string, number> => log.derived('spentOn', ['link', 'lease', 'session', 'usage'], () => addUp(log));
+function addUp(log: Log): Map<string, number> {
   const s = spent.get(log) ?? { seq: 0, usd: new Map<string, number>() };
   spent.set(log, s);
   for (const u of log.each(`SELECT seq, ref, data ->> 'usd' AS usd FROM event WHERE seq > ? AND kind = 'usage' ORDER BY seq`, s.seq)) {

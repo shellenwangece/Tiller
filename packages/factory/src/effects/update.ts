@@ -18,11 +18,14 @@ export const runsAsService = (env: NodeJS.ProcessEnv = process.env, pid = proces
 export class SelfUpdate {
   constructor(private readonly root: string, private readonly dir: string, private readonly run: Run = realRun) {}
 
-  /** The commit in the checkout, when the landing tool found exactly it green and nothing in the checkout differs from it. */
+  /**
+   * The commit in the checkout, when the landing tool found exactly it green and nothing in the checkout differs from it.
+   * With TILLER_EVERY_COMMIT, for a checkout that nobody lands into (the board that runs from dev), any commit counts.
+   */
   async checked(): Promise<string | undefined> {
     const sha = await git(this.run, this.root, 'rev-parse', 'HEAD');
     const file = join(await git(this.run, this.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'tiller-land/runs.jsonl');
-    const green = existsSync(file) && readFileSync(file, 'utf8').split('\n').some((l) => l.includes('"green"') && l.includes(`"merged":"${sha}"`));
+    const green = !!process.env.TILLER_EVERY_COMMIT || (existsSync(file) && readFileSync(file, 'utf8').split('\n').some((l) => l.includes('"green"') && l.includes(`"merged":"${sha}"`)));
     if (!green || (await git(this.run, this.root, 'status', '--porcelain', '--', ...SOURCES))) return undefined;
     return sha;
   }

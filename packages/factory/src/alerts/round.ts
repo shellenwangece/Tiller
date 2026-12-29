@@ -197,11 +197,13 @@ export class Alerts {
     for (const l of this.lit()) await this.apart(`alert ${l.code}`, async () => {
       const alarm = this.all.find((a) => a.code === l.code);
       const push = `push:nobody:${l.ref}:${l.lit_at}`;
-      const due = now >= later(l.phase === 'given' && l.until ? l.until : l.lit_at, TURN_MS);
+      const from = l.phase === 'given' && l.until ? l.until : l.lit_at;
+      const due = now >= later(from, TURN_MS);
       // a push that was tried and did not get through is still owed, also when somebody has taken the alert since
       const tried = !!this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'effect' AND ref LIKE ? || ':%'`, push);
       const id = this.question(l);
-      if (due && !this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'question' AND ref = ?`, id)) {
+      // the person's list is for what nobody took for hours; half an hour is the coordinator's ordinary turn (user, 2026-12-28)
+      if (now >= later(from, PHONE_MS) && !this.env.log.one(`SELECT 1 AS x FROM event WHERE kind = 'question' AND ref = ?`, id)) {
         this.env.questions.ask({ kind: 'only_you', by: 'tiller', text: alarm?.fix ?? '', options: [], about: { subject: `alert:${l.ref}`, title: l.text } }, id);
       }
       if (!alarm?.phone && (due || tried)) await this.ringOnce(push, `Tiller: nobody took ${l.code}`, l.text);

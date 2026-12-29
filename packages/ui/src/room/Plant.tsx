@@ -182,7 +182,9 @@ export function inputOf(room: Room, layout: Layout, demo: DemoState | undefined)
     const def = L.road ? main : defs.length > 1 ? defs.find((d) => d.id === L.id) : undefined;
     const site = L.road ? undefined : siteOf(L.id);
     const mine = L.id === main?.id;
-    for (const st of def?.stations ?? main?.stations ?? []) {
+    // the road also holds steps only another line has: its own list says what stands on it
+    const listed = L.road ? L.stations.flatMap((p) => { const s = [main, ...defs].flatMap((d) => d?.stations ?? []).find((x) => x.id === p.id); return s ? [s] : []; }) : (def?.stations ?? main?.stations ?? []);
+    for (const st of listed) {
       if (site?.desks.includes(st.id)) continue;
       if (site?.test === st.id) {
         const count = ck ? [st.id, ...site.desks].reduce((a, id) => a + countAt(L.id, id), 0) : flow ? [st.id, ...site.desks].reduce((a, id) => a + (flow.station_counts[id] ?? 0), 0) : null;

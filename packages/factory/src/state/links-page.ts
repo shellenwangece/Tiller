@@ -4,7 +4,7 @@
 import type { Data } from '../contract/events.ts';
 import type { Answer, Caller, Log } from '../contract/ports.ts';
 import type { Shapes } from '../contract/shapes.ts';
-import { cardOfSession, LEASES_SQL, type LeaseRow } from '../contract/whose.ts';
+import { leased as leasedIn } from '../outside/whose.ts';
 import { dayOf } from './days.ts';
 
 type View = Shapes['links'];
@@ -62,7 +62,7 @@ function things(log: Log): Thing[] {
   const pulls = log.all(`SELECT ref, max(at) AS at, data ->> 'title' AS title, data ->> 'branch' AS branch, data -> 'cards' AS cards, max(pos) AS pos FROM event WHERE kind = 'pull' GROUP BY ref`);
   const first = (cards: unknown) => (JSON.parse(String(cards)) as string[])[0];
   const branches = log.all(`SELECT ref, max(at) AS at, data -> 'cards' AS cards, data ->> 'gone' AS gone, max(pos) AS pos FROM event WHERE kind = 'branch' GROUP BY ref`).filter((b) => !b.gone);
-  const leased = cardOfSession(log.all(LEASES_SQL) as LeaseRow[]);
+  const leased = leasedIn(log);
   const used = new Map(log.all(`SELECT ref, sum(data ->> 'usd') AS usd, max(at) AS at FROM event WHERE kind = 'usage' GROUP BY ref`).map((u) => [String(u.ref), u]));
   return [
     ...log.all(`SELECT ref, at, data ->> 'cwd' AS cwd, min(pos) AS pos FROM event WHERE kind = 'session' GROUP BY ref`).map((s): Thing => {

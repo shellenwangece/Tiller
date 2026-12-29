@@ -8,7 +8,8 @@ import { describe, expect, test } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { EventIn } from '../contract/events.ts';
 import type { State } from '../contract/states.ts';
-import { EventLog, recorded, type EventRow } from './log.ts';
+import { EventLog, recorded } from './log.ts';
+import type { EventRow } from './rows.ts';
 import { replay } from './replay.ts';
 import { event, one, START } from './testing/random.ts';
 

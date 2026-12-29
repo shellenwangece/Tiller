@@ -27,7 +27,7 @@ export function repoOf(d: { log: Log; settings: Settings }, card: string): RepoS
 
 /** `repoOf` for many cards: all are read at once, so it holds only until the next event. */
 export function reposOf(d: { log: Log; settings: Settings }): (card: string) => RepoSettings | undefined {
-  const names = new Map(d.log.all(`SELECT card, value FROM field WHERE name = 'repo'`).map((r) => [String(r.card), r.value]));
+  const names = d.log.derived('repo fields', ['field'], () => new Map(d.log.all(`SELECT card, value FROM field WHERE name = 'repo'`).map((r) => [String(r.card), r.value])));
   return (card) => listed(d.settings, names.get(card));
 }
 

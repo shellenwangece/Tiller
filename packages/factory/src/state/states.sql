@@ -1,26 +1,39 @@
 -- The six states, the labels and the queue, as views on `event`. This file is the only place that decides a state.
 -- They are temporary views: a changed rule needs no migration. In SQLite a bare column beside max() comes from that row.
+-- `any_...` is a rule, `now_...` a copy of what it gives, with indexes. The pages, rounds and rules look into these many times after
+-- every event, and a view is worked out anew at each look. log.ts makes a copy again when a query needs it and something it rests on
+-- happened; the plain name (`field`, `pull`, `lease`) reads the copy.
 
-CREATE TEMP VIEW field AS
+CREATE TEMP VIEW any_field AS
   SELECT card, ref AS name, data ->> 'value' AS value, max(pos) AS pos FROM event WHERE kind = 'field' GROUP BY card, ref;
+CREATE TEMP TABLE now_field AS SELECT * FROM any_field WHERE 0;
+CREATE UNIQUE INDEX temp.now_field_card ON now_field (card, name);
+CREATE INDEX temp.now_field_name ON now_field (name, value);
+CREATE TEMP VIEW field AS SELECT * FROM now_field;
 
 CREATE TEMP VIEW repo AS
   SELECT substr(ref, 6) AS repo, data -> 'value' ->> 'local' AS local, data -> 'value' ->> 'production' AS production,
          data -> 'value' ->> 'test_site' AS test_site, data -> 'value' ->> 'land' AS land, data ->> '$.value.hotfix.base' AS hot_base, data ->> '$.value.hotfix.branch' AS hot_branch, max(pos) AS pos
   FROM event WHERE kind = 'setting' AND ref LIKE 'repo:%' GROUP BY ref;
 
-CREATE TEMP VIEW lease AS
+-- Every turn of work.
+CREATE TEMP VIEW any_lease AS
   SELECT g.card, g.ref AS attempt, g.pos, g.at, g.data ->> 'role' AS role, g.data ->> 'by' AS by, g.data ->> 'worktree' AS worktree,
          e.pos AS end_pos, e.at AS end_at, e.data ->> 'how' AS how,
          coalesce(e.data ->> 'no_code', 0) AS no_code
   -- the first end after it: an agent of the coordinator has one name for all its turns
   FROM event g LEFT JOIN event e ON e.pos = (SELECT min(x.pos) FROM event x WHERE x.kind = 'lease_end' AND x.card = g.card AND x.ref = g.ref AND x.pos > g.pos) WHERE g.kind = 'lease';
+CREATE TEMP TABLE now_lease AS SELECT * FROM any_lease WHERE 0;
+CREATE INDEX temp.now_lease_card ON now_lease (card);
+CREATE INDEX temp.now_lease_open ON now_lease (end_pos, card);
+CREATE INDEX temp.now_lease_attempt ON now_lease (attempt);
+CREATE TEMP VIEW lease AS SELECT * FROM now_lease;
 
 -- Each pull request as it was last seen. `head_pos`: when its newest commit was first seen.
 -- Looks of one moment (`at`) have no order of arrival. A merge is never taken back, so it came after whatever else was seen then.
 -- Then the version their source gave (`source_rev`): an older one is no dispute. Nothing else orders them: `disputed`, when they
 -- differ, and then one of them is shown, the same whichever came first.
-CREATE TEMP VIEW pull AS
+CREATE TEMP VIEW any_pull AS
   SELECT l.ref, l.disputed, l.data ->> 'repo' AS repo, l.data ->> 'state' AS state, l.data ->> 'head' AS head, l.data ->> 'merge' AS merge_sha,
     l.data ->> 'checks' AS checks, l.data ->> 'off_site' AS off_site, l.data ->> 'conflict' AS conflict, l.data -> 'held' AS held, l.data -> 'cards' AS cards, l.pos, l.at, l.data ->> 'base' AS base, l.data ->> 'branch' AS branch,
     (SELECT min(h.pos) FROM event h WHERE h.kind = 'pull' AND h.ref = l.ref AND h.data ->> 'head' = l.data ->> 'head') AS head_pos,
@@ -36,23 +49,41 @@ CREATE TEMP VIEW pull AS
     FROM (SELECT ref, at, max(pos) FROM event WHERE kind = 'pull' GROUP BY ref) m
     JOIN event w ON w.pos = (SELECT x.pos FROM event x WHERE x.kind = 'pull' AND x.ref = m.ref AND x.pos >= m.at
       ORDER BY x.data ->> 'state' = 'merged' DESC, x.source_rev DESC, x.data DESC, x.pos LIMIT 1)) l;
+CREATE TEMP TABLE now_pr AS SELECT * FROM any_pull WHERE 0;
+CREATE UNIQUE INDEX temp.now_pr_ref ON now_pr (ref);
+CREATE INDEX temp.now_pr_state ON now_pr (repo, state);
+CREATE TEMP VIEW pull AS SELECT * FROM now_pr;
 
 -- Whose pull request it is: the names in its branch and title, unless a link says otherwise.
-CREATE TEMP VIEW link AS
+CREATE TEMP VIEW any_link AS
   SELECT card, ref, data ->> 'on' AS "on", max(pos) AS pos FROM event WHERE kind = 'link' GROUP BY card, ref;
-CREATE TEMP VIEW card_pull AS
+CREATE TEMP TABLE now_link AS SELECT * FROM any_link WHERE 0;
+CREATE UNIQUE INDEX temp.now_link_card ON now_link (card, ref);
+CREATE TEMP VIEW link AS SELECT * FROM now_link;
+CREATE TEMP VIEW any_card_pull AS
   SELECT n.value AS card, p.* FROM pull p, json_each(p.cards) n
     WHERE NOT EXISTS (SELECT 1 FROM link l WHERE l.card = n.value AND l.ref = p.ref AND l."on" = 0)
   UNION
   SELECT l.card, p.* FROM link l JOIN pull p ON p.ref = l.ref WHERE l."on" = 1;
+CREATE TEMP TABLE now_card_pull AS SELECT * FROM any_card_pull WHERE 0;
+CREATE INDEX temp.now_card_pull_card ON now_card_pull (card);
+CREATE INDEX temp.now_card_pull_ref ON now_card_pull (ref);
+CREATE INDEX temp.now_card_pull_merge ON now_card_pull (merge_sha);
+CREATE TEMP VIEW card_pull AS SELECT * FROM now_card_pull;
 
-CREATE TEMP VIEW arrived AS
+CREATE TEMP VIEW any_arrived AS
   SELECT ref AS env, data ->> 'merge' AS merge_sha, min(at) AS at FROM event WHERE kind = 'arrived' GROUP BY 1, 2;
+CREATE TEMP TABLE now_arrived AS SELECT * FROM any_arrived WHERE 0;
+CREATE INDEX temp.now_arrived_merge ON now_arrived (merge_sha, env);
+CREATE TEMP VIEW arrived AS SELECT * FROM now_arrived;
 -- What the version that runs there now holds. `arrived` is what ran there once: a rollback or another deploy can take a merge
 -- away again. An environment of which no version was ever read has only that.
-CREATE TEMP VIEW runs_now AS
+CREATE TEMP VIEW any_runs AS
   SELECT a.ref AS env, a.data ->> 'repo' AS repo, a.data ->> 'merge' AS merge_sha FROM event a WHERE a.kind = 'arrived'
     AND a.data ->> 'build' = coalesce((SELECT b.data ->> 'sha' FROM event b WHERE b.kind = 'build' AND b.ref = a.ref AND b.data ->> 'repo' = a.data ->> 'repo' ORDER BY b.pos DESC LIMIT 1), a.data ->> 'build');
+CREATE TEMP TABLE now_runs AS SELECT * FROM any_runs WHERE 0;
+CREATE INDEX temp.now_runs_merge ON now_runs (merge_sha, env);
+CREATE TEMP VIEW runs_now AS SELECT * FROM now_runs;
 
 -- Branches that hold commits in no merge yet, and since when. ref: `repo:branch`. After a squash merge the commits are not in
 -- the base, and the last look at the branch can be older than the merge: a head that a pull request merged holds nothing.
@@ -95,8 +126,6 @@ CREATE TEMP VIEW any_merge AS
 CREATE TEMP VIEW last_verdict AS
   SELECT card, data, max(pos) AS pos FROM event WHERE kind = 'verdict' GROUP BY card;
 
--- `now_...`: copies of views with an index on the card, since the rule below looks into them many times for every card. log.ts
--- makes them and `card` again when a query needs one of them and something happened that they rest on.
 CREATE TEMP TABLE now_merge AS SELECT * FROM any_merge WHERE 0;
 CREATE INDEX temp.now_merge_card ON now_merge (card);
 CREATE TEMP VIEW merged AS SELECT * FROM now_merge WHERE now;
@@ -104,8 +133,6 @@ CREATE TEMP TABLE now_verdict AS SELECT * FROM last_verdict WHERE 0;
 CREATE INDEX temp.now_verdict_card ON now_verdict (card);
 CREATE TEMP TABLE now_unmerged AS SELECT * FROM unmerged WHERE 0;
 CREATE INDEX temp.now_unmerged_card ON now_unmerged (card);
-CREATE TEMP TABLE now_lease AS SELECT * FROM lease WHERE 0;
-CREATE INDEX temp.now_lease_card ON now_lease (card);
 -- A person put the card aside, with his words. Nobody starts on it, builder or verifier, until somebody takes the hold back, or a
 -- builder began after it all the same, or work that began after it was merged. An answer does not end it, nor a merge of older work,
 -- nor a person who had the card for a while. When work began: with the last lease before its pull request, else with what was first
@@ -204,7 +231,7 @@ CREATE TEMP VIEW wait AS
 CREATE TEMP VIEW open_question AS
   SELECT q.card, q.ref, q.at, q.data ->> 'kind' AS kind, q.data ->> 'text' AS text FROM event q WHERE q.kind = 'question'
   AND NOT EXISTS (SELECT 1 FROM event a WHERE a.kind = 'answer' AND a.ref = q.ref AND a.pos > q.pos AND a.data ->> 'outcome' <> 'defer');
-CREATE TEMP VIEW label AS
+CREATE TEMP VIEW any_label AS
   SELECT card, 'no_verify' AS label, '' AS about FROM card WHERE state = 'to_start' AND verify = ''
   UNION ALL SELECT card, 'stuck', cast(max(builds, idle_verifies) AS TEXT) FROM card WHERE state = 'to_start' AND builds >= 3 OR state = 'to_verify' AND idle_verifies >= 3 AND verifying_since IS NULL
   -- after one failed verdict the next builder starts by itself, with what the verifier found; after two the coordinator looks
@@ -237,6 +264,10 @@ CREATE TEMP VIEW label AS
     WHERE c.state IN ('to_start', 'working') AND p.state = 'open' AND (p.checks = 'red' OR p.conflict = 1 OR p.review_ok = 0)
   UNION ALL SELECT c.card, 'more_to_merge', min(u.ref) FROM card c JOIN now_unmerged u ON u.card = c.card AND u.pos > c.start WHERE c.state = 'working' AND c.builders = 0 GROUP BY c.card
   UNION ALL SELECT l.card, 'by_hand', l.attempt FROM lease l WHERE l.end_pos IS NULL AND l.role = 'person';
+-- made again also when the next `until` of a wait is over
+CREATE TEMP TABLE now_label AS SELECT * FROM any_label WHERE 0;
+CREATE INDEX temp.now_label_card ON now_label (card);
+CREATE TEMP VIEW label AS SELECT * FROM now_label;
 
 -- Still on hold although the person has answered a question on the card since, or work of it was merged: the coordinator takes the
 -- hold back or sets it again. `at`: the last of these. Not before the answer is settled, nor while somebody has the card.
@@ -256,7 +287,7 @@ CREATE TEMP VIEW for_you AS
 CREATE TEMP VIEW card_agent AS
   SELECT DISTINCT l.card FROM link l WHERE l."on" = 1 AND l.ref GLOB 'claude-code:*/*'
     AND NOT coalesce((SELECT r.data ->> '$.value.finished' FROM event r WHERE r.kind = 'reading' AND r.ref = 'finished:' || l.ref ORDER BY r.pos DESC LIMIT 1), 0)
-    AND EXISTS (SELECT 1 FROM event u WHERE u.ref = l.ref AND u.kind IN ('link', 'usage') AND substr(u.pos, 1, 24) > strftime('%Y-%m-%dT%H:%M:%fZ', now(), '-15 minutes'));
+    AND EXISTS (SELECT 1 FROM event u WHERE u.ref = l.ref AND u.kind IN ('link', 'usage') AND u.pos > strftime('%Y-%m-%dT%H:%M:%fZ', now(), '-15 minutes') || '~');
 -- So does his answer to a row of the inbox, for the same quarter of an hour, as long as nothing came of it yet: what came of
 -- it says where the card stands, and an agent of the card that has ended since ended that work.
 CREATE TEMP VIEW taken AS
@@ -277,5 +308,6 @@ CREATE TEMP VIEW queue AS
     -- nobody beside whoever has it, also when that is an agent Tiller did not start and cannot see the end of
     AND NOT EXISTS (SELECT 1 FROM now_lease l WHERE l.card = c.card AND l.end_pos IS NULL)
     AND c.card NOT IN (SELECT card FROM card_agent)
+  -- after the urgent ones, what is finished is verified before anything new is started (user, 2026-12-28)
   -- a test that fails at night has no goal, and would wait behind every card that has one: its fix is taken before them
-  ORDER BY priority <> 'P0', goal_rank, priority, c.state = 'to_start', c.card NOT GLOB 'E2E-[0-9]*', c.created, c.card;
+  ORDER BY priority <> 'P0', c.state = 'to_start', goal_rank, priority, c.card NOT GLOB 'E2E-[0-9]*', c.created, c.card;

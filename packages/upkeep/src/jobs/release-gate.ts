@@ -100,7 +100,7 @@ export async function propose(log: Log, history: History, t: Target, question: s
 
 /** The checks on a commit: the newest run of each workflow. */
 export function checksOn(log: Log, sha: string): 'green' | 'red' | 'open' | 'none' {
-  const runs = log.all(`SELECT data ->> 'state' AS state, max(pos) AS pos FROM event WHERE kind = 'run' AND data ->> 'sha' = ? AND data ->> 'what' NOT IN ('deploy', 'e2e') GROUP BY data ->> 'workflow'`, sha).map((r) => r.state);
+  const runs = log.derived(`checks on ${sha}`, ['run'], () => log.all(`SELECT data ->> 'state' AS state, max(pos) AS pos FROM event WHERE kind = 'run' AND data ->> 'sha' = ? AND data ->> 'what' NOT IN ('deploy', 'e2e') GROUP BY data ->> 'workflow'`, sha).map((r) => r.state));
   return !runs.length ? 'none' : runs.includes('red') ? 'red' : runs.every((s) => s === 'green') ? 'green' : 'open';
 }
 

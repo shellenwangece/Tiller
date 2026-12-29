@@ -1,25 +1,23 @@
 import { readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import { checked, type EventIn, type Kind, type Stored } from '../contract/events.ts';
 import type { Clock, Log, Row, Seen } from '../contract/ports.ts';
 import { HOLD_MS } from './clock.ts';
+import { again, COPIED, COPIES, differs, LABELLED, OF_CARD, OF_COPY, OF_LABEL, WAS } from './copies.ts';
+import { EVENT_COLUMNS, EVENT_IN, SEEN_IN, type EventRow, type SeenRow } from './rows.ts';
 
 const LONG_AGO_MS = 10 * 60_000;
-/** While a write has failed, one is tried this often, so that `trouble` ends although nobody else writes. */
+/** While a write has failed, one is tried this often, so that `trouble` ends by itself. */
 const PROBE_MS = 5000;
 /** How long a write waits for a lock somebody else has on the file. The core thread stands meanwhile. */
 const BUSY_MS = 2000;
-/** The page cache of the file, in KiB. The history stays on the disk. */
-const CACHE_KIB = 2000;
-
-/** seq, pos, at, kind, card, ref, data, src, source_rev, cause */
-export type EventRow = [number, string, string, string, string, string, string, string | null, string | null, number | null];
-export const EVENT_COLUMNS = 'seq, pos, at, kind, card, ref, data, src, source_rev, cause';
-export const EVENT_IN = `INSERT INTO event (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-/** ref, asked_at, answered_at, late_ms, ok, log_at, error */
-type SeenRow = [string, string, string | null, number, number, string, string | null];
-const SEEN_IN =
-  'INSERT INTO seen (ref, asked_at, answered_at, late_ms, ok, log_at, error) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (ref) DO UPDATE SET asked_at = excluded.asked_at, answered_at = coalesce(excluded.answered_at, answered_at), late_ms = excluded.late_ms, ok = excluded.ok, log_at = CASE WHEN excluded.answered_at IS NULL THEN log_at ELSE excluded.log_at END, error = excluded.error';
+/**
+ * The page cache of the file, in KiB. The views read the same pages again after every event: with 2 MB they came through 50,000
+ * reads a second, and that was most of the time of the core thread. A longer history takes no more than this.
+ */
+const CACHE_KIB = 24_000;
+/** Queries that stay prepared, and answers of `derived` that stay. Most of the views are prepared again and again, and each time SQLite takes them apart anew. */
+const PREPARED = 500;
 
 /** An error of SQLite itself (full, locked, I/O), not one of what was to be stored. */
 const ofTheDisk = (e: unknown): e is Error => (e as { code?: string } | null)?.code === 'ERR_SQLITE_ERROR';
@@ -33,21 +31,6 @@ function upgrade(db: DatabaseSync): void {
 }
 
 const sql = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
-
-/**
- * The tables of states.sql that are copies of a view, in the order in which they build on each other. While one is made again,
- * the cards whose rows in it changed are noted in `moved`.
- */
-const COPIES = [['now_pull', 'own_pull'], ['now_merge', 'any_merge'], ['now_verdict', 'last_verdict'], ['now_lease', 'lease'], ['now_hold', 'hold'], ['now_unmerged', 'unmerged']]
-  .map(([t, view]) => `CREATE TEMP TABLE was AS SELECT * FROM ${t}; DELETE FROM temp.${t}; INSERT INTO temp.${t} SELECT * FROM ${view};
-    INSERT OR IGNORE INTO moved SELECT card FROM (SELECT * FROM ${t} EXCEPT SELECT * FROM was) UNION SELECT card FROM (SELECT * FROM was EXCEPT SELECT * FROM ${t}); DROP TABLE temp.was;`).join('\n');
-/**
- * What a state rests on: events of the card itself, and the copies. The rule for a card reads nothing else, so judging the cards of
- * these events and those in `moved` is enough. copies.test.ts holds it against judging all of them.
- */
-const OF_CARD: ReadonlySet<Kind> = new Set<Kind>(['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict']);
-const OF_COPY: ReadonlySet<Kind> = new Set<Kind>(['pull', 'link', 'review', 'branch', 'arrived', 'build', 'setting']);
-const COPIED = /\b(FROM|JOIN)\s+(card|label|still_held|queue|merged|now_\w+)\b/i;
 
 /** Every event of a log file, in the order it was stored. The file is only read. */
 export function recorded(file: string): EventRow[] {
@@ -76,10 +59,17 @@ export class EventLog implements Log {
   private last = '';
   /** Cards with an event of their own since `card` was made; undefined: judge all of them. */
   private touched: Set<string> | undefined;
-  private stale = true;
+  /** Kinds of events the copies rest on that came since they were made; undefined: make all of them. */
+  private dirty: Set<Kind> | undefined;
+  /** From when until when the labels hold, as long as nothing happens. */
+  private labels: { from: string; until: string } | undefined;
   /** Goes up with every event stored here or taken back: what `kept` holds is of one of these. */
   private version = 0;
-  private readonly held = new Map<string, { of: string; rows: Row[] }>();
+  private readonly statements = new Map<string, StatementSync>();
+  private readonly held = new Map<string, { of: string; made: unknown }>();
+  /** Events stored here by kind, and how often some were taken back: what `derived` holds is of these. */
+  private readonly counts = new Map<Kind, number>();
+  private undone = 0;
   /** Why the last write failed; undefined: it did not. */
   private failed: string | undefined;
   private probeTimer: ReturnType<typeof setInterval> | undefined;
@@ -125,13 +115,15 @@ export class EventLog implements Log {
   /** `rules`: states.sql, or for a test of the self-check the same with a rule changed. */
   constructor(path: string, private readonly clock: Clock, rules = sql('states.sql')) {
     this.db = new DatabaseSync(path);
-    // what a sort or a temporary table has over the cache goes to a file: the memory does not grow with the history
-    this.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA cache_size = -${CACHE_KIB};`);
+    // the copies of states.sql are made again all the time: in memory, not in a file
+    this.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA cache_size = -${CACHE_KIB}; PRAGMA temp_store = MEMORY;`);
     this.db.function('now', () => this.due());
     this.db.exec(sql('log.sql'));
     upgrade(this.db);
     this.db.exec(rules);
-    this.begin();
+    this.db.exec(WAS);
+    // `pos` begins with `at`, and it has an index
+    this.last = String(this.one('SELECT at FROM event ORDER BY pos DESC LIMIT 1')?.at ?? '');
   }
   /** Rows of another log, as they are there, for a replay (replay.ts): nothing is checked anew and no time is made up. */
   restore(rows: readonly EventRow[]): void {
@@ -141,17 +133,24 @@ export class EventLog implements Log {
         put.run(...row);
         const [, , at, kind, card] = row;
         if (at > this.last) this.last = at;
-        if (OF_CARD.has(kind as Kind)) this.touched?.add(card);
-        if (OF_CARD.has(kind as Kind) || OF_COPY.has(kind as Kind)) this.stale = true;
-        this.fresh.add(kind as Kind);
-        this.version++;
+        this.note(kind as Kind, card);
       }
     });
   }
-  private begin(): void {
-    [this.stale, this.touched] = [true, undefined];
-    // `pos` begins with `at`, and it has an index
-    this.last = String(this.one('SELECT at FROM event ORDER BY pos DESC LIMIT 1')?.at ?? '');
+  /** An event was stored: what rests on it is made again when it is read next. */
+  private note(kind: Kind, card: string): void {
+    if (OF_CARD.has(kind)) this.touched?.add(card);
+    if (OF_CARD.has(kind) || OF_COPY.has(kind)) this.dirty?.add(kind);
+    if (OF_CARD.has(kind) || OF_COPY.has(kind) || OF_LABEL.has(kind)) this.labels = undefined;
+    this.fresh.add(kind);
+    this.version++;
+    this.counts.set(kind, (this.counts.get(kind) ?? 0) + 1);
+  }
+  /** Nothing that was made holds any more. */
+  private forget(): void {
+    [this.dirty, this.touched, this.labels] = [undefined, undefined, undefined];
+    this.version++;
+    this.undone++;
   }
 
   append(...events: EventIn[]): number {
@@ -175,13 +174,10 @@ export class EventLog implements Log {
         if (at > this.last) this.last = at;
         const seq = Number(this.one('SELECT coalesce(max(seq), 0) + 1 AS n FROM event')?.n);
         const row: EventRow = [seq, `${at}#${String(seq).padStart(10, '0')}`, at, e.kind, card, ref, JSON.stringify(data), e.src ?? null, e.source_rev ?? null, cause];
-        const r = this.db.prepare(`${EVENT_IN} ON CONFLICT (src) DO NOTHING`).run(...row);
+        const r = this.prepared(`${EVENT_IN} ON CONFLICT (src) DO NOTHING`).run(...row);
         if (!r.changes) continue;
         n++;
-        if (OF_CARD.has(e.kind)) this.touched?.add(card);
-        if (OF_CARD.has(e.kind) || OF_COPY.has(e.kind)) this.stale = true;
-        this.fresh.add(e.kind);
-        this.version++;
+        this.note(e.kind, card);
       }
       return n;
     });
@@ -205,16 +201,42 @@ export class EventLog implements Log {
 
   /** Brings the copies up to date when a query needs them. */
   private refresh(query: string): void {
-    if (!this.stale || !COPIED.test(query)) return;
-    this.db.exec(`DROP TABLE IF EXISTS temp.was; DELETE FROM moved; ${COPIES}`);
-    if (!this.touched) this.db.exec('DELETE FROM temp.card; INSERT INTO temp.card SELECT * FROM card_rule;');
+    if (!COPIED.test(query)) return;
+    if (!this.dirty || this.dirty.size > 0) this.copy();
+    if (LABELLED.test(query)) this.label();
+  }
+  private copy(): void {
+    const [dirty, touched] = [this.dirty, this.touched];
+    // an error on the way leaves nothing half made: the next query makes all of it again
+    [this.dirty, this.touched] = [undefined, undefined];
+    const some = dirty && touched ? JSON.stringify([...touched]) : undefined;
+    this.db.exec('DELETE FROM moved');
+    if (some === undefined) this.db.exec('DELETE FROM temp.now_field; INSERT INTO temp.now_field SELECT * FROM any_field;');
     else {
-      this.db.prepare('INSERT OR IGNORE INTO moved SELECT value FROM json_each(?)').run(JSON.stringify([...this.touched]));
-      this.db.exec('DELETE FROM temp.card WHERE card IN (SELECT card FROM moved); INSERT INTO temp.card SELECT * FROM card_rule WHERE card IN (SELECT card FROM moved);');
+      this.prepared('INSERT OR IGNORE INTO moved SELECT value FROM json_each(?)').run(some);
+      if (dirty?.has('field')) {
+        this.prepared('DELETE FROM temp.now_field WHERE card IN (SELECT value FROM json_each(?))').run(some);
+        // the rule `any_field` for these cards only
+        this.prepared(`INSERT INTO temp.now_field SELECT card, ref, data ->> 'value', max(pos) FROM event WHERE kind = 'field' AND card IN (SELECT value FROM json_each(?)) GROUP BY card, ref`).run(some);
+      }
     }
-    // last: an error on the way leaves the copies stale, and the next query tries again
-    this.touched = new Set();
-    this.stale = false;
+    const changed = new Set<string>();
+    for (const c of COPIES) {
+      if (dirty && !c.on.some((k) => dirty.has(k)) && !c.from?.some((t) => changed.has(t))) continue;
+      this.db.exec(again(c));
+      if (this.prepared(`${differs(c, '1')} LIMIT 1`).get()) changed.add(c.table);
+      if (c.moves && changed.has(c.table)) this.prepared(`INSERT OR IGNORE INTO moved ${differs(c, 'card')}`).run();
+    }
+    if (some === undefined) this.db.exec('DELETE FROM temp.card; INSERT INTO temp.card SELECT * FROM card_rule;');
+    else this.db.exec('DELETE FROM temp.card WHERE card IN (SELECT card FROM moved); INSERT INTO temp.card SELECT * FROM card_rule WHERE card IN (SELECT card FROM moved);');
+    [this.dirty, this.touched] = [new Set(), new Set()];
+  }
+  private label(): void {
+    const now = this.due();
+    if (this.labels && this.labels.from <= now && now < this.labels.until) return;
+    this.labels = undefined;
+    this.db.exec('DELETE FROM temp.now_label; INSERT INTO temp.now_label SELECT * FROM any_label;');
+    this.labels = { from: now, until: String(this.prepared(`SELECT min(until) AS at FROM wait WHERE kind = 'wait' AND until > ?`).get(now)?.at ?? '~') };
   }
 
   /**
@@ -224,8 +246,7 @@ export class EventLog implements Log {
   judgeAll(): { card: string; column: string; was: unknown; is: unknown }[] {
     const cards = (): Map<string, Row> => new Map(this.all('SELECT * FROM card').map((r) => [String(r.card), r]));
     const was = cards();
-    [this.stale, this.touched] = [true, undefined];
-    this.version++;
+    this.forget();
     const is = cards();
     return [...new Set([...was.keys(), ...is.keys()])].flatMap((card) => {
       const [a, b] = [was.get(card), is.get(card)];
@@ -234,9 +255,19 @@ export class EventLog implements Log {
     });
   }
 
+  /** Not for `iterate`: whoever goes through rows one by one needs a statement of his own. */
+  private prepared(query: string): StatementSync {
+    const had = this.statements.get(query);
+    if (had) return had;
+    if (this.statements.size >= PREPARED) this.statements.clear();
+    const made = this.db.prepare(query);
+    this.statements.set(query, made);
+    return made;
+  }
+
   all(query: string, ...values: SQLInputValue[]): Row[] {
     this.refresh(query);
-    return this.db.prepare(query).all(...values) as Row[];
+    return this.prepared(query).all(...values) as Row[];
   }
 
   /**
@@ -245,12 +276,19 @@ export class EventLog implements Log {
    * are shared: do not write into them.
    */
   kept(query: string): readonly Row[] {
-    const of = `${this.version} ${this.due().slice(0, 19)}`;
-    const had = this.held.get(query);
-    if (had?.of === of) return had.rows;
-    const rows = this.all(query);
-    this.held.set(query, { of, rows });
-    return rows;
+    return this.hold(query, `${this.version} ${this.due().slice(0, 19)}`, () => this.all(query));
+  }
+
+  derived<T>(name: string, on: readonly Kind[], make: () => T, also = ''): T {
+    return this.hold(name, `${this.undone} ${on.reduce((n, k) => n + (this.counts.get(k) ?? 0), 0)} ${also}`, make);
+  }
+  private hold<T>(name: string, of: string, make: () => T): T {
+    const had = this.held.get(name);
+    if (had?.of === of) return had.made as T;
+    const made = make();
+    if (this.held.size >= PREPARED) this.held.clear();
+    this.held.set(name, { of, made });
+    return made;
   }
 
   /** As `all`, one row at a time: for what reads much of the history, which then is never in memory at once. Write nothing on the way. */
@@ -261,7 +299,7 @@ export class EventLog implements Log {
 
   one(query: string, ...values: SQLInputValue[]): Row | undefined {
     this.refresh(query);
-    return this.db.prepare(query).get(...values) as Row | undefined;
+    return this.prepared(query).get(...values) as Row | undefined;
   }
 
   events<K extends Kind>(kind: K, where: { card?: string; ref?: string; since?: string } = {}): Stored<K>[] {
@@ -294,7 +332,7 @@ export class EventLog implements Log {
     try {
       // when a source was read last is worth no wait for the disk: a lost row only means "not known"
       if (own) this.db.exec('PRAGMA synchronous = NORMAL');
-      this.db.prepare(SEEN_IN).run(...row);
+      this.prepared(SEEN_IN).run(...row);
     } catch (e) {
       if (!own || !ofTheDisk(e)) throw e;
       this.failed = e.message;
@@ -303,8 +341,10 @@ export class EventLog implements Log {
     }
   }
 
-  /** Nobody else writes between the reads and the writes of `work`; an error undoes them all. */
-  /** `reread`: what `work` writes can be read from its source again, so it is worth no wait for the disk (only a power cut loses it). */
+  /**
+   * Nobody else writes between the reads and the writes of `work`; an error undoes them all. `reread`: what `work` writes can be
+   * read from its source again, so it is worth no wait for the disk (only a power cut loses it).
+   */
   alone<T>(work: () => T, reread = false): T {
     if (this.depth > 0) return work();
     let result: T;
@@ -321,8 +361,7 @@ export class EventLog implements Log {
       if (this.depth > 0) {
         this.depth--;
         this.fresh.clear();
-        [this.stale, this.touched] = [true, undefined];
-        this.version++;
+        this.forget();
         // after some errors (a full disk) SQLite has rolled back already
         if (this.db.isTransaction) this.db.exec('ROLLBACK');
       }

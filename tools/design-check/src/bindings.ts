@@ -41,7 +41,7 @@ export const rounded: Record<string, Ref> = {
 };
 
 export const spacing: Record<string, Ref> = {
-  xs: ['.tabs', 'padding'], sm: ['.brand', 'gap'], md: ['.fx-box', 'padding'], lg: ['#focus', 'padding'],
+  xs: ['.tabs', 'padding'], sm: ['.brand', 'gap'], md: ['.fx-rows', 'margin-bottom'], lg: ['#focus', 'padding'],
   'stage-width': ['#stage', 'width'], 'stage-height': ['#stage', 'height'],
   'top-bar-height': ['#top', 'height'], 'rail-width': ['#rail', 'width'], 'console-height': ['#console', 'height'],
 };

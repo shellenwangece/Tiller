@@ -1,5 +1,6 @@
 // What the pages show of the agents and of the dispatch, in the shapes they read today.
 import type { AgentRow, AgentsView, BenchCause, CockpitView, DoneAgentRow, ModelCount, PatternsView, SessionsView, WhyNotMore } from '@tiller/protocol/views';
+import { KINDS } from '../contract/events.ts';
 import { ROOM_REF, type Clock, type Log, type RoomValue, type Settings } from '../contract/ports.ts';
 import { projectFinder, shownName } from '../contract/projects.ts';
 import { CARD_WORD, type Shown } from '@tiller/protocol';
@@ -36,7 +37,9 @@ export function attemptsOf(log: Log, o: { card?: string; since?: string }): Work
 }
 const titleOf = (log: Log, card: string): string => String(log.one(`SELECT value FROM field WHERE card = ? AND name = 'title'`, card)?.value ?? '');
 
-export function agentsView(d: ViewDeps): AgentsView {
+type Everybody = { rows: AgentRow[]; done: DoneAgentRow[]; lists: Map<string, Shown>; checked: Set<string>; free: number };
+/** Who is at work and who was, of the whole factory: the pages of every project and of the sessions are made of this one look. */
+function everybody(d: ViewDeps): Everybody {
   const { log, machine } = d;
   const now = Date.parse(d.clock.now());
   const ours = attemptsOf(log, { since: new Date(now - DAY_MS).toISOString() });
@@ -44,7 +47,8 @@ export function agentsView(d: ViewDeps): AgentsView {
   // each card's list: what an agent's row says of its card is that word
   const places = [...placesOf(log, d.settings).values()];
   const refused = refusedBy(d.dispatcher);
-  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), refused).list]));
+  const room = d.dispatcher.room();
+  const lists = new Map<string, Shown>(places.filter((p) => p.state !== 'dropped').map((p) => [p.key, bucketOf(p, d.clock.now(), refused, room.places).list]));
   /** Cards whose pull request waits for its CI checks. */
   const inCi = new Set(places.filter((p) => p.holder === 'machine' && p.waits?.for === 'checks_on_head').map((p) => p.key));
   const rows: AgentRow[] = [];
@@ -114,10 +118,16 @@ export function agentsView(d: ViewDeps): AgentsView {
     const since = String(l.at);
     rows.push({ factory: shownName(d.settings), session: String(l.attempt), tool: 'claude-code', tool_label: labelOf('claude-code'), machine, item: card, title: titleOf(log, card), role: l.role === 'verify' ? 'review' : 'worker', started: since, step: {}, last_progress: since, state: now - Date.parse(since) <= QUIET_MS ? 'running' : 'stalled' });
   }
+  return { rows, done, lists, checked, free: room.free };
+}
+
+export function agentsView(d: ViewDeps): AgentsView {
+  // one second old at most, as `kept`: the sessions and every project ask for the same
+  const { rows, done, lists, checked, free } = d.log.derived('everybody', KINDS, () => everybody(d), `${d.workers.looks} ${d.clock.now().slice(0, 19)}`);
   const mine = shown(d);
   const here = rows.filter((r) => mine(r.item ?? ''));
   const over = done.filter((r) => mine(r.item ?? '')).sort((a, b) => (a.ended > b.ended ? -1 : 1));
-  const tally = { running: 0, waiting_machine: 0, stalled: 0, lost: 0, waiting_you: 0, free: d.dispatcher.room().free };
+  const tally = { running: 0, waiting_machine: 0, stalled: 0, lost: 0, waiting_you: 0, free };
   for (const r of here) tally[r.state]++;
   // the same AIs as at the benches of the drawing: every one still there, also a silent one; the coordinator apart
   const there = here.filter((r) => r.state !== 'lost');
@@ -153,7 +163,7 @@ export function sessionsView(d: ViewDeps): SessionsView {
   const v = agentsView(d);
   const counts = { running: 0, waiting_machine: 0, waiting_you: 0, stalled: 0, ended: v.done.length, unknown: 0 };
   // the card the coordinator acted on last, in the last 10 minutes: it goes and stands there
-  const visits = d.log.one(`SELECT card FROM event WHERE at >= ? AND card LIKE '%-%' AND card NOT LIKE 'G-%' AND kind IN ('card', 'field', 'message', 'question', 'answer', 'wait') AND data ->> 'by' = 'coordinator' ORDER BY pos DESC LIMIT 1`, new Date(Date.parse(d.clock.now()) - 10 * 60_000).toISOString())?.card;
+  const visits = d.log.one(`SELECT card FROM event WHERE pos >= ? AND card LIKE '%-%' AND card NOT LIKE 'G-%' AND kind IN ('card', 'field', 'message', 'question', 'answer', 'wait') AND data ->> 'by' = 'coordinator' ORDER BY pos DESC LIMIT 1`, new Date(Date.parse(d.clock.now()) - 10 * 60_000).toISOString())?.card;
   const sessions = [
     ...v.rows.map((r) => ({ ...(r.role === 'coordinator' && visits ? { visits: String(visits) } : {}), id: String(r.session), tool: r.tool, ...(r.model ? { model: r.model } : {}), machine: r.machine, role: r.role ?? 'worker', ...(r.item ? { item: r.item } : {}), last_progress: r.last_progress ?? '', state: r.state === 'lost' ? ('unknown' as const) : r.state, ...(r.testing ? { testing: true } : {}) })),
     ...v.done.map((r) => ({ id: r.session, tool: r.tool, ...(r.model ? { model: r.model } : {}), machine: r.machine, role: r.role ?? 'worker', ...(r.item ? { item: r.item } : {}), last_progress: r.ended, state: 'ended' as const })),

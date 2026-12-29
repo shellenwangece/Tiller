@@ -257,7 +257,11 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
     return age(String(last?.at ?? at)) > Math.max(10 * 60_000, 360_000 * s.slower) ? 'stale' : undefined;
   }
   function runnersOf(): Out['cockpit.runners'] {
-    const names = refs('runner:').filter((ref) => has(ref.split(':')[1] as string));
+    const names = refs('runner:').filter((ref) => {
+      const [, repo, name] = ref.split(':') as [string, string, string];
+      const listed = newest(`runners-listed:${repo}`)?.value.names;
+      return has(repo) && (!Array.isArray(listed) || listed.includes(name));
+    });
     const short = (ref: string): string => ref.split(':').at(-1) as string;
     const hosts = hostsOf(names.map(short), [o.machine, ...s.machines.map((m) => m.name)]);
     const rows = names.map((ref) => {
@@ -284,7 +288,7 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
   }
   function ci(): Out['cockpit.ci'] {
     const since = (ms: number): string => new Date(o.now() - ms).toISOString();
-    const ran = log.all(`SELECT DISTINCT data ->> 'repo' AS repo FROM event WHERE kind = 'run'`).map((r) => String(r.repo)).filter(has);
+    const ran = log.derived('repos that ran', ['run'], () => log.all(`SELECT DISTINCT data ->> 'repo' AS repo FROM event WHERE kind = 'run'`).map((r) => String(r.repo))).filter(has);
     // a project whose repositories never ran anything has no checks to show
     if (member && !ran.length) return undefined as unknown as Out['cockpit.ci'];
     const any = ran.length > 0;
@@ -294,7 +298,7 @@ export function outsideViews(o: { log: Log; reader: Reader; settings: OutsideSet
     const WORD = { green: 'success', red: 'failure', cancelled: 'cancelled', running: '' };
     const last: Record<string, V.LastRun> = {};
     for (const what of ['check', 'deploy', 'e2e', 'other'] as const) {
-      const r = log.one(`SELECT at, data FROM event WHERE kind = 'run' AND data ->> 'what' = ? AND data ->> 'state' <> 'running' AND data ->> 'repo' IN (SELECT value FROM json_each(?)) ORDER BY pos DESC LIMIT 1`, what, these);
+      const r = log.derived(`last run of ${what} ${these}`, ['run'], () => log.one(`SELECT at, data FROM event WHERE kind = 'run' AND data ->> 'what' = ? AND data ->> 'state' <> 'running' AND data ->> 'repo' IN (SELECT value FROM json_each(?)) ORDER BY pos DESC LIMIT 1`, what, these));
       const d = r && (JSON.parse(String(r.data)) as Data<'run'>);
       if (r && d) last[what] = { workflow: d.workflow, conclusion: WORD[d.state], branch: d.branch, at: String(r.at), duration_s: d.seconds ?? null };
     }

@@ -239,7 +239,7 @@ test('a busy runner whose job cannot be asked: the whole read failed, no "busy w
   // no answer for the runs in progress: 404
   await expect(fake(() => [], runners).github.runners()).rejects.toThrow('http_404');
   const { github } = fake(() => [], { ...runners, '/actions/runs?': { workflow_runs: [] } });
-  expect((await github.runners()).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true } }]);
+  expect((await github.runners()).slice(1).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true } }]);
 });
 
 test('a job that runs in a run GitHub calls queued is named', async () => {
@@ -249,7 +249,7 @@ test('a job that runs in a run GitHub calls queued is named', async () => {
     '/actions/runs?status=queued': { workflow_runs: [{ id: 7, name: 'CI', head_branch: 'req-7-1' }] },
     '/actions/runs/7/': { jobs: [{ name: 'Typecheck', status: 'in_progress', runner_name: 'box' }] },
   });
-  expect((await github.runners()).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true, what: 'typecheck', card: 'REQ-7' } }]);
+  expect((await github.runners()).slice(1).map((e) => e.data)).toEqual([{ ok: true, value: { online: true, busy: true, what: 'typecheck', card: 'REQ-7' } }]);
 });
 
 test('one pull request, asked now', async () => {

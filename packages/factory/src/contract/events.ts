@@ -117,6 +117,7 @@ export const EVENTS = {
 } as const;
 
 export type Kind = keyof typeof EVENTS;
+export const KINDS = Object.keys(EVENTS) as Kind[];
 export type Data<K extends Kind> = z.output<(typeof EVENTS)[K]>;
 export type DataIn<K extends Kind> = z.input<(typeof EVENTS)[K]>;
 /**

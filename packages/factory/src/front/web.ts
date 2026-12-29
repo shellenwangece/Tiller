@@ -15,6 +15,8 @@ const KEYS = Object.keys(FILLED_BY) as Key[];
 const COCKPIT = 'cockpit.';
 const VIEWS = [...new Set(KEYS.map((k) => (k.startsWith(COCKPIT) ? 'cockpit' : k)))];
 type Fault = (where: string, e: unknown) => void;
+/** A view rests this many times as long as it took to make. */
+const SHARE = 10;
 
 /** Every shape by its owner. One that fails keeps what it showed last, and the others do not notice. */
 export class Board {
@@ -90,7 +92,7 @@ export class Web {
   readonly ready = new Promise<void>((r) => (this.isReady = r));
   private readonly values = new Map<string, { value: unknown; text: string }>();
   private readonly behind = new Set<string>(VIEWS);
-  private readonly pushed = new Map<string, number>();
+  private readonly next = new Map<string, number>();
   private streams = 0;
   /** The views the open streams listen to. */
   private wanted = new Set<string>();
@@ -180,7 +182,7 @@ export class Web {
 
   // ---- the views ----
 
-  /** Something these views read changed. Those somebody listens to are made again soon, one per turn, each at most once in `gapMs`; the others when somebody reads them. */
+  /** Something these views read changed. Those somebody listens to are made again soon, one per turn, each at most once in `gapMs`, a slow one less often; the others when somebody reads them. */
   changed(views: string[]): void {
     this.forget();
     for (const v of this.o.board.names(views)) this.behind.add(v);
@@ -212,16 +214,18 @@ export class Web {
   /** Makes one view that is due; false when there is none. `now`: somebody waits for it, so the gap does not count. */
   private refreshOne(now: boolean): boolean {
     const t = Date.now();
-    const v = this.due().find((x) => now || t >= (this.pushed.get(x) ?? 0) + (this.o.gapMs ?? 1000));
+    const v = this.due().find((x) => now || t >= (this.next.get(x) ?? 0));
     if (v === undefined) return false;
     this.behind.delete(v);
     const text = JSON.stringify(this.o.board.view(v)) ?? 'null';
+    // one that is slow to make, or made on a busy machine, comes less often: no view takes more than a share of the thread
+    const took = Date.now() - t;
+    this.next.set(v, t + Math.max(this.o.gapMs ?? 1000, took * SHARE));
     const old = this.values.get(v);
     if (old?.text === text) return true;
     const value = JSON.parse(text) as unknown;
     this.values.set(v, { value, text });
     if (!this.open) return true;
-    this.pushed.set(v, t);
     const p: StreamPatch = { rev: ++this.rev, view: v, ops: diff(old?.value, value) };
     this.tell({ t: 'views', epoch: this.epoch, rev: this.rev, full: false, views: { [v]: text }, patches: [{ rev: p.rev, view: v, text: JSON.stringify(p) }] });
     return true;

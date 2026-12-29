@@ -2,7 +2,7 @@
 // before the new code has started on an empty home.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { Run } from './run.ts';
 import { LATE, runsAsService, SelfUpdate } from './update.ts';
@@ -44,6 +44,13 @@ test('only a commit found green, and only when the checkout is exactly it', asyn
   const changed = stand({}, ' M packages/factory/src/main.ts');
   changed.land('green');
   expect(await changed.up.checked()).toBeUndefined();
+});
+
+test('a board that nobody lands into takes every commit, but not a changed checkout', async () => {
+  vi.stubEnv('TILLER_EVERY_COMMIT', '1');
+  expect(await stand().up.checked()).toBe(SHA);
+  expect(await stand({}, ' M packages/factory/src/main.ts').up.checked()).toBeUndefined();
+  vi.unstubAllEnvs();
 });
 
 test('the page is swapped after the new code has started; a step that fails changes nothing', async () => {

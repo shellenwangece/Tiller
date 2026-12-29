@@ -440,7 +440,9 @@ export class Github {
     const { runners } = await this.rest<{ runners: { name: string; status: string; busy: boolean }[] }>('/actions/runners?per_page=100');
     // without the jobs a runner would read as busy with nobody knows what: the whole read failed
     const on = runners.some((r) => r.busy) ? await this.atWork() : undefined;
-    return runners.map((r) => ({ kind: 'reading', ref: `runner:${this.repo}:${r.name}`, data: { ok: true, value: { online: r.status === 'online', busy: r.busy, ...(r.busy ? on?.get(r.name) : {}) } } }));
+    // the list itself: a runner GitHub no longer has keeps its last reading in the log, and this is what drops it
+    const listed: EventIn = { kind: 'reading', ref: `runners-listed:${this.repo}`, data: { ok: true, value: { names: runners.map((r) => r.name).sort() } } };
+    return [listed, ...runners.map((r): EventIn => ({ kind: 'reading', ref: `runner:${this.repo}:${r.name}`, data: { ok: true, value: { online: r.status === 'online', busy: r.busy, ...(r.busy ? on?.get(r.name) : {}) } } }))];
   }
 
   /** Which job each busy runner runs now. A runner nothing is said about keeps an unknown job. */

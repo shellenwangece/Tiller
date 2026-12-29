@@ -27,6 +27,11 @@ export interface Log {
   all(sql: string, ...values: SQLInputValue[]): Row[];
   /** As `all` for a view that is dear and asked often: the same rows until an event is stored or a second is over. */
   kept(sql: string): readonly Row[];
+  /**
+   * What `make` gave, until an event of one of these kinds is stored or `also` differs. `name` is of one use. What it gives is shared:
+   * nobody writes into it, and `make` reads nothing but events of these kinds and what `also` tells.
+   */
+  derived<T>(name: string, on: readonly Kind[], make: () => T, also?: string): T;
   /** As `all`, one row at a time, for what reads much of the history. */
   each(sql: string, ...values: SQLInputValue[]): Iterable<Row>;
   one(sql: string, ...values: SQLInputValue[]): Row | undefined;

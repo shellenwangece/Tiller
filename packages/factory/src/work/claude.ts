@@ -152,7 +152,8 @@ export class RunOutput {
   }
 
   read(): Said {
-    if (!existsSync(this.file)) return this.said;
+    // most of the runs asked for have ended, and nothing was written since
+    if ((statSync(this.file, { throwIfNoEntry: false })?.size ?? 0) <= this.at) return this.said;
     const fd = openSync(this.file, 'r');
     const buf = Buffer.alloc(1 << 16);
     try {

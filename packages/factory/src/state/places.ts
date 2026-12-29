@@ -46,7 +46,6 @@ export function linesOf(settings: Settings): LineDef[] {
 const byKind = (l: LineDef, ...kinds: string[]): string | undefined => kinds.map((k) => l.stations.find((s) => s.kind === k)?.id).find(Boolean);
 const mainLine = (lines: LineDef[]): LineDef => lines.find((l) => !l.repos && !l.p0) ?? (lines[0] as LineDef);
 
-/** Everything above for every card, in one pass over the log. */
 /** A line that ends at an app store: it builds in the cloud and has no release gate. */
 const toStore = (l: LineDef): boolean => l.stations.some((s) => s.kind === 'cloud') && !l.stations.some((s) => s.kind === 'gate');
 
@@ -61,7 +60,19 @@ export function storeWaits(log: Log, settings: Settings): Map<string, 'only' | '
   return new Map(lacks.filter((l) => l.store).map((l) => [l.card, rest.has(l.card) ? 'also' : 'only'] as const));
 }
 
-export function placesOf(log: Log, settings: Settings): Map<string, Place> {
+/** After these a card can stand elsewhere. */
+export const MOVES = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'branch', 'link', 'review', 'arrived', 'build', 'run', 'question', 'answer', 'message', 'wait', 'wait_end', 'setting'] as const;
+/** The settings the places were made with: a file that was read again has new objects in it. */
+const used = new WeakMap<Log, { lines: unknown; repos: unknown; n: number }>();
+/** Everything above for every card, in one pass over the log. Made once for all who ask, until something moved a card or a minute is over: some labels change with the clock. */
+export function placesOf(log: Log, settings: Settings): ReadonlyMap<string, Place> {
+  const [lines, repos, had] = [settings.state?.lines, settings.repos, used.get(log)];
+  const now = had && had.lines === lines && had.repos === repos ? had : { lines, repos, n: (had?.n ?? 0) + 1 };
+  used.set(log, now);
+  const minute = String(log.one('SELECT now() AS at')?.at).slice(0, 16);
+  return log.derived('places', MOVES, () => allPlaces(log, settings), `${minute} ${now.n}`);
+}
+function allPlaces(log: Log, settings: Settings): Map<string, Place> {
   const lines = linesOf(settings);
   const names = new Map(settings.repos.flatMap((r) => [r.id, ...r.aliases].map((n) => [n, r])));
   const fields = new Map<string, Record<string, { value: string; at: string }>>();
@@ -95,7 +106,7 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   };
   // where a hotfix that is not in production yet is on its way: the newest deploy of its merge
   const deploys = new Map(log.all(`SELECT m.card, r.data ->> 'state' AS state, max(r.pos) AS pos FROM merged m JOIN event r ON r.kind = 'run' AND r.data ->> 'sha' = m.merge_sha AND r.data ->> 'what' = 'deploy' WHERE m.hot AND NOT m.on_test GROUP BY m.card`).map((r) => [String(r.card), String(r.state)]));
-  const steps = stepsOf(log, hot);
+  const steps = log.derived('steps', STEPS, () => stepsOf(log, hot));
   const known = new Map<string, string | undefined>();
   const stationAt = (line: LineDef, step: string): string | undefined => {
     const key = `${line.id} ${step}`;
@@ -174,6 +185,8 @@ function deadWaits(places: Map<string, Place>): void {
 }
 
 type Told = { /** The last build that held it, of those that are no site. */ env?: string; steps: Step[]; rounds: number; first_work?: string; accepted?: string; merged?: string; live?: string; back?: string };
+/** What `stepsOf` reads; which card a pull request and a hotfix is of comes with the pull requests and their links. */
+const STEPS = ['card', 'field', 'carried', 'sent_back', 'lease', 'verdict', 'pull', 'arrived', 'link', 'review', 'setting'] as const;
 /** When each card came to each step, over all its rounds. */
 function stepsOf(log: Log, hot: ReadonlySet<string>): Map<string, Told> {
   const out = new Map<string, Told>();
@@ -292,7 +305,8 @@ function heldBy(c: CardRow, l: ReadonlyMap<string, string[]>, pull: { local: boo
   if (yours) return { holder: 'you' };
   // the coordinator is no outside person: a worker that stopped with a question waits here, not on somebody's reply
   if (l.has('waits_for_person')) return l.get('waits_for_person')?.[0] === 'coordinator' ? { holder: 'machine', waits: { for: 'coordinator' } } : { holder: 'outside' };
-  if (l.has('failed_often')) return { holder: 'machine', waits: { for: 'coordinator', why: 'failed_often' } };
+  // a time the coordinator set is its answer to the failed checks: the card waits for that time (user, 2026-12-28, REQ-824)
+  if (l.has('failed_often') && !l.has('not_before')) return { holder: 'machine', waits: { for: 'coordinator', why: 'failed_often' } };
   if (l.has('answered')) return { holder: 'machine', waits: { for: 'coordinator' } };
   if (l.has('facts_conflict')) return { holder: 'machine', waits: { for: 'coordinator', why: 'facts_conflict' } };
   if (l.has('after')) return { holder: 'machine', waits: { for: 'cards', on: [...new Set(l.get('after'))].sort() } };

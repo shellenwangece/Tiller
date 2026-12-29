@@ -1,10 +1,9 @@
 // The commands of the page and the command line that are about agents. Each stores one event or asks one effect.
-import { randomUUID } from 'node:crypto';
 import type { Answer, Caller, Command } from '../contract/ports.ts';
 import { straysOf, type Stray } from '../state/strays.ts';
 import { modeOf } from '../state/decide.ts';
 import { ticketView } from './ticket.ts';
-import { chosenFor, driveView, PATTERNS, patternsView, type ViewDeps } from './views.ts';
+import { chosenFor, driveView, PATTERNS, type ViewDeps } from './views.ts';
 
 type Body = Record<string, unknown>;
 const no = (status: number, code: string, message = code): Answer => ({ status, body: { error: message, code } });
@@ -82,34 +81,6 @@ export function driveCommands(d: ViewDeps & { live: boolean }): Record<string, C
       if (trial === true && /P0|money|permission|migration/.test(about)) return no(409, 'risky', 'no trial on a P0 or a risky card');
       set(`pattern:${card}`, { pattern: word(pattern), reason: word(reason), trial: trial === true }, who.by);
       return ok({ item: card, pattern: chosenFor(log, card)?.pattern });
-    },
-    'drive/playbook_edit': ({ edit, text, reason }, who) => {
-      if (!word(text) || !word(reason)) return no(422, 'invalid', 'text and reason are required');
-      const id = `playbook:${/^[\w-]{1,40}$/.test(word(edit)) ? word(edit) : randomUUID().slice(0, 8)}`;
-      const row = (rowId: string, claim: string, more: object): object => ({ id: rowId, claim, status: 'ok', facts: [], needs: 'reported', has: 'reported', ...more });
-      // the numbers of today stand on the card, by which the person decides
-      const evidence = [
-        row('reason', 'reason', { text: word(reason).slice(0, 500), source: `AI 自报 · ${who.by}` }),
-        ...patternsView(d).rows.map(({ pattern, cards, done, usd, first_pass, rework_rounds }) => row(`pattern:${pattern}`, `pattern:${pattern}`, { text: 'pattern_numbers', note: JSON.stringify({ cards, done, usd, first_pass, rework_rounds }) })),
-      ];
-      log.append({ kind: 'question', ref: id, data: { kind: 'only_you', by: who.by, text: word(text).slice(0, 2000), about: { kind: 'playbook', subject: id, title: word(text).slice(0, 2000), evidence } } });
-      return ok({ decision: id });
-    },
-    // the person takes the card himself: no limit, no alert, nobody else starts
-    'drive/take': ({ item }, who) => {
-      const card = word(item);
-      if (!known(card)) return no(422, 'no_such_item', `no item ${card}`);
-      return log.alone(() => {
-        const open = log.one('SELECT attempt, role FROM lease WHERE card = ? AND end_pos IS NULL', card);
-        if (open?.role === 'person') {
-          log.append({ kind: 'lease_end', card, ref: String(open.attempt), data: { how: 'interrupted', why: `given back by ${who.by}` } });
-          return ok({ item: card, taken: false });
-        }
-        if (open) return no(409, 'running', `${String(open.attempt)} works on it: stop it first`);
-        const n = Number(log.one(`SELECT count(*) AS n FROM event WHERE kind = 'lease' AND card = ?`, card)?.n) + 1;
-        log.append({ kind: 'lease', card, ref: `${card}.person-${n}`, data: { role: 'person', by: who.by } });
-        return ok({ item: card, taken: true });
-      });
     },
     ticket: ({ item }) => {
       const v = ticketView(d, word(item));

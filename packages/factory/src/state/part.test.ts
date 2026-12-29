@@ -56,10 +56,11 @@ test('each state has its station, its holder and the time it came there', () => 
   );
   const items = f.view('cockpit.items');
   expect(Object.fromEntries(Object.entries(items).map(([k, i]) => [k, `${i.line} ${i.station} ${i.holder} ${(Date.parse(i.since as string) - T0) / 60_000}`]))).toEqual({
-    'A-1': 'main ready backlog -600', 'A-2': 'main build ai -50', 'A-3': 'main pr ci -40', 'A-4': 'main dev deploy -30', 'A-5': 'main room queued -20', 'A-7': 'main before:build queued -15', 'A-8': 'main new backlog -600', 'A-9': 'own merged queued -5',
+    'A-1': 'main ready backlog -600', 'A-2': 'main build ai -50', 'A-3': 'main pr ci -40', 'A-4': 'main dev deploy -30', 'A-5': 'main room ai -20', 'A-7': 'main before:build queued -15', 'A-8': 'main new backlog -600', 'A-9': 'own merged queued -5',
   });
   const lists = f.view('cockpit.lists');
-  expect([lists.backlog, lists.queued, lists.ci, lists.deploy, lists.stuck, lists.release, lists.done].map((l) => l.map((r) => r.key))).toEqual([['A-1', 'A-8'], ['A-5', 'A-7', 'A-9'], ['A-3'], ['A-4'], [], ['A-6'], []]);
+  // one place is free: A-5, first in line, is being started; the others wait for a place
+  expect([lists.backlog, lists.queued, lists.ci, lists.deploy, lists.stuck, lists.release, lists.done].map((l) => l.map((r) => r.key))).toEqual([['A-1', 'A-8'], ['A-7', 'A-9'], ['A-3'], ['A-4'], [], ['A-6'], []]);
   expect(f.view('cockpit.nobody')).toMatchObject({ v: 0 });
   expect(f.view('cockpit.line_station_counts')).toMatchObject({ main: { gate: 1, ready: 1, build: 1 }, own: { merged: 1 } });
   expect(f.view('cockpit.step_sources')).toEqual({ main: { room: { connected: false, setup: 'connect it', env: 'staging' } } });
@@ -82,7 +83,7 @@ test('a build of the phone app moves its card along the road to the store; what 
     ...card('A-2'), [-50, lease('A-2')], ...card('A-3', after('A-2')), ...card('A-4'), ...card('A-5', after('A-4')), ...card('A-6', after('A-3')),
   );
   const items = f.view('cockpit.items');
-  expect(items['A-1']).toMatchObject({ line: 'phone', station: 'cloud', holder: 'queued' });
+  expect(items['A-1']).toMatchObject({ line: 'phone', station: 'cloud', holder: 'ai' });
   expect(['A-3', 'A-5', 'A-6'].map((k) => items[k]?.holder)).toEqual(['step', 'step', 'step']);
   expect(f.view('cockpit.waits')?.can_start).toEqual([]);
 });
@@ -95,7 +96,7 @@ test('a card that only waits for open cards stands under 等条件, not with wha
 
 test('a card that failed its verdict twice stands in 待协调, until the coordinator sends it again', () => {
   const f = factory(...card('A-1'), [-90, pull('A-1', 'merged')], [-80, arrived('A-1', 'staging')], [-70, verdict('A-1', false)], [-60, verdict('A-1', false)]);
-  const lists = (): string[][] => [f.view('cockpit.lists').queued, f.view('cockpit.lists').stuck].map((l) => l.map((r) => `${r.key} ${r.waits?.for} ${r.waits?.why ?? ''}`));
+  const lists = (): string[][] => [f.view('cockpit.lists').ai, f.view('cockpit.lists').stuck].map((l) => l.map((r) => `${r.key} ${r.waits?.for} ${r.waits?.why ?? ''}`));
   expect(lists()).toEqual([[], ['A-1 coordinator failed_often']]);
   f.log.append({ kind: 'field', card: 'A-1', ref: 'retry', data: { value: 1, by: 'coordinator' }, at: at(-1) });
   expect(lists()).toEqual([['A-1 worker '], []]);
@@ -113,11 +114,11 @@ test('a begun card that nothing takes further waits for the coordinator, and nob
   expect(f.view('cockpit.lists').stuck.map((r) => r.key)).toEqual(['A-1']);
 });
 
-test('queued holds what a free place can start, step what waits for something, stuck the rest and says why, in any order of arrival', () => {
+test('ai holds what a free place can start, step what waits for something, stuck the rest and says why, in any order of arrival', () => {
   const events = [...card('A-1'), ...card('A-2'), ...card('A-3'), [-30, { kind: 'wait', card: 'A-2', data: { by: 'coordinator', check_at: at(-10) } }] as [number, EventIn], [-30, { kind: 'wait', card: 'A-3', data: { by: 'coordinator', until: at(60) } }] as [number, EventIn], [-50, lease('A-1')] as [number, EventIn], [-40, { kind: 'lease_end', card: 'A-1', ref: 'A-1-build', data: { how: 'nothing' } }] as [number, EventIn]];
   for (const order of [events, [...events].reverse()]) {
     const f = factory(...order);
-    const lists = (): string[][] => [f.view('cockpit.lists').queued, f.view('cockpit.lists').step, f.view('cockpit.lists').machine, f.view('cockpit.lists').stuck].map((l) => l.map((r) => `${r.key} ${r.waits?.why ?? r.waits?.for}`));
+    const lists = (): string[][] => [f.view('cockpit.lists').ai, f.view('cockpit.lists').step, f.view('cockpit.lists').machine, f.view('cockpit.lists').stuck].map((l) => l.map((r) => `${r.key} ${r.waits?.why ?? r.waits?.for}`));
     expect(lists()).toEqual([['A-1 worker'], [], ['A-3 wait'], ['A-2 wait_due']]);
     f.env.attempts.refusal = () => 'no_gate';
     f.later(1);
@@ -320,5 +321,5 @@ test('a worker’s wait for the coordinator ends once they name the card to wait
   f.log.append({ ...pull('A-1', 'merged'), at: at(-30) } as EventIn);
   f.log.append({ ...arrived('A-1', 'staging'), at: at(-20) } as EventIn);
   f.log.append({ ...verdict('A-1'), at: at(-10) } as EventIn);
-  expect([stuck(), f.view('cockpit.lists').queued.map((r) => r.key)]).toEqual([[], ['A-2']]);
+  expect([stuck(), f.view('cockpit.lists').ai.map((r) => r.key)]).toEqual([[], ['A-2']]);
 });

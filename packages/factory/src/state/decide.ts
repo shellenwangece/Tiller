@@ -84,8 +84,10 @@ export function roomFor(log: Log, s: Settings, machine: Machine | undefined, now
   const ceiling = ceilingOf(log, s);
   const running = Number(log.one(`SELECT count(*) AS n FROM lease WHERE end_pos IS NULL AND role <> 'person'`)?.n);
   const blocks: Block[] = [...(mode === 'observe' ? [{ kind: 'observe' }] : []), ...machineBlocks(log, s, machine)];
-  const paused = log.events('lease_end', { since: new Date(Date.parse(now) - LIMIT_PAUSE_MS).toISOString() }).filter((e) => e.at <= now && e.data.why?.startsWith('limit: ')).at(-1);
-  if (paused) blocks.push({ kind: 'rate_limited', until: new Date(Date.parse(paused.at) + LIMIT_PAUSE_MS).toISOString() });
+  const limited = log.derived('limited', ['lease_end'], () => log.all(`SELECT at FROM event WHERE kind = 'lease_end' AND data ->> 'why' GLOB 'limit: *' ORDER BY pos`).map((e) => String(e.at)));
+  const from = new Date(Date.parse(now) - LIMIT_PAUSE_MS).toISOString();
+  const paused = limited.findLast((at) => at >= from && at <= now);
+  if (paused) blocks.push({ kind: 'rate_limited', until: new Date(Date.parse(paused) + LIMIT_PAUSE_MS).toISOString() });
   blocks.push(...lowQuota(log, s, now));
   const unleased = [...new Set(going)].filter((card) => !log.one('SELECT 1 AS yes FROM lease WHERE card = ? AND end_pos IS NULL', card));
   const seats = seatsFree(log, s);
@@ -108,7 +110,7 @@ export type QueueFacts = {
 export function queueFor(log: Log, s: Settings, now: string, f: QueueFacts = {}): Next[] {
   const at = Date.parse(now);
   const rest = f.rest_ms ?? REST_MS;
-  const ended = new Map(log.all(`SELECT l.card, max(l.end_at) AS at FROM lease l JOIN event e ON e.pos = l.end_pos WHERE coalesce(e.data ->> 'why', '') <> ? GROUP BY l.card`, NEVER_STARTED).map((r) => [r.card, Date.parse(String(r.at))]));
+  const ended = log.derived('ended', ['lease', 'lease_end'], () => new Map(log.all(`SELECT l.card, max(l.end_at) AS at FROM lease l JOIN event e ON e.pos = l.end_pos WHERE coalesce(e.data ->> 'why', '') <> ? GROUP BY l.card`, NEVER_STARTED).map((r) => [String(r.card), Date.parse(String(r.at))])));
   const only = s.drive.only;
   // while something urgent is open, the nightly test cards leave it the machines (user, 2026-12-28)
   const urgent = !!log.one(`SELECT 1 AS x FROM field f JOIN card c ON c.card = f.card WHERE f.name = 'priority' AND f.value = 'P0' AND c.state NOT IN ('done', 'to_release', 'dropped') LIMIT 1`);

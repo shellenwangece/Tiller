@@ -1,6 +1,5 @@
 [
   "binaries|tools/land/src/lock.ts|flock",
-  "devDependencies|package.json|playwright",
   "devDependencies|package.json|zod",
   "exports|packages/ui/src/agents/Agents.tsx|AGENT_STATE",
   "exports|packages/ui/src/agents/Agents.tsx|PROGRESS",

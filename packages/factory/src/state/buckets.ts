@@ -15,8 +15,8 @@ const PIPE: Partial<Record<string, Shown>> = { checks_on_head: 'ci', landing: 'c
 export const WAITING: readonly Shown[] = ['queued', 'ci', 'merge', 'deploy', 'ship', 'step'];
 export type Bucket = { list: Shown; waits?: Place['waits'] };
 
-/** `refused`: the cards no worker can be started on, as decide.ts says it. */
-export function bucketOf(p: Place, now: string, refused: ReadonlyMap<string, string>): Bucket {
+/** `refused`: the cards no worker can be started on, as decide.ts says it. `free`: places nobody has taken. */
+export function bucketOf(p: Place, now: string, refused: ReadonlyMap<string, string>, free = 0): Bucket {
   const as = (list: Shown, waits = p.waits): Bucket => ({ list, ...(waits ? { waits } : {}) });
   if (p.done_at) return { list: p.state === 'to_release' ? 'release' : 'done' };
   if (p.holder === 'none' && !p.begun) return as('backlog');
@@ -35,7 +35,8 @@ export function bucketOf(p: Place, now: string, refused: ReadonlyMap<string, str
     // the pipeline, one list for each place where a card can be stuck in it (user, 2026-12-28)
     if (why && why !== 'worker' && why !== 'verify') return as(PIPE[why] ?? 'step');
     const code = refused.get(p.key);
-    if (!code) return as('queued');
+    // 排队 is waiting for a place (user, 2026-12-29): with one free for it, its worker is being started
+    if (!code) return as((p.waits?.place ?? Infinity) <= free ? 'ai' : 'queued');
     return as(code === 'tool_full' || code === 'yields' ? 'queued' : RETRIED.has(code) ? 'step' : 'stuck', { ...p.waits, why: code });
   }
   // a time that has passed is the coordinator's to look at; without any time nobody ever looks
@@ -47,11 +48,13 @@ export function bucketOf(p: Place, now: string, refused: ReadonlyMap<string, str
 /** The open cards with their lists. */
 export const bucketsOf = (c: Cards): [Place, Bucket][] => {
   const refused = refusedBy(c.board);
-  return c.open().map((p) => [p, bucketOf(p, c.now, refused)]);
+  const free = c.board.room().places;
+  return c.open().map((p) => [p, bucketOf(p, c.now, refused, free)]);
 };
 
 /** Every card that was not dropped, with its list: what a view says of a card comes from here and nowhere else. */
 export const standsOf = (c: Cards): Map<string, Bucket> => {
   const refused = refusedBy(c.board);
-  return new Map(c.list().map((p) => [p.key, bucketOf(p, c.now, refused)]));
+  const free = c.board.room().places;
+  return new Map(c.list().map((p) => [p.key, bucketOf(p, c.now, refused, free)]));
 };

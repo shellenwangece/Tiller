@@ -144,6 +144,8 @@ async function makeReady(run: Run, o: TreeOrder): Promise<{ prepared: boolean; n
  */
 export async function reviewTree(run: Run, o: { repo: string; path: string; base: string; branch: string; head: string }): Promise<void> {
   await git(run, o.repo, 'fetch', '--quiet', 'origin', o.base, `refs/heads/${o.branch}`);
+  // a restart can leave the copy of the run before: git then refuses every later try
+  await dropReviewTree(run, o);
   await git(run, o.repo, 'worktree', 'add', '--detach', o.path, o.head);
 }
 

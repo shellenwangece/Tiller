@@ -4,12 +4,13 @@ import type { Kind } from '../contract/events.ts';
 import type { Env, Part } from '../contract/ports.ts';
 import { memberOf, projectFinder } from '../contract/projects.ts';
 import { pushDoer } from '../effects/push.ts';
-import { Cards, cardViews, MOVES } from './cards.ts';
+import { Cards, cardViews } from './cards.ts';
 import { Check, CHECK_EVERY_MS } from './check.ts';
 import { goalsView } from './goals.ts';
 import { idleNow } from './decide.ts';
 import { linkCommand, linksView } from './links-page.ts';
 import { metricsView } from './metrics.ts';
+import { MOVES } from './places.ts';
 
 export function makeState(env: Env): Part {
   const { log, clock } = env;

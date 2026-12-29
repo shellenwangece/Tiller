@@ -6,7 +6,9 @@ export class Beat {
   constructor(private readonly url: string | undefined, private readonly send: (url: string) => Promise<{ status: number }> = (u) => fetch(u, { signal: AbortSignal.timeout(20_000) })) {}
   async ping(): Promise<void> {
     if (!this.url?.trim()) return;
-    const status = await this.send(this.url.trim()).then((r) => r.status, () => 0);
+    const url = this.url.trim();
+    // a connection that was lost while this process was busy says nothing about it: once more
+    const status = await this.send(url).catch(() => this.send(url)).then((r) => r.status, () => 0);
     if (status >= 200 && status < 300) this.warned = false;
     else if (!this.warned) {
       this.warned = true;

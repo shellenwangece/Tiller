@@ -26,9 +26,9 @@ export class GithubWrites {
     }
   }
   private async done(what: string, method: Method,repo: string, path: string, body?: object): Promise<Record<string, unknown>> {
-    // a read changes nothing: one that was given up (this process was busy, GitHub was slow) is asked once more
+    // a read changes nothing: one that was given up or never got through (this process was busy, GitHub was slow) is asked once more
     const r = await this.ask(method, repo, path, body).catch((e: unknown) => {
-      if (method !== 'GET' || (e as Error).name !== 'TimeoutError') throw e;
+      if (method !== 'GET' || !['TimeoutError', 'TypeError'].includes((e as Error).name)) throw e;
       return this.ask(method, repo, path, body);
     });
     if (r.status < 300) return r.body;

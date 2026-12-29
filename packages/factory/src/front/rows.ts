@@ -85,8 +85,8 @@ const SETTLED = `NOT EXISTS (SELECT 1 FROM event d WHERE d.kind = 'message' AND 
 export function inboxRows(log: Log): InboxRow[] {
   const out: InboxRow[] = [];
   const told: InboxRow[] = [];
-  const posts = log.all(`SELECT m.ref, m.card, m.at, m.data ->> 'kind' AS kind, m.data ->> 'text' AS text, m.data ->> 'by' AS by FROM event m WHERE m.kind = 'message' AND m.data ->> 'kind' IN ('message', 'answer', 'comment')
-    AND ${SETTLED} '${MESSAGE_ROW}' || m.ref) AND NOT EXISTS (SELECT 1 FROM event r WHERE r.kind = 'message' AND r.data ->> 'kind' = 'reply' AND r.data ->> 'answers' = m.ref) ORDER BY m.pos`);
+  const posts = log.derived('posts', ['message'], () => log.all(`SELECT m.ref, m.card, m.at, m.data ->> 'kind' AS kind, m.data ->> 'text' AS text, m.data ->> 'by' AS by FROM event m WHERE m.kind = 'message' AND m.data ->> 'kind' IN ('message', 'answer', 'comment')
+    AND ${SETTLED} '${MESSAGE_ROW}' || m.ref) AND NOT EXISTS (SELECT 1 FROM event r WHERE r.kind = 'message' AND r.data ->> 'kind' = 'reply' AND r.data ->> 'answers' = m.ref) ORDER BY m.pos`));
   for (const p of posts) {
     const id = `${MESSAGE_ROW}${p.ref}`;
     // a part of Tiller that needs the coordinator says so with a message too; those are not the person's words
@@ -97,8 +97,8 @@ export function inboxRows(log: Log): InboxRow[] {
     out.push({ id, kind: 'message', urgent: true, ...(p.card ? { item: String(p.card) } : {}), reason: 'user-message', text: `the user wrote on the page${p.card ? ` about ${p.card}` : ''} (${p.kind}): ${quoted(p.text)}`, since: String(p.at), answer: ['inbox', 'reply', id], stdin: true, or: ['inbox', 'done', id, '--note', 'WHY NO REPLY'] });
   }
   // a card stands still until this is settled: the answer may be "no"
-  const answers = log.all(`SELECT a.ref, a.at, a.data ->> 'text' AS text, a.data ->> 'by' AS by, q.card, q.data ->> 'text' AS asked, max(q.pos) AS pos FROM event a JOIN event q ON q.kind = 'question' AND q.ref = a.ref AND q.card <> '' AND q.data ->> 'kind' = 'answer'
-    WHERE a.kind = 'answer' AND a.data ->> 'outcome' = 'answer' AND ${SETTLED} '${ANSWER_ROW}' || a.ref) GROUP BY a.ref ORDER BY a.pos`);
+  const answers = log.derived('answers to settle', ['question', 'answer', 'message'], () => log.all(`SELECT a.ref, a.at, a.data ->> 'text' AS text, a.data ->> 'by' AS by, q.card, q.data ->> 'text' AS asked, max(q.pos) AS pos FROM event a JOIN event q ON q.kind = 'question' AND q.ref = a.ref AND q.card <> '' AND q.data ->> 'kind' = 'answer'
+    WHERE a.kind = 'answer' AND a.data ->> 'outcome' = 'answer' AND ${SETTLED} '${ANSWER_ROW}' || a.ref) GROUP BY a.ref ORDER BY a.pos`));
   for (const a of answers) {
     const id = `${ANSWER_ROW}${a.ref}`;
     const c = log.one('SELECT state, verify FROM card WHERE card = ?', a.card as string);

@@ -157,7 +157,7 @@ describe('how many may work', () => {
 });
 
 describe('the page and the command line', () => {
-  test('stop, tell, take, give back, the ticket and the agents', slow, async () => {
+  test('stop, tell, the ticket and the agents', slow, async () => {
     s = await standIn(makeTemp('factory-page-'));
     s.plan('build', HANG);
     s.card('A-1', 'tool', { priority: 'P1' });
@@ -165,21 +165,16 @@ describe('the page and the command line', () => {
     const views = s.work().part.views;
     expect(views.agents?.()).toMatchObject({ tally: { running: 1, free: 2 }, at_work: 1, rows: [{ item: 'A-1', attempt: 'A-1.1', role: 'worker', title: 'the title of A-1', step: { stage: 'AI 在做' } }] });
     expect(views.sessions?.()).toMatchObject({ counts: { running: 1 }, running: { v: 1 } });
-    expect((await ask('drive/take', { item: 'A-1' })).status).toBe(409);
     expect(await ask('drive/follow_up', { item: 'A-1', message: 'use blue' })).toMatchObject({ status: 200 });
     s.settings.drive.ceiling = 0;
     expect(await ask('drive/cancel', { item: 'A-1' })).toMatchObject({ status: 200, body: { attempt: 'A-1.1' } });
     await s.until('ended', () => s.leases('A-1')[0] === 'A-1.1 build interrupted');
     expect(await ask('drive/cancel', { item: 'A-1' })).toMatchObject({ status: 409, body: { code: 'not_running' } });
-    expect(await ask('drive/take', { item: 'A-1' })).toMatchObject({ body: { taken: true } });
-    s.settings.drive.ceiling = 3;
-    await s.work().dispatcher.round();
-    expect([s.state('A-1'), s.leases('A-1').length]).toEqual(['working', 2]);
-    expect(await ask('drive/take', { item: 'A-1' })).toMatchObject({ body: { taken: false } });
     const { body } = await ask('ticket', { item: 'A-1' });
     expect(body).toMatchObject({ key: 'A-1', stage: '排队', track: { at: 0, done: false }, fields: { priority: 'P1', acceptance: 'work.txt holds a line' }, actions: { cancel: { enabled: false, why: 'not_running' } }, why: { code: 'queued', round: 1, waits: { for: 'worker' } } });
     expect((body as { events: { kind: string }[] }).events.map((e) => e.kind)).toEqual(['created', 'dispatched', 'branch', 'asked', 'cancel', 'turn', 'ended']);
     expect((await ask('ticket', { item: 'A-7' })).status).toBe(404);
+    s.settings.drive.ceiling = 3;
     // the next worker gets the words nobody had
     s.plan('build', BUILD);
     await s.until('handed over', () => s.state('A-1') === 'to_merge');
@@ -388,7 +383,5 @@ describe('the page and the command line', () => {
     use('codex:x/a', 1, '2026-01-01T00:10:00.000Z');
     use('codex:y', 9, '2026-01-01T00:10:00.000Z');
     expect((await ask('ticket', { item: 'A-1' })).body).toMatchObject({ cost: { usd: 1.75, by_tool: [{ label: 'Codex', usd: 1.75 }] } });
-    expect(await ask('drive/playbook_edit', { edit: 'pe-1', text: 'more tests', reason: 'faults' })).toMatchObject({ status: 200, body: { decision: 'playbook:pe-1' } });
-    expect(s.log.events('question')[0]).toMatchObject({ ref: 'playbook:pe-1', data: { about: { kind: 'playbook', title: 'more tests', evidence: [{ id: 'reason', text: 'faults' }, { id: 'pattern:single', note: expect.stringContaining('"usd":1.75') }] } } });
   });
 });

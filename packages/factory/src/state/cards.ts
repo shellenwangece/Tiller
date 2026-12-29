@@ -7,7 +7,7 @@ import type { Shapes } from '../contract/shapes.ts';
 import { bucketsOf, standsOf, type Bucket } from './buckets.ts';
 import { dayOf, lastDays, median, r1 } from './days.ts';
 import { boardOf, startable, type Board } from './decide.ts';
-import { linesOf, placesOf, type LineDef, type Place } from './places.ts';
+import { linesOf, MOVES, placesOf, type LineDef, type Place } from './places.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -18,13 +18,10 @@ type Stats = NonNullable<Shapes['cockpit.stations']>[string][string];
 type Dot = NonNullable<Shapes['cockpit.waits']>['dots'][number];
 const byKey = (a: { key: string }, b: { key: string }): number => a.key.localeCompare(b.key, 'en', { numeric: true });
 
-/** After these a card can stand elsewhere. */
-export const MOVES = ['card', 'field', 'carried', 'sent_back', 'dropped', 'lease', 'lease_end', 'verdict', 'pull', 'branch', 'link', 'review', 'arrived', 'build', 'run', 'question', 'answer', 'message', 'wait', 'wait_end', 'setting'] as const;
-
 /** The places of all cards, made again when something happened or a minute went by: some labels change with the clock. */
 export class Cards {
   private made = '';
-  private all = new Map<string, Place>();
+  private all: ReadonlyMap<string, Place> = new Map();
   private moved = 0;
   readonly log: Log;
   /**
@@ -81,9 +78,10 @@ export class Cards {
     const { project } = this.of;
     return (card) => find(card) === project;
   }
-  get places(): Map<string, Place> {
-    const key = `${this.moves} ${this.now.slice(0, 16)} ${this.of ? JSON.stringify([this.env.settings.name, this.env.settings.projects]) : ''}`;
-    if (key !== this.made) [this.all, this.made] = [this.of ? this.mine(this.of) : placesOf(this.log, this.env.settings), key];
+  get places(): ReadonlyMap<string, Place> {
+    if (!this.of) return placesOf(this.log, this.env.settings);
+    const key = `${this.moves} ${this.now.slice(0, 16)} ${JSON.stringify([this.env.settings.name, this.env.settings.projects])}`;
+    if (key !== this.made) [this.all, this.made] = [this.mine(this.of), key];
     return this.all;
   }
   private mine({ project, whole }: { project: string; whole: Cards }): Map<string, Place> {
@@ -123,8 +121,8 @@ export const nameOf = (p: Place, s: Bucket): Pick<Row, 'key' | 'title' | 'statio
 
 /** Each card as `tiller status` shows it: the facts of its row in the lists, the names of its line and station. */
 export const facesOf = (c: Cards): Map<string, CardFace> => {
-  const stands = standsOf(c);
-  return new Map(c.list().map((p) => [p.key, { holder: (stands.get(p.key) as Bucket).list, priority: p.priority, ...placeNames(c.lines, p.line, p.station) }]));
+  const [stands, lines] = [standsOf(c), c.lines];
+  return new Map(c.list().map((p) => [p.key, { holder: (stands.get(p.key) as Bucket).list, priority: p.priority, ...placeNames(lines, p.line, p.station) }]));
 };
 
 /** The cards that stand at a station now: the open ones, those accepted that wait for a release, and what was finished in the last 24 hours. A station's number and its list are both this. */
@@ -211,7 +209,7 @@ function waitsOf(c: Cards): NonNullable<Shapes['cockpit.waits']> {
   const open = c.open().sort(byKey);
   const stands = standsOf(c);
   const can = c.canBuild();
-  const running = c.log.all(`SELECT p.card, r.ref, r.data ->> 'host' AS host, r.at, max(r.pos) AS pos FROM event r JOIN card_pull p ON p.head = r.data ->> 'sha' WHERE r.kind = 'run' AND p.state IN ('open', 'draft') GROUP BY p.card, r.ref HAVING r.data ->> 'state' = 'running'`);
+  const running = c.log.derived('checks running', ['run', 'pull', 'link', 'review'], () => c.log.all(`SELECT p.card, r.ref, r.data ->> 'host' AS host, r.at, max(r.pos) AS pos FROM event r JOIN card_pull p ON p.head = r.data ->> 'sha' WHERE r.kind = 'run' AND p.state IN ('open', 'draft') GROUP BY p.card, r.ref HAVING r.data ->> 'state' = 'running'`));
   return {
     count: rows.length, dots: rows.filter(near), later: rows.filter((w) => !near(w)),
     parked: open.filter((p) => stands.get(p.key)?.list === 'parked').map((p) => ({ ...short(p), on: p.waits?.on ?? [] })),
@@ -230,15 +228,16 @@ function waitsOf(c: Cards): NonNullable<Shapes['cockpit.waits']> {
 type Counts = { stations: Record<string, Record<string, number>>; groups: Record<string, number> };
 /** How many stand where (`standing`); the groups count the open ones. */
 function countsOf(c: Cards): Counts {
-  const stations: Counts['stations'] = Object.fromEntries(c.lines.map((l) => [l.id, {}]));
-  const groups: Counts['groups'] = Object.fromEntries((c.lines[0]?.stage_groups ?? []).map((g) => [g, 0]));
+  const lines = c.lines;
+  const stations: Counts['stations'] = Object.fromEntries(lines.map((l) => [l.id, {}]));
+  const groups: Counts['groups'] = Object.fromEntries((lines[0]?.stage_groups ?? []).map((g) => [g, 0]));
   const put = (p: Place): void => {
     const at = (stations[p.line] ??= {});
     at[p.station] = (at[p.station] ?? 0) + 1;
   };
   for (const p of standing(c)) put(p);
   for (const p of c.open()) {
-    const line = c.lines.find((l) => l.id === p.line);
+    const line = lines.find((l) => l.id === p.line);
     // "before" a station: it still belongs to the one in front of it
     const i = line?.stations.findIndex((s) => p.station === s.id || p.station === `before:${s.id}`) ?? -1;
     const group = line?.stations[p.station.startsWith('before:') ? Math.max(0, i - 1) : i]?.group;
@@ -265,19 +264,20 @@ export function cardViews(c: Cards) {
     return all.length ? r1((100 * all.filter((p) => p.rounds === 1).length) / all.length) : undefined;
   };
   const flowLine = ({ repos: _r, p0: _p, ...l }: LineDef): LineDef => l;
-  const main = (): LineDef => c.lines.find((l) => !l.repos && !l.p0) ?? (c.lines[0] as LineDef);
   const flow = (): Shapes['flow'] => {
-    const own = c.list().filter((p) => p.line === main().id);
-    const counts: Record<string, number> = Object.fromEntries(main().stations.map((s) => [s.id, 0]));
-    const groups: Record<string, number> = Object.fromEntries(main().stage_groups.map((g) => [g, 0]));
+    const lines = c.lines;
+    const line = lines.find((l) => !l.repos && !l.p0) ?? (lines[0] as LineDef);
+    const own = c.list().filter((p) => p.line === line.id);
+    const counts: Record<string, number> = Object.fromEntries(line.stations.map((s) => [s.id, 0]));
+    const groups: Record<string, number> = Object.fromEntries(line.stage_groups.map((g) => [g, 0]));
     for (const p of own) {
       counts[p.station] = (counts[p.station] ?? 0) + 1;
-      const g = main().stations.find((s) => s.id === p.station.replace('before:', ''))?.group;
+      const g = line.stations.find((s) => s.id === p.station.replace('before:', ''))?.group;
       if (g) groups[g] = (groups[g] ?? 0) + 1;
     }
     const stands = standsOf(c);
     return {
-      line: flowLine(main()), lines: c.lines.map(flowLine), station_counts: counts, group_counts: groups, in_progress: inWork(), done_today: c.read(doneOn(0)), lead_time_median_min: c.read(lead()), first_time_right_pct: c.read(firstTime()),
+      line: flowLine(line), lines: lines.map(flowLine), station_counts: counts, group_counts: groups, in_progress: inWork(), done_today: c.read(doneOn(0)), lead_time_median_min: c.read(lead()), first_time_right_pct: c.read(firstTime()),
       items: Object.fromEntries([...c.places.values()].map((p) => [p.key, { key: p.key, title: p.title, line: p.line, stage: { station: p.station, since: p.since, round: p.rounds }, holder: stands.get(p.key)?.list ?? ('none' as const), done: !!p.done_at, dropped: p.state === 'dropped', draft: false, ...(p.done_at ? { entered: { done: p.done_at } } : {}) }])),
     };
   };

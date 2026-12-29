@@ -61,6 +61,8 @@ export class Workers implements Attempts {
   private readonly notReady = new Map<string, { why: string; ended: string; at: number }>();
   /** The last sign of life of an attempt, and when it was seen. */
   private readonly unknown = new Map<string, number>();
+  /** How often the workers were looked at: what a look found is not in the log. */
+  looks = 0;
   private readonly signs = new Map<string, { heard: number; at: number }>();
   private readonly secret: string;
   private readonly fleet: Fleet;
@@ -116,7 +118,7 @@ export class Workers implements Attempts {
   }
   /** Processes of an attempt so far: the first, and one more for each time it was given words. */
   private runs(attempt: string): number {
-    return Number(this.d.log.one(`SELECT count(DISTINCT ref) AS n FROM event WHERE kind = 'effect' AND data ->> 'phase' = 'asked' AND (ref = ?1 || ':start' OR ref LIKE ?1 || ':tell:%')`, attempt)?.n);
+    return Number(this.d.log.one(`SELECT count(DISTINCT ref) AS n FROM event WHERE kind = 'effect' AND data ->> 'phase' = 'asked' AND ref >= ?1 || ':' AND ref < ?1 || ';' AND (ref = ?1 || ':start' OR ref LIKE ?1 || ':tell:%')`, attempt)?.n);
   }
 
   output(attempt: string): RunOutput {
@@ -452,6 +454,7 @@ export class Workers implements Attempts {
     // not waited for: removing a shop takes minutes
     void this.shops.closeDue();
     await Promise.all(this.open().filter((l) => !this.starting.has(l.card)).map((l) => this.look(l).catch((e: unknown) => this.d.fault(`worker:${l.card}`, e))));
+    this.looks++;
   }
 
   private async look(l: Lease): Promise<void> {

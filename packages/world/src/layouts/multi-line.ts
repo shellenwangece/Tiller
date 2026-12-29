@@ -105,7 +105,13 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   // the release road, not on each belt; the finished ones leave from the yard at its end (REQ-570)
   const gated = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => s.release === 'gate');
   const roads1 = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => !!s.release && s.release !== 'gate');
-  const shared = (l: MultiLineInput['lines'][number], s: MultiLineStation) => gated(l) && roads1(l) && ((!!s.release && s.release !== 'gate') || s.kind === 'done');
+  // what a line does after its release (the check on production, the way back) stands on the road too, behind production
+  const wayOn = (l: MultiLineInput['lines'][number]) => {
+    const all = allOf(l);
+    const i = all.findIndex((s) => !!s.release && s.release !== 'gate');
+    return i < 0 ? [] : all.slice(i + 1).filter((s) => !s.release && s.kind !== 'done');
+  };
+  const shared = (l: MultiLineInput['lines'][number], s: MultiLineStation) => gated(l) && roads1(l) && ((!!s.release && s.release !== 'gate') || s.kind === 'done' || wayOn(l).includes(s));
   const stOf = (l: MultiLineInput['lines'][number]) => allOf(l).filter((s) => !shared(l, s));
   // columns: the longest line sets them; a station of another line stands in the column of the same step id,
   // a step only that line has takes the next free column after its predecessor
@@ -113,6 +119,11 @@ export function multiLineLayout(o: MultiLineInput): Layout {
   const mainAll = main ? allOf(main) : [];
   const mainIds = mainAll.map((s) => s.id);
   const roadSteps = main ? mainAll.filter((s) => shared(main, s)) : [];
+  if (roadSteps.length) {
+    const more = o.lines.filter((l) => l !== main && gated(l) && roads1(l)).flatMap(wayOn).filter((s, i, a) => !roadSteps.some((r) => r.id === s.id) && a.findIndex((x) => x.id === s.id) === i);
+    const done = roadSteps.findIndex((s) => s.kind === 'done');
+    roadSteps.splice(done < 0 ? roadSteps.length : done, 0, ...more);
+  }
   // the test site is an island: the test build and the test station stand on it. A line with no test station (deploy
   // step) stands in a row north of it, so its belt never crosses the island. A build step alone (the phone's internal build) is no test site
   const onSite = (l: MultiLineInput['lines'][number]) => allOf(l).some((s) => !s.release && s.kind === 'deploy');
@@ -263,7 +274,7 @@ export function multiLineLayout(o: MultiLineInput): Layout {
       const box: Box = [x - w / 2, roadZ - 4 - d, x + w / 2, roadZ - 2.3];
       if (b?.[0] === 'hall') hallBox = box;
       take(b ? bigFoot(b[0], box, roadZ) : stationBox(undefined, x, roadZ));
-      return { id: s.id, kind: spriteOf(s.kind), at: [x, 0, roadZ] as Vec3, slot: [0, b ? -4 - d / 2 : -5], n: mainIds.indexOf(s.id) + 1, ...(b ? { big: { k: b[0], box } } : {}) };
+      return { id: s.id, kind: spriteOf(s.kind), at: [x, 0, roadZ] as Vec3, slot: [0, b ? -4 - d / 2 : -5], ...(mainIds.includes(s.id) ? { n: mainIds.indexOf(s.id) + 1 } : {}), ...(b ? { big: { k: b[0], box } } : {}) };
     });
     const last = places[places.length - 1] as (typeof places)[number];
     const path: (number | Vec3)[] = [[joinX, 0, roadZ] as Vec3, ...stations.map((_, i) => i), [last.x + last.w / 2 + 2, 0, roadZ] as Vec3];

@@ -50,6 +50,47 @@ test.each(Object.entries(MOVES))('%s moves its card, and the table knows', (_nam
   void log.close();
 });
 
+/** Every copy, and the rule it is a copy of. A copy that is only made again when its inputs change must not miss one. */
+const COPY_OF: Record<string, string> = {
+  now_field: 'any_field', now_pr: 'any_pull', now_link: 'any_link', now_card_pull: 'any_card_pull', now_pull: 'own_pull', now_arrived: 'any_arrived', now_runs: 'any_runs',
+  now_merge: 'any_merge', now_verdict: 'last_verdict', now_lease: 'any_lease', now_hold: 'hold', now_unmerged: 'unmerged', now_label: 'any_label',
+};
+test('after every event each copy holds what its rule gives, also the labels when time goes by', async () => {
+  const minute = fc.integer({ min: 0, max: 40 });
+  const property = fc.property(fc.array(fc.tuple(fc.array(one, { minLength: 1, maxLength: 3 }), minute, fc.boolean()), { minLength: 1, maxLength: 40, size: 'max' }), (steps) => {
+    let now = Date.parse('2026-02-01T00:00:00.000Z');
+    const log = new EventLog(':memory:', { now: () => new Date(now).toISOString() });
+    log.append(...START);
+    const rows = (of: string): string[] => log.all(`SELECT * FROM ${of}`).map((r) => JSON.stringify(Object.values(r))).sort();
+    const same = (): void => {
+      // read as the pages read: this brings the copies up to date, the rules of the lower ones then read right copies
+      for (const [copy, rule] of Object.entries(COPY_OF)) expect([copy, rows(copy)]).toEqual([copy, rows(rule)]);
+    };
+    for (const [step, later, back] of steps) {
+      // what was taken back leaves nothing behind
+      if (back) {
+        expect(() => log.alone(() => {
+          log.append(...step.map(event));
+          same();
+          throw new Error('taken back');
+        })).toThrow('taken back');
+      } else log.append(...step.map(event));
+      same();
+      log.append({ kind: 'wait', card: 'A-1', data: { by: 'person', until: new Date(now + 20 * 60_000).toISOString() } });
+      now += later * 60_000;
+      same();
+    }
+    void log.close();
+  });
+  await fc.assert(property, { seed: Number(process.env.TILLER_MODEL_SEED ?? 20261229), numRuns: Number(process.env.TILLER_MODEL_RUNS ?? 25) });
+});
+
+test('no copy of states.sql is missing in the list above', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sql = readFileSync(new URL('./states.sql', import.meta.url), 'utf8');
+  expect(Object.keys(COPY_OF).sort()).toEqual([...sql.matchAll(/CREATE TEMP TABLE (now_\w+)/g)].map((m) => m[1] as string).sort());
+});
+
 test('nothing that states.sql reads is missing in the generator above', async () => {
   const { readFileSync } = await import('node:fs');
   const sql = readFileSync(new URL('./states.sql', import.meta.url), 'utf8').split('What the page writes beside a state')[0] as string;

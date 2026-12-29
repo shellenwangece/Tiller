@@ -68,6 +68,8 @@ export class P0Lane {
     const stop = async (r: Run) => {
       await this.o.github.cancel(repo, r.id);
       state.stopped.push({ id: r.id, branch: r.head_branch, event: r.event, at: r.created_at });
+      // kept at once: a later call that fails, or a restart, would lose it and it would never run again
+      this.save(state);
     };
     // those that only queue lose nothing by standing behind
     for (const r of others.filter((r) => !running(r).length)) await stop(r);

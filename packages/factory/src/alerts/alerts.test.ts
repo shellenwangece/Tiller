@@ -686,12 +686,12 @@ describe('the four ways an alert goes', () => {
     f.put(0, { kind: 'wait', card: 'A-1', data: { by: 'A-1.1', person: 'coordinator', note: 'which colour?' } });
     await f.go(1);
     await f.go(121);
-    await f.go(160);
+    await f.go(370);
     expect([f.codes(), f.alerts.view().asked]).toEqual([[ID], 1]);
     // before a worker is sent, the question it stopped with is answered
-    if (event.kind === 'lease') f.put(161, { kind: 'wait_end', card: 'A-1', data: { by: 'coordinator' } });
-    f.put(161, event);
-    await f.go(162);
+    if (event.kind === 'lease') f.put(371, { kind: 'wait_end', card: 'A-1', data: { by: 'coordinator' } });
+    f.put(371, event);
+    await f.go(372);
     expect([f.codes(), f.log.all('SELECT ref FROM open_question')]).toEqual([[], []]);
   });
 
@@ -736,7 +736,7 @@ describe('the four ways an alert goes', () => {
     expect(f.codes()).not.toContain('your-word-waiting@item:A-1');
   });
 
-  test('nobody takes it: the coordinator for 30 minutes, then the person, whose phone rings once', async () => {
+  test('nobody takes it: the phone rings once after 30 minutes, the person is asked after four hours', async () => {
     const f = factory({ [`pull:${WEB}#1`]: [] });
     const sent: unknown[] = [];
     const port = new EffectPort(f.log, 'live');
@@ -748,6 +748,8 @@ describe('the four ways an alert goes', () => {
     await f.go(29);
     expect([f.alerts.view().assigned, sent]).toEqual([1, []]);
     for (const min of [30, 31, 120]) await f.go(min);
+    expect(f.alerts.view().asked).toBe(0);
+    await f.go(241);
     expect([f.alerts.view().asked, sent]).toEqual([1, [{ title: 'Tiller: nobody took line-stuck', text: expect.stringContaining('A-1') }]]);
   });
 
@@ -798,10 +800,12 @@ describe('who gets a lit one', () => {
     expect(f.effects.map((e) => e.kind)).toEqual(['phone.push']);
     expect(f.alerts.view()).toMatchObject({ assigned: 1, asked: 0, unacked: 0, lamps: { 'env:production': { color: 'red', n: 1 } } });
     await f.go(31);
+    expect(f.alerts.view()).toMatchObject({ asked: 0 });
+    await f.go(250);
     expect(f.alerts.view().alerts).toMatchObject([{ state: 'asked', owner: 'user' }]);
-    f.put(32, reading('site:production', {}));
-    f.seen('site:production', 33, true, 0, 33);
-    await f.go(33);
+    f.put(251, reading('site:production', {}));
+    f.seen('site:production', 252, true, 0, 252);
+    await f.go(252);
     expect([f.codes(), f.log.all('SELECT ref FROM open_question')]).toEqual([[], []]);
   });
   test('who answers it has it until the time he gave', async () => {
@@ -813,6 +817,8 @@ describe('who gets a lit one', () => {
     await f.go(50);
     expect(f.alerts.view()).toMatchObject({ unacked: 1, oldest_unacked: { id, min: 5 } });
     await f.go(80);
+    expect(f.alerts.view()).toMatchObject({ asked: 0 });
+    await f.go(290);
     expect(f.alerts.view()).toMatchObject({ asked: 1 });
   });
 });

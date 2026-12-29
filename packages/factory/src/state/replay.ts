@@ -3,7 +3,8 @@
 // The clock is the recorded one, so two replays of one file give the same digest.
 import { createHash } from 'node:crypto';
 import { reference, type Fact, type Judged } from './reference.ts';
-import { EventLog, type EventRow } from './log.ts';
+import { EventLog } from './log.ts';
+import type { EventRow } from './rows.ts';
 
 /** `by`: the number of the last event of the step in which the card was first seen there. */
 type Change = { by: number; card: string; from: string; to: string };
