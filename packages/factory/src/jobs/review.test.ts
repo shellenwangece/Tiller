@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeTemp } from '../../../../tools/test-setup/temp-root.ts';
 import type { EventIn } from '../contract/events.ts';
@@ -14,7 +14,7 @@ import { JobSettings } from './settings.ts';
 const sha = (c: string): string => c.repeat(40);
 const settings = { repos: [{ id: 'me/web', aliases: ['web'], path: '/repo', node_bin: '', env: {} }] } as unknown as Settings;
 
-function stand(o: { mode?: 'live' | 'withheld'; review?: boolean; home?: string } = {}) {
+function stand(o: { mode?: 'live' | 'withheld'; review?: boolean; home?: string; env?: Record<string, string> } = {}) {
   let tick = Date.UTC(2026, 11, 20);
   const clock = { now: () => new Date((tick += 1000)).toISOString() };
   const home = o.home ?? makeTemp('tiller-review-');
@@ -35,7 +35,7 @@ function stand(o: { mode?: 'live' | 'withheld'; review?: boolean; home?: string 
     },
     commented: async (_: string, n: number, body: string) => hub.comments.includes(`#${n} ${body}`),
   };
-  const reviews = new Reviews({ log, effects, clock, home, settings, jobs: () => jobs, run, units, github, fault: (_, e) => { throw e; } });
+  const reviews = new Reviews({ log, effects, clock, home, settings: o.env ? ({ repos: [{ ...settings.repos[0], env: o.env }] } as unknown as Settings) : settings, jobs: () => jobs, run, units, github, fault: (_, e) => { throw e; } });
   effects.register(reviews.doers, reviews.observers);
   const put = (...e: EventIn[]): void => void log.append(...e);
   const pull = (n: number, more: object = {}): EventIn => ({ kind: 'pull', ref: `me/web#${n}`, data: { repo: 'me/web', state: 'open', head: sha(String(n)), base: 'dev', branch: `a-${n}`, cards: [`A-${n}`], checks: 'green', held: ['review_missing'], needs: ['review'], ...more } });
@@ -73,6 +73,26 @@ describe('the review Tiller starts itself', () => {
     expect(s.hub.units.map((u) => [u.argv[0], u.argv.slice(6, 8)])).toEqual([['bash', ['codex', 'exec']]]);
     expect(s.hub.git.slice(0, 2)).toEqual([`fetch --quiet origin dev refs/heads/a-1`, expect.stringContaining(`worktree add --detach`)]);
     expect(s.rows().filter((t) => t.startsWith('me/web#1'))).toEqual([]);
+  });
+
+  test('a run can take a slot of heavy, and Claude behind Codex keeps to one turn', async () => {
+    const slots = makeTemp('tiller-heavy-');
+    const s = stand({ env: { HEAVY_STATE_DIR: slots } });
+    s.put(s.pull(1));
+    await s.reviews.round();
+    const u = s.hub.units[0] as UnitSpec;
+    expect(u.argv).toContain(`sandbox_workspace_write.writable_roots=${JSON.stringify([slots])}`);
+    expect(u.env).toMatchObject({ CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', BASH_MAX_TIMEOUT_MS: '1200000' });
+  });
+
+  test('a review does not wait behind empty shops', async () => {
+    const s = stand();
+    s.put(...[1, 2, 3].map((n) => s.pull(n, { needs: ['blank_shop'] })));
+    await s.reviews.round();
+    const shops = s.hub.units.length;
+    s.put(s.pull(4));
+    await s.reviews.round();
+    expect([shops, s.hub.units.length]).toEqual([2, 3]);
   });
 
   test('a pass is written on the pull request and the worktree goes; a record that does not count is told later', async () => {
@@ -153,6 +173,8 @@ describe('the review Tiller starts itself', () => {
     await s.reviews.round();
     expect(s.hub.units.map((u) => u.unit.endsWith('-shop'))).toEqual([false, true]);
     const [review, shop] = s.hub.units as [UnitSpec, UnitSpec];
+    // the merge waits for the shop, so it is told how long it has and not to repeat the checks
+    expect(readFileSync(shop.stdin as string, 'utf8')).toMatch(/within 20 minutes[\s\S]*do not run its tests, type check, lint/);
     s.answers(`write-time review: OK ${sha('1')}`, 0, review);
     s.answers(`blank-shop: NOT OK ${sha('1')}`, 0, shop);
     await s.reviews.round();

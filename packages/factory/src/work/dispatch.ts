@@ -44,7 +44,8 @@ export class Dispatcher {
    */
   due(): number | undefined {
     const { log } = this.d;
-    if (this.going.size || log.one(`SELECT 1 AS x FROM lease WHERE end_pos IS NULL AND role <> 'person'`) || log.one('SELECT 1 AS x FROM queue')) return BUSY_MS;
+    // a shop that could not be closed is tried again by a round
+    if (this.going.size || this.d.workers.shops.pending() || log.one(`SELECT 1 AS x FROM lease WHERE end_pos IS NULL AND role <> 'person'`) || log.one('SELECT 1 AS x FROM queue')) return BUSY_MS;
     const now = this.d.now();
     const at = log.one('SELECT min(coalesce(until, check_at)) AS at FROM wait WHERE coalesce(until, check_at) > ?', now)?.at;
     return at ? Date.parse(String(at)) - Date.parse(now) : undefined;

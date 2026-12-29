@@ -4,6 +4,7 @@
 // front/rows.ts reads what is stored here, a `reading` for each kind and head.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Doer, Env, Observer, RepoSettings, Settings } from '../contract/ports.ts';
 import type { GithubWrites } from '../effects/github.ts';
@@ -29,6 +30,8 @@ const TOLD_CHARS = 15_000;
 
 const RULES = 'NOT OK only when a normal user doing normal daily work would hit it (wrong money, money seen or data changed by someone who may not, lost data, a broken main flow), or for a migration that could damage real data. Anything else is a one-line note.';
 const HANDS_OFF = 'Do not commit, push, comment or label anything. Read no secret files beyond what local tests load. Stop everything you start.';
+/** Green to merge is to be 15 minutes at most, and the checks take about 9: a shop of 29 kept a green pull request 22 (pull request 1011, 2026-12-29). */
+const SHOP_MINUTES = 20;
 
 const KINDS: Record<Kind, { pass: (head: string) => string; refusal: (head: string) => string; brief: (d: Due) => string }> = {
   review: {
@@ -44,7 +47,9 @@ The first line of your answer is exactly \`write-time review: OK ${d.head}\` or 
     pass: (head) => `blank-shop: PASS ${head}`,
     refusal: (head) => `blank-shop: NOT OK ${head}`,
     brief: (d) => `${SHOP_BRIEF}${d.ref}, head ${d.head} against origin/${d.base}: the change touches money. Read it with \`git diff origin/${d.base}...HEAD\`, and the rules in AGENTS.md.
-Try it on a fresh empty shop of your own, set up from nothing as the repository says: a new local database, the migrations, no data a new customer would not have. Never use production or the data of a shared test site. Do what a new shop does wherever the change shows, and check every amount. ${RULES}
+Try it on a fresh empty shop of your own, set up from nothing as the repository says: a new local database, the migrations, no data a new customer would not have. Never use production or the data of a shared test site.
+The merge waits for your answer: give it within ${SHOP_MINUTES} minutes of your start. The checks of the pull request run beside you: do not run its tests, type check, lint or other code checks, also where AGENTS.md asks for them before a change is handed over.
+Try only what this change can alter for a user, and check every amount there. Do not tour the other pages. When it alters nothing a user sees or gets computed (only unused code or packages go), the first day of a new shop is enough. Use the repository's own browser specs before you write one, and give each browser test of yours at most 2 minutes and each step 15 seconds, so that a wrong selector fails at once. When what the change alters could not be tried, it could not be run. ${RULES}
 ${HANDS_OFF}
 The first line of your answer is exactly \`blank-shop: PASS ${d.head}\` or \`blank-shop: NOT OK ${d.head}\`. When you could not set up or run the empty shop it is neither: write \`blank-shop: COULD NOT RUN\` and what failed. Then the findings, what you did in the shop, and what you did not check.
 `,
@@ -60,7 +65,19 @@ tools=(Read Grep Glob 'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'B
 [ "$KIND" = shop ] && tools+=(Bash)
 exec "$HOME/.local/bin/claude" -p --model claude-sonnet-5-6 --permission-mode dontAsk --setting-sources project --allowedTools "\${tools[@]}" < "$brief" > "$md"`;
 
-const readingOf = (kind: Kind, pull: string, head: string): string => `${kind}:${pull}@${head}`;
+/**
+ * One turn only, for Claude: a command put in the background ends the turn before its result, and what was said then stands
+ * before the verdict (pull request 1000, 2026-12-29). So the foreground gets the time a build takes.
+ */
+const CLAUDE_ENV = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', BASH_DEFAULT_TIMEOUT_MS: '1200000', BASH_MAX_TIMEOUT_MS: '1200000' };
+
+/** Codex's sandbox reads all but writes little: without its slot files `heavy` waits for a slot for ever (2026-12-29). */
+function heavySlots(env: Record<string, string>): string[] {
+  const dir = env.HEAVY_STATE_DIR ?? process.env.HEAVY_STATE_DIR ?? join(homedir(), '.local/state/heavy');
+  return existsSync(dir) ? ['-c', `sandbox_workspace_write.writable_roots=${JSON.stringify([dir])}`] : [];
+}
+
+const readingOf =(kind: Kind, pull: string, head: string): string => `${kind}:${pull}@${head}`;
 /** The effect of a kind and head; the review's is as it was before there were two. */
 const effectOf = (effect: 'pr.review' | 'pr.comment', kind: Kind, pull: string, head: string): string => `${effect}:${pull}:${head}${kind === 'review' ? '' : `:${kind}`}`;
 /** A review that failed is run again, after a while, this many times in all. */
@@ -106,9 +123,9 @@ export class Reviews {
     if (live) for (const r of this.running()) await this.look(r).catch((e: unknown) => this.d.fault('review', e));
     if (!a?.review) return;
     for (const p of this.due(a.repo, a.base)) {
-      const going = this.running();
-      if (going.length >= a.review.at_once) return;
-      if (going.some((r) => r.pull === p.ref && r.kind === p.kind)) continue;
+      // each kind has its own places: a shop takes half an hour, and a review of a few minutes would stand behind it
+      const going = this.running().filter((r) => r.kind === p.kind);
+      if (going.length >= a.review.at_once || going.some((r) => r.pull === p.ref)) continue;
       // stored first: a Tiller that ends now finds it and says that it failed
       const tried = this.failures(p.kind, p.ref, p.head);
       if (live) {
@@ -236,14 +253,14 @@ export class Reviews {
       const name = p.ref.slice(0, p.ref.lastIndexOf('#'));
       const repo = this.repoOf(name);
       const files = this.at(kind, p.ref, p.head);
-      const env = { ...repo.env, PATH: pathOf(repo.node_bin) };
+      const env = { ...repo.env, ...CLAUDE_ENV, PATH: pathOf(repo.node_bin) };
       mkdirSync(join(this.d.home, 'reviews'), { recursive: true, mode: 0o700 });
       for (const end of ['md', 'out', 'err', 'exit']) rmSync(files.file(end), { force: true });
       await reviewTree(this.d.run, { repo: repo.path, path: files.path, base: p.base, branch: p.branch, head: p.head });
       try {
         if (repo.prepare) await must(this.d.run, 'bash', ['-c', repo.prepare], { cwd: files.path, env: { ...(process.env as Record<string, string>), ...env }, limit_ms: PREPARE_MS });
         writeFileSync(files.file('in'), KINDS[kind].brief(p), { mode: 0o600 });
-        const argv = [review.command, 'exec', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...(review.model ? ['-m', review.model] : []), '-C', files.path, '-o', files.file('md'), '-'];
+        const argv = [review.command, 'exec', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...heavySlots(env),...(review.model ? ['-m', review.model] : []), '-C', files.path, '-o', files.file('md'), '-'];
         // every Codex run has Claude behind it (user, 2026-12-28); the empty shop needs a whole shell to set its shop up
         const run = ['bash', '-c', `KIND=${kind}\n${OR_CLAUDE}`, 'review', files.file('md'), files.file('in'), ...argv];
         await asWork(() => this.d.units.start({ unit: files.unit, cwd: files.path, argv: run, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') }));

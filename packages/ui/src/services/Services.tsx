@@ -20,8 +20,7 @@ export function formatRow(r: ServiceRow, t: T): (v: number) => string {
   return (v) => `${more}${num(v)}`;
 }
 
-function Row({ r, t, now }: { r: ServiceRow; t: T; now: number }) {
-  const fmt = formatRow(r, t);
+function Row({ r, t, now, fmt = formatRow(r, t) }: { r: ServiceRow; t: T; now: number; fmt?: (v: number) => string }) {
   return (
     <div className={`sv-row ${r.status}`} data-testid={`svc-row-${r.key}`} title={t(r.label)}>
       <b>
@@ -31,10 +30,17 @@ function Row({ r, t, now }: { r: ServiceRow; t: T; now: number }) {
   );
 }
 
+/** A list of checks has no one number: the chip names the first one that is not well, or says that all are. */
+export function headline(rows: ServiceRow[], t: T): { row: ServiceRow | undefined; fmt?: (v: number) => string } {
+  if (!rows.length || !rows.every((r) => r.kind === 'monitor' || (r.kind === 'check' && r.unit === 'h'))) return { row: rows[0] };
+  const bad = rows.find((r) => r.status === 'error') ?? rows.find((r) => r.status !== 'ok');
+  return { row: bad ?? rows[0], fmt: () => (bad ? t(bad.label) : t('全部正常')) };
+}
+
 /** One chip per service: the name and one headline number. Every other row is in the chip's tooltip. */
 function Box({ s, t, now }: { s: ServiceView; t: T; now: number }) {
-  const head = s.failed ? undefined : s.rows[0];
-  const rest = s.failed ? [] : s.rows.slice(1);
+  const { row: head, fmt } = headline(s.failed ? [] : s.rows, t);
+  const rest = s.failed ? [] : s.rows.filter((r) => r !== head);
   const polled = `${t(s.label)} · ${since(s.polled_at, now, t)}`;
   const tip = [polled, ...(s.failed ? [`${t('读取失败')} · ${s.failed.last_ok_at ? `${t('上次成功')} ${since(s.failed.last_ok_at, now, t)}` : t('从未成功')}`] : s.rows.map((r) => `${t(r.label)}: ${r.status}`))].join('\n');
   const worst = rest.some((r) => r.status === 'error') ? 'error' : rest.some((r) => r.status === 'warn') ? 'warn' : '';
@@ -51,7 +57,7 @@ function Box({ s, t, now }: { s: ServiceView; t: T; now: number }) {
           <span>{t('读取失败')} · {s.failed.last_ok_at ? `${t('上次成功')} ${since(s.failed.last_ok_at, now, t)}` : t('从未成功')}</span>
         </div>
       ) : head ? (
-        <Row r={head} t={t} now={now} />
+        <Row r={head} t={t} now={now} fmt={fmt} />
       ) : (
         <div className="sv-row unknown">
           <b>{t('未知')}</b>

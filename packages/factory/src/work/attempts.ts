@@ -20,6 +20,7 @@ import { Fleet, sentTo } from './fleet.ts';
 import { ASK_MS, handedOver } from './hand-over.ts';
 import { folders, leftBy, passed, placeOf, repoOf, reposOf, siteOfBrief, type Place, type Refusal } from './place.ts';
 import { mergeProblem, scriptClauses } from './script.ts';
+import { FIXED, Shops } from './shop.ts';
 import { asWritten } from './verify.ts';
 
 export type Lease = { card: string; attempt: string; role: Role; pos: string; at: string; repo: string; branch: string; worktree: string; tool: string; model: string; unit: string; /** Null: this computer. */ machine: string | null };
@@ -63,9 +64,16 @@ export class Workers implements Attempts {
   private readonly signs = new Map<string, { heard: number; at: number }>();
   private readonly secret: string;
   private readonly fleet: Fleet;
+  /** The temporary shops of the verifiers. */
+  readonly shops: Shops;
 
   constructor(private readonly d: WorkDeps) {
     this.fleet = new Fleet(d);
+    this.shops = new Shops({
+      home: d.home, settings: d.settings, run: d.run, log: d.log, uptime: () => d.uptime(), fault: (w, e) => d.fault(w, e), env: (r) => this.env(r),
+      leased: (a) => d.log.one('SELECT 1 AS yes FROM lease WHERE attempt = ? AND end_pos IS NULL', a) !== undefined,
+      make: (o) => this.doers()['worktree.make'](o), remove: (o) => this.doers()['worktree.remove'](o),
+    });
     mkdirSync(join(d.home, 'attempts'), { recursive: true, mode: 0o700 });
     const file = join(d.home, 'attempts', 'key');
     if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
@@ -187,9 +195,9 @@ export class Workers implements Attempts {
   }
 
   /** The coordinator is told once for each card, and again only when the command ends another way. */
-  private unreadySaid(card: string, failed: string, log: string): Refusal {
-    const why = scrub(`${card} did not start, its worktree could not be made ready: ${failed}`).text;
-    const step = `${why}\nThe whole output is in ${log}. No failed try of the card; tried again every 10 minutes.`;
+  private unreadySaid(card: string, failed: string, log: string, what = 'its worktree could not be made ready'): Refusal {
+    const why = scrub(`${card} did not start, ${what}: ${failed}`).text;
+    const step = `${why}\n${log ? `The whole output is in ${log}. ` : ''}No failed try of the card; tried again every 10 minutes.`;
     // the output differs from run to run, how it ended does not
     const ended = /` ended with (\S+):/.exec(failed)?.[1] ?? '';
     if (this.notReady.get(card)?.ended !== ended) this.d.log.append({ kind: 'message', card, ref: randomUUID(), data: { by: 'tiller', kind: 'message', text: step } });
@@ -303,20 +311,41 @@ export class Workers implements Attempts {
       this.end(lease, { how: 'interrupted', why: unready.step });
       return unready;
     }
-    this.notReady.delete(card);
     const none = this.browserSaid(p.repo, String(made.result.no_browser ?? ''), p.path);
     if (none) {
       // the machine's fault: no failed try of the card
       this.end(lease, { how: 'interrupted', why: none.step });
       return none;
     }
+    const noShop = byScript ? undefined : await this.ownShop(lease, p);
+    if (noShop) return noShop;
+    this.notReady.delete(card);
     const words = role === 'build' ? untold(log, card) : [];
-    writeFileSync(f.brief, brief(log, { card, role, repo: p.repo, worktree: path, temp: there ? join(there.dir(attempt), 'tmp') : f.temp, merges: p.merges, ...(p.branch ? { branch: p.branch } : {}), ...siteOfBrief(this.d, p.env), ...(role === 'verify' ? { files: leftBy(this.d, card), vars: varsOf(this.d.settings) } : {}) }), { mode: 0o600 });
+    const shop = this.shops.of(attempt);
+    writeFileSync(f.brief, brief(log, { card, role, repo: p.repo, worktree: path, temp: there ? join(there.dir(attempt), 'tmp') : f.temp, merges: p.merges, ...(p.branch ? { branch: p.branch } : {}), ...siteOfBrief(this.d, p.env), ...(shop ? { shop: shop.tree } : {}), ...(role === 'verify' ? { files: leftBy(this.d, card), vars: varsOf(this.d.settings) } : {}) }), { mode: 0o600 });
     const r = await effects.ask('agent.start', `${attempt}:start`, { attempt, role, ...(session ? { session } : {}) }, card);
     // over there it may run although no answer came: the lease stays while that is not ruled out, so no second one starts
     if (r.phase !== 'done' && (!host || (await this.alive(attempt)) === 'no')) return host ? this.machineFailed(lease, host, String(r.result.error)) : failed(r.result.error);
     this.gave(card, attempt, words);
     return undefined;
+  }
+
+  /** A verifier that would get the fixed accounts gets a shop of its own instead. Not on production: there it only reads. */
+  private async ownShop(lease: Lease, p: Place): Promise<Refusal | undefined> {
+    const pass = this.d.settings.work.pass_env;
+    if (lease.role !== 'verify' || (p.env && p.env === p.repo.production) || !(Array.isArray(pass) && pass.some((n) => FIXED.test(String(n))))) return undefined;
+    const source = await this.shops.source();
+    if (!source) return undefined;
+    try {
+      await this.shops.open(lease.attempt, source, join(folders(this.d).make, '.verify', `${lease.attempt.toLowerCase()}.shop`));
+    } catch (e) {
+      const unready = this.unreadySaid(lease.card, String(e), '', 'it got no temporary shop');
+      this.end(lease, { how: 'interrupted', why: unready.step });
+      return unready;
+    }
+    if (this.leaseOf(lease.attempt)) return undefined;
+    void this.shops.closeDue();
+    return { code: 'not_queued', step: 'it was ended while its shop was made' };
   }
 
   /**
@@ -391,7 +420,9 @@ export class Workers implements Attempts {
     // another machine gets only what its own entry names
     const pass = host ? sentTo(host, all) : all;
     if (pass.missing.length) this.d.fault(`worker:${l.card}`, `${l.attempt} runs without ${pass.missing.join(', ')}: not in Tiller's environment`);
-    return { unit: `${l.unit}-${n}`, cwd: l.worktree, argv, env: { ...pass.env, ...(there ? there.env : this.env(repo)), ...SESSION_ENV, ...own, ...(there ? {} : { PATH: pathOf(writeCli(join(home, 'bin')), repo.node_bin) }) }, env_file: f.env, stdin: f.brief, out: f.out, err: f.err, exit: f.exit };
+    const shop = this.shops.of(l.attempt);
+    const given = shop ? Object.fromEntries(Object.entries(pass.env).filter(([name]) => !FIXED.test(name))) : pass.env;
+    return { unit: `${l.unit}-${n}`, cwd: l.worktree, argv, env: { ...given, ...shop?.env, ...(there ? there.env : this.env(repo)), ...SESSION_ENV, ...own, ...(there ? {} : { PATH: pathOf(writeCli(join(home, 'bin')), repo.node_bin) }) }, env_file: f.env, stdin: f.brief, out: f.out, err: f.err, exit: f.exit };
   }
 
   // ---- while it runs ----
@@ -418,6 +449,8 @@ export class Workers implements Attempts {
 
   /** One look at every open attempt: its end is stored, and one that is silent or runs on another model is stopped. */
   async watch(): Promise<void> {
+    // not waited for: removing a shop takes minutes
+    void this.shops.closeDue();
     await Promise.all(this.open().filter((l) => !this.starting.has(l.card)).map((l) => this.look(l).catch((e: unknown) => this.d.fault(`worker:${l.card}`, e))));
   }
 
@@ -509,6 +542,7 @@ export class Workers implements Attempts {
     if (!l.machine) rmSync(shortOf(this.files(l.attempt, 1).temp), { force: true });
     this.d.log.append({ kind: 'lease_end', card: l.card, ref: l.attempt, data: { how: end.how, no_code: end.no_code === true, ...(end.why ? { why: scrub(end.why).text.slice(0, WORDS) } : {}), ...(end.exit === undefined ? {} : { exit: end.exit }) } });
     this.cleanThere(l, end);
+    if (l.role === 'verify') void this.shops.closeDue();
     // a verifier leaves nothing in his tree; git keeps one that is not clean, and the cleaning looks at it later
     const repo = this.d.settings.repos.find((r) => r.id === l.repo);
     if (l.role === 'verify') void this.d.effects.ask('worktree.remove', `${l.attempt}:gone`, { repo: repo?.path, path: l.worktree }, l.card);

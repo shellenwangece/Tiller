@@ -214,6 +214,14 @@ record says who made it, and that is read from a Claude Code session.
 
 A card whose Verify clauses are all commands may need no verifier: `docs/script-verify.md`.
 
+**A test shop of its own (REQ-836).** When `work.pass_env` names `AI_ACCEPT_` variables (the fixed accounts of the test
+shop) and a listed repository has a `temp-shop` script in its base, a verifier does not get those accounts. Before it
+starts, Tiller makes a copy of that repository (`prepare`d; Playwright Chromium must be installed), runs
+`npm run temp-shop -- open --data blank` there and passes on the four logins of the new shop. The verifier may open one
+with history itself. However the verifier ends, every shop recorded under `<home>/shops/<attempt>` is closed; a close
+that failed is tried again every 10 minutes. When no shop can be made, no verifier starts and the coordinator is told.
+A card checked on production gets no temporary shop: the script reaches the test site only.
+
 ## Tools started by a command line of their own
 
 A tool with `driver: argv` (OpenCode, Codex) is started exactly as configured, with no input to read from. Its

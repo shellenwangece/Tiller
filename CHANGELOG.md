@@ -8,6 +8,11 @@
 - With the automatic review on, Tiller also tries a change of money on an empty shop itself, and starts both as soon as the pull request is open, beside the checks (REQ-815, docs/merging.md). A refusal of either goes back with the findings to the worker who wrote the change, in the same session where it can be resumed.
 - Coordinator turns are back (REQ-801): off by default; `front.coordinator` in settings.json switches them on (docs/coordinator.md).
 
+### Fixed
+
+- The automatic review and empty shop no longer lose half an hour or more (REQ-815): Codex can take a `heavy` slot inside its sandbox, a pass by Claude is no longer thrown away because it ran a build in the background, and reviews no longer queue behind empty shops.
+- The empty shop is made shorter (REQ-815): it is told to answer within 20 minutes, not to repeat what CI checks, and to try only what the change can alter.
+
 ### Removed
 
 - Second copies of the same numbers and pages (REQ-714): the offline single-file page and `tiller readonly snapshot` (the phone opens the read-only copy), the daily report, the tile wall, accuracy block and overhead detail of the efficiency page, the playbook comparison page, and the CI usage and GitHub quota blocks of the rail with their two lamps.

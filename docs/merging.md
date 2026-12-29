@@ -62,7 +62,8 @@ A pull request that needs a review and has no record for its head gets one Codex
 that commit under `reviews/` in the factory's home, made ready by the repository's `prepare`. It starts as soon as the
 pull request is read, beside the checks, also while its worker is still on the card. A draft and a conflicting one wait.
 A change of money that still needs the empty shop gets a second run for that (REQ-815), which sets the shop up as the
-repository's rules say; `at_once` counts both. A new head stops the runs of the old one. Only a branch of the repository
+repository's rules say. The merge waits for it, so it is told to answer within 20 minutes, to leave the code checks to
+CI and to try only what the change can alter; `max_minutes` is still what ends a run. `at_once` is for each of the two, so that a review does not wait behind a shop. A new head stops the runs of the old one. Only a branch of the repository
 itself is fetched, never one of a fork. A head is reviewed once.
 
 - Passed: the answer is written as a comment on the pull request, with the login of `gh`, which has to be one of
@@ -74,6 +75,9 @@ itself is fetched, never one of a fork. A head is reviewed once.
 - An answer without a verdict, a run that failed or took too long, a comment that was not written: nothing is written and
   nothing is merged. The coordinator gets the row. After `NOT OK` or a failed run the card stands under 待协调, until a new
   head or a record that passes.
+
+Codex may also write the slot files of `heavy` (`~/.local/state/heavy`), and Claude, behind it, runs every command in the
+foreground, so that its answer is one turn and starts with the verdict.
 
 The empty shop is the same, with `blank-shop: PASS <sha>` and `blank-shop: NOT OK <sha>`, and a `NOT OK` is written on the
 pull request like that of a review. A shop that could not be run is a failed run.
