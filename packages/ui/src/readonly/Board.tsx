@@ -15,7 +15,7 @@ import type { RoItem, RoNeed, RoView } from './view.ts';
 import { Patrol, Running } from './Work.tsx';
 import { HOLDER_WORD, NEED_WORD, placeWord, span, stationWord, waitsWords } from './words.ts';
 
-const REST = ['queued', 'step', 'stuck', 'parked', 'backlog', 'none'];
+const REST = ['queued', 'ci', 'deploy', 'step', 'stuck', 'parked', 'backlog', 'none'];
 
 function Need({ n, at, t }: { n: RoNeed; at: string; t: T }) {
   const waited = span(n.since, at, t);
@@ -101,7 +101,7 @@ function Lines({ v, t }: { v: RoView; t: T }) {
   });
 }
 
-const LEGEND = ['ai', 'machine', 'queued', 'step', 'parked'];
+const LEGEND = ['ai', 'machine', 'queued', 'ci', 'deploy', 'step', 'parked'];
 const VIEWS: [string, string][] = [['all', '全景'], ['front', '开发'], ['benches', 'AI 工位'], ['room', '机房'], ['back', '发布']];
 
 /** The frame of the drawing. The browser puts the plant in (client/plant.ts); its buttons only move the look at it. */

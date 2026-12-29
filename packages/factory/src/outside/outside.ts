@@ -179,7 +179,7 @@ export class Reader implements Outside {
         }
       }
       if (r.ok && r.ask === undefined && /^(branches|local):/.test(r.source)) this.goneBranches(r);
-    });
+    }, true);
   }
 
   private one(e: EventIn, at: string): void {

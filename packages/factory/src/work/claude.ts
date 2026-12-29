@@ -35,6 +35,10 @@ const VERIFIER_OWN = [
 ].map((c) => `Bash(${c})`);
 /** A builder runs what the owner's list names. A verifier runs any command (REQ-673); what is dangerous is denied. */
 const rulesOf = (repo: RepoSettings, role: Role): string[] => (role === 'verify' ? [...new Set([...repo.allow.verify, ...VERIFIER_OWN, 'Bash'])] : repo.allow.build);
+
+/** A card about a fault in production carries this label: its workers may read production, through the read-only tool only (user, 2026-12-28). */
+export const PROD_FAULT = 'prod-fault';
+const READS_PRODUCTION = /debug[ _]prod/;
 export const denied = (repo: RepoSettings, role: Role): string[] => [...alwaysDenied([...new Set([repo.base, 'main', 'dev'])]), ...(role === 'verify' ? [...VERIFIER_NEVER, ...DANGEROUS, ...(repo.deny ?? [])] : [])];
 
 const RULE = /^[A-Za-z_][\w-]*(\([^\n]+\))?$/;
@@ -88,14 +92,14 @@ export const fullModel = (model: string | undefined): boolean => /^claude-[a-z]+
 export const sameModel = (wanted: string, seen: string): boolean => seen.replace(/\[.*\]$/, '').replace(/-\d{8}$/, '') === wanted;
 
 /** The brief comes on the standard input: it may be longer than one argument can be. */
-export function claudeArgv(o: { bin: string; repo: RepoSettings; role: Role; model: string; dirs: string[]; worktree: string; session?: string }): string[] {
+export function claudeArgv(o: { bin: string; repo: RepoSettings; role: Role; model: string; dirs: string[]; worktree: string; session?: string; prodFault?: boolean }): string[] {
   // `//` is the root of the disk in a rule. An Edit rule holds for Write as well
   const own = o.role === 'verify' ? [`Edit(/${o.worktree}/**)`] : [];
   // whatever the user's own settings allow: never the main checkout
   const main = o.role === 'verify' && !o.worktree.startsWith(`${o.repo.path}/`) ? [`Edit(/${o.repo.path}/**)`] : [];
   return [
-    o.bin, '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--model', o.model, '--allowedTools', ...rulesOf(o.repo, o.role), ...own,
-    '--disallowedTools', ...denied(o.repo, o.role), ...main, ...NO_LATER, '--add-dir', ...o.dirs, ...(o.session ? ['--resume', o.session] : []),
+    o.bin, '-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--model', o.model, '--allowedTools', ...rulesOf(o.repo, o.role), ...own, ...(o.prodFault ? ['Bash(scripts/debug prod *)'] : []),
+    '--disallowedTools', ...denied(o.repo, o.role).filter((r) => !(o.prodFault && READS_PRODUCTION.test(r))), ...main, ...NO_LATER, '--add-dir', ...o.dirs, ...(o.session ? ['--resume', o.session] : []),
   ];
 }
 

@@ -77,7 +77,8 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   }
   const queue = new Map(log.kept('SELECT card, role FROM queue').map((q, i) => [String(q.card), { place: i + 1, role: String(q.role) }]));
   const pulls = new Map<string, { local: boolean; held: boolean }>();
-  for (const p of log.all(`SELECT p.card, p.held, s.local FROM now_pull p LEFT JOIN repo s ON s.repo = p.repo WHERE p.state IN ('open', 'draft')`)) pulls.set(String(p.card), { local: !!p.local, held: p.held !== '[]' });
+  for (const p of log.all(`SELECT p.card, p.held, s.local FROM now_pull p LEFT JOIN repo s ON s.repo = p.repo WHERE p.state IN ('open', 'draft')`)) // a check or a review that is still to come is Tiller's own to bring (user, 2026-12-28): the card waits for it, not for anybody
+    pulls.set(String(p.card), { local: !!p.local, held: (JSON.parse(String(p.held)) as string[]).some((h) => !OWN_TO_BRING.includes(h)) });
 
   // which branch the card's work goes into says which line it is on: straight into production's is the hotfix line, also
   // without P0; into the branch of the work is not, also with P0. Before there is a pull request P0 says it
@@ -101,6 +102,8 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
     if (!known.has(key)) known.set(key, stationOf(line, step));
     return known.get(key);
   };
+  // a line with a station `dev_ci`: a merged card stands there until a green run of the base began after its merge (user, 2026-12-28)
+  const baseGreen = String(log.one(`SELECT max(strftime('%Y-%m-%dT%H:%M:%fZ', at, '-' || coalesce(data ->> '$.seconds', 0) || ' seconds')) AS at FROM event WHERE kind = 'run' AND data ->> '$.branch' = 'dev' AND data ->> '$.what' = 'check' AND data ->> '$.state' = 'green'`)?.at ?? '');
   const judging = new Set(log.all(`SELECT card FROM now_lease WHERE role = 'verify' AND end_pos IS NULL`).map((r) => r.card));
   const taken = new Set(log.all('SELECT card FROM taken').map((r) => r.card));
   const onEvent = new Set(log.all(`SELECT card FROM wait WHERE kind = 'wait' AND until IS NULL AND note LIKE '[%'`).map((r) => r.card));
@@ -108,7 +111,9 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
   const yours = new Set(log.all('SELECT card FROM for_you').map((h) => h.card));
   // jobs/review.ts stores how its run of each head ended
   const unpassed = new Set(log.all(`SELECT p.card FROM now_pull p JOIN event e ON e.kind = 'reading' AND e.ref IN ('review:' || p.ref || '@' || p.head, 'shop:' || p.ref || '@' || p.head)
-    WHERE p.state = 'open' AND iif(e.ref LIKE 'shop:%', p.held LIKE '%blank_shop_pass_missing%', coalesce(p.review_ok, 0) = 0) AND e.data ->> '$.value.state' IN ('not_ok', 'failed')`).map((r) => r.card));
+    WHERE p.state = 'open' AND iif(e.ref LIKE 'shop:%', p.held LIKE '%blank_shop_pass_missing%', coalesce(p.review_ok, 0) = 0) AND e.data ->> '$.value.state' = 'not_ok'`).map((r) => r.card));
+  // one that was refused stays with the coordinator; one whose run failed is run again by Tiller itself (user, 2026-12-28)
+  for (const [card, p] of pulls) if (unpassed.has(card)) p.held = true;
   // the newest lease of the card is a script that ran its commands and did not pass: the page says a verifier is needed
   const scriptFailed = new Set(log.all(`SELECT l.card FROM event l JOIN event e ON e.kind = 'lease_end' AND e.card = l.card AND e.ref = l.ref AND e.pos > l.pos
     WHERE l.kind = 'lease' AND l.data ->> 'tool' = 'script' AND e.data ->> 'why' LIKE 'script:%'
@@ -136,7 +141,9 @@ export function placesOf(log: Log, settings: Settings): Map<string, Place> {
     const now = c.state === 'dropped' ? mine.at(-1)?.station : id((hot.has(c.card) ? hotStep(c, l, deploys.get(c.card)) : undefined) ?? stepNow(c, l, t, pull));
     // a build that holds the card moves it on, never back: the test site comes after the build it runs
     const far = (s: string | undefined): number => line.stations.findIndex((x) => x.id === s);
-    const station = (far(built) > far(now) ? built : now) ?? line.stations[0]?.id ?? '';
+    // merged and not on the test site: it waits for the dev CI, then for the test build; nothing waits at the merge itself
+    const after = c.state === 'to_verify' && l.has('needs_test_site') && !built && !!t.merged && far('dev_ci') >= 0 ? (t.merged > baseGreen ? 'dev_ci' : 'test_build') : undefined;
+    const station = (after && far(after) >= 0 ? after : far(built) > far(now) ? built : now) ?? line.stations[0]?.id ?? '';
     const held = heldBy(c, l, pull, q, begun, still.has(c.card), yours.has(c.card), { judging: judging.has(c.card), taken: taken.has(c.card), onEvent: onEvent.has(c.card) });
     const { holder } = held;
     const waits: Waits | undefined = held.waits?.for === 'verify' && scriptFailed.has(c.card) ? { ...held.waits, script_failed: true } : held.waits;
@@ -274,6 +281,8 @@ function stepNow(c: CardRow, l: ReadonlyMap<string, string[]>, t: Told, pull: { 
 }
 
 /** Who has it and what it waits for. A person comes first, then who works on it, then what it waits for. */
+const OWN_TO_BRING = ['checks_missing', 'review_missing', 'blank_shop_pass_missing'];
+
 function heldBy(c: CardRow, l: ReadonlyMap<string, string[]>, pull: { local: boolean; held: boolean } | undefined, q: { place: number; role: string } | undefined, begun: boolean, still: boolean, yours: boolean, now: { judging: boolean; taken: boolean; onEvent: boolean }): { holder: Holder; waits?: Waits } {
   if (c.state === 'done' || c.state === 'dropped') return { holder: 'none' };
   if (l.has('asked_you')) return { holder: 'you' };

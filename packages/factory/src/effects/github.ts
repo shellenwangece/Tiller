@@ -3,7 +3,7 @@
 import { Unsure } from '../contract/ports.ts';
 import { run as realRun, must, type Run } from './run.ts';
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type Fetch =(url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
 const API = 'https://api.github.com';
 const LIMIT_MS = 30_000;
@@ -17,7 +17,7 @@ export class GithubWrites {
     const token = await (this.o.token ?? (() => must(this.o.run ?? realRun, 'gh', ['auth', 'token'])))();
     const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' };
     try {
-      const r = await (this.o.fetch ?? fetch)(`${API}/repos/${repo}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(LIMIT_MS) });
+      const r = await (this.o.fetch ?? fetch)(`${API}/repos/${repo}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(method === 'GET' ? 3 * LIMIT_MS : LIMIT_MS) });
       const text = await r.text();
       return { status: r.status, body: (text ? (JSON.parse(text) as Record<string, unknown>) : {}) };
     } catch (e) {
@@ -26,7 +26,11 @@ export class GithubWrites {
     }
   }
   private async done(what: string, method: Method,repo: string, path: string, body?: object): Promise<Record<string, unknown>> {
-    const r = await this.ask(method, repo, path, body);
+    // a read changes nothing: one that was given up (this process was busy, GitHub was slow) is asked once more
+    const r = await this.ask(method, repo, path, body).catch((e: unknown) => {
+      if (method !== 'GET' || (e as Error).name !== 'TimeoutError') throw e;
+      return this.ask(method, repo, path, body);
+    });
     if (r.status < 300) return r.body;
     const said = `${what}: GitHub answered ${r.status}${typeof r.body.message === 'string' ? `, ${r.body.message.slice(0, 200)}` : ''}`;
     // a server error may come after the change was applied: only a refusal is a no
@@ -40,6 +44,47 @@ export class GithubWrites {
   async dispatch(repo: string, workflow: string, ref: string, inputs: Record<string, string>, o: { back?: boolean } = {}): Promise<void> {
     if (!o.back && /^(refs\/heads\/)?(main|master)$/.test(ref)) throw new Error(`nothing is started on ${ref}`);
     await this.done(`start of ${workflow}`, 'POST', repo, `/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs });
+  }
+  /** The urgent lane (jobs/p0-lane.ts): it reads the queue, stops a run and lets it run again. */
+  async read(repo: string, path: string): Promise<Record<string, unknown>> {
+    return this.done('read', 'GET', repo, path);
+  }
+  async cancel(repo: string, id: number): Promise<void> {
+    await this.done(`cancel of ${id}`, 'POST', repo, `/actions/runs/${id}/cancel`);
+  }
+  async rerun(repo: string, id: number): Promise<void> {
+    await this.done(`repeat of ${id}`, 'POST', repo, `/actions/runs/${id}/rerun-failed-jobs`);
+  }
+  /** A batch of pull requests checked together (jobs/batch.ts): a branch off the base, each head merged into it. */
+  async branch(repo: string, branch: string, base: string): Promise<string> {
+    if (!branch.startsWith('batch/')) throw new Error(`not a batch branch: ${branch}`);
+    const from = (await this.done('base', 'GET', repo, `/git/ref/heads/${base}`)) as { object: { sha: string } };
+    await this.ask('DELETE', repo, `/git/refs/heads/${branch}`);
+    await this.done(`branch ${branch}`, 'POST', repo, '/git/refs', { ref: `refs/heads/${branch}`, sha: from.object.sha });
+    return from.object.sha;
+  }
+  /** Empty when it does not fit (a conflict). */
+  async mergeInto(repo: string, branch: string, sha: string): Promise<string> {
+    if (!branch.startsWith('batch/')) throw new Error(`not a batch branch: ${branch}`);
+    const r = await this.ask('POST', repo, '/merges', { base: branch, head: sha });
+    return r.status === 201 ? String(r.body.sha) : '';
+  }
+  /** Labelled `hold` at once, so that nothing merges it. */
+  async openPull(repo: string, head: string, base: string, title: string, body: string): Promise<number> {
+    const made = await this.done('batch pull request', 'POST', repo, '/pulls', { head, base, title, body });
+    await this.done('hold label', 'POST', repo, `/issues/${Number(made.number)}/labels`, { labels: ['hold'] });
+    return Number(made.number);
+  }
+  async closePull(repo: string, n: number): Promise<void> {
+    await this.done(`close of #${n}`, 'PATCH', repo, `/pulls/${n}`, { state: 'closed' });
+  }
+  async drop(repo: string, branch: string): Promise<void> {
+    if (!branch.startsWith('batch/')) throw new Error(`not a batch branch: ${branch}`);
+    await this.ask('DELETE', repo, `/git/refs/heads/${branch}`);
+  }
+  /** The logs of the failed jobs of a run, as text. */
+  async logs(repo: string, id: number): Promise<string> {
+    return must(this.o.run ?? realRun, 'gh', ['run', 'view', String(id), '-R', repo, '--log-failed']);
   }
   /** `run`: `owner/name:id`. Only its failed jobs run again. */
   async repeat(run: string): Promise<void> {

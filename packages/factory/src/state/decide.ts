@@ -110,6 +110,8 @@ export function queueFor(log: Log, s: Settings, now: string, f: QueueFacts = {})
   const rest = f.rest_ms ?? REST_MS;
   const ended = new Map(log.all(`SELECT l.card, max(l.end_at) AS at FROM lease l JOIN event e ON e.pos = l.end_pos WHERE coalesce(e.data ->> 'why', '') <> ? GROUP BY l.card`, NEVER_STARTED).map((r) => [r.card, Date.parse(String(r.at))]));
   const only = s.drive.only;
+  // while something urgent is open, the nightly test cards leave it the machines (user, 2026-12-28)
+  const urgent = !!log.one(`SELECT 1 AS x FROM field f JOIN card c ON c.card = f.card WHERE f.name = 'priority' AND f.value = 'P0' AND c.state NOT IN ('done', 'to_release', 'dropped') LIMIT 1`);
   return log.kept('SELECT card, role FROM queue').map((q) => {
     const [card, role] = [String(q.card), q.role as Role];
     // an end that lies ahead was stored before the clock was set back: it holds nobody
@@ -117,9 +119,10 @@ export function queueFor(log: Log, s: Settings, now: string, f: QueueFacts = {})
     const justEnded = end <= at && at - end < rest;
     const rests = justEnded || !!f.tried?.(card);
     const outside = !!only && !only.includes(card);
-    const missing = outside ? undefined : f.lacks?.(card, role);
+    const yields = urgent && card.startsWith('E2E-');
+    const missing = outside ? undefined : yields ? { code: 'yields', step: 'a P0 card is open: nightly test cards wait' } : f.lacks?.(card, role);
     const why = outside ? { code: 'not_in_only', step: 'drive.only names other cards' } : (missing ?? (rests ? (f.refusals?.get(card) ?? { code: 'rests', step: 'it starts again within a minute' }) : undefined));
-    const refused = outside ? 'not_in_only' : holding((missing ?? f.refusals?.get(card))?.code);
+    const refused = outside ? 'not_in_only' : yields ? 'yields' : holding((missing ?? f.refusals?.get(card))?.code);
     return { card, role, ...(why ? { why } : {}), ...(refused ? { refused } : {}), ...(justEnded ? { just_ended: true as const } : {}) };
   });
 }

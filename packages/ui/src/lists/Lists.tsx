@@ -14,7 +14,7 @@ import './lists.css';
 type Lines = Parameters<typeof placeNames>[0];
 
 const PAGE = 20;
-const ORDER: ListId[] = ['you', 'outside', 'ai', 'queued', 'step', 'machine', 'stuck', 'parked', 'none', 'backlog', 'release', 'done', 'all', 'p0'];
+const ORDER: ListId[] = ['you', 'outside', 'ai', 'queued', 'ci', 'deploy', 'step', 'machine', 'stuck', 'parked', 'none', 'backlog', 'release', 'done', 'all', 'p0'];
 export const LIST_WORD: Record<ListId, string> = { ...HOLDER_WORD, all: '全部', p0: '未结 P0' };
 /** A run of this many rows with the same title up to the first colon (a nightly failure per spec) folds into one row. */
 const FOLD = 8;

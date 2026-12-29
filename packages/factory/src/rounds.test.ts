@@ -46,7 +46,7 @@ const ROUNDS = [
   'front/files', 'front/cards.json', 'front/waits', 'front/answers', 'front/coordinator', 'front/heartbeat', 'front/update',
   'state/alerts', 'state/idle', 'state/states', 'state/check',
   'work/dispatch', 'work/effects',
-  'outside/nightly', 'outside/release', 'outside/merge', 'outside/land', 'outside/review', 'outside/clean', 'outside/idle', 'outside/arrivals',
+  'outside/nightly', 'outside/release', 'outside/merge', 'outside/land', 'outside/review', 'outside/clean', 'outside/idle', 'outside/arrivals', 'outside/batch', 'outside/p0-lane',
 ];
 
 test('every round that never returns once is alerted after its limit, and the next one runs', async () => {

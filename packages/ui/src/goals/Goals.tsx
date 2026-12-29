@@ -205,7 +205,7 @@ function Row({ g, i, last, open, toggle, t, now, lines, send, drag, drop, move, 
       </div>
       <div className="gl-chips">
         {[...HOLDERS, 'backlog' as const].map((h) => (g.chips[h] ? chip(h, HOLDER_COLOR[h], t(HOLDER_WORD[h]), g.chips[h]) : null))}
-        {g.to_release ? chip('rel', '#a487ff', t('待放行'), g.to_release, `rel-${g.key}`) : null}
+        {g.to_release ? chip('rel', '#a487ff', t('待上线'), g.to_release, `rel-${g.key}`) : null}
         {g.dispatchable ? <span className="can">{`${g.dispatchable} ${t('件可开工')}`}</span> : null}
       </div>
       {note('gl-dw', '做到什么算完成', g.done_when)}

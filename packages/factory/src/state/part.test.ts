@@ -56,10 +56,10 @@ test('each state has its station, its holder and the time it came there', () => 
   );
   const items = f.view('cockpit.items');
   expect(Object.fromEntries(Object.entries(items).map(([k, i]) => [k, `${i.line} ${i.station} ${i.holder} ${(Date.parse(i.since as string) - T0) / 60_000}`]))).toEqual({
-    'A-1': 'main ready backlog -600', 'A-2': 'main build ai -50', 'A-3': 'main pr step -40', 'A-4': 'main dev step -30', 'A-5': 'main room queued -20', 'A-7': 'main before:build queued -15', 'A-8': 'main new backlog -600', 'A-9': 'own merged queued -5',
+    'A-1': 'main ready backlog -600', 'A-2': 'main build ai -50', 'A-3': 'main pr ci -40', 'A-4': 'main dev deploy -30', 'A-5': 'main room queued -20', 'A-7': 'main before:build queued -15', 'A-8': 'main new backlog -600', 'A-9': 'own merged queued -5',
   });
   const lists = f.view('cockpit.lists');
-  expect([lists.backlog, lists.queued, lists.step, lists.stuck, lists.release, lists.done].map((l) => l.map((r) => r.key))).toEqual([['A-1', 'A-8'], ['A-5', 'A-7', 'A-9'], ['A-3', 'A-4'], [], ['A-6'], []]);
+  expect([lists.backlog, lists.queued, lists.ci, lists.deploy, lists.stuck, lists.release, lists.done].map((l) => l.map((r) => r.key))).toEqual([['A-1', 'A-8'], ['A-5', 'A-7', 'A-9'], ['A-3'], ['A-4'], [], ['A-6'], []]);
   expect(f.view('cockpit.nobody')).toMatchObject({ v: 0 });
   expect(f.view('cockpit.line_station_counts')).toMatchObject({ main: { gate: 1, ready: 1, build: 1 }, own: { merged: 1 } });
   expect(f.view('cockpit.step_sources')).toEqual({ main: { room: { connected: false, setup: 'connect it', env: 'staging' } } });
@@ -139,7 +139,9 @@ test('a pull request whose own review did not pass puts its card under what need
   for (const order of [events, [...events].reverse()]) {
     const f = factory(...order);
     const lists = f.view('cockpit.lists');
-    expect([lists.stuck, lists.queued].map((l) => l.map((r) => `${r.key} ${r.waits?.for}`))).toEqual([['A-1 review_failed', 'A-2 review_failed', 'A-3 coordinator', 'A-4 coordinator', 'A-5 coordinator'], []]);
+    // only a refusal is the coordinator's: a run that failed, runs, is for an old head or is still to come is Tiller's own to bring
+    expect([lists.stuck, lists.queued].map((l) => l.map((r) => `${r.key} ${r.waits?.for}`))).toEqual([['A-1 review_failed'], []]);
+    expect(lists.ci.map((r) => r.key)).toEqual(['A-2', 'A-3', 'A-4', 'A-5']);
     // the item says the same wait as the list; still the coordinator's: its alert and the push to the phone count from the card's place
     expect((f.view('cockpit.items') as Record<string, { waits?: { for: string } }>)['A-1']?.waits?.for).toBe('review_failed');
     expect(new Cards(f.env).open().find((p) => p.key === 'A-1')?.waits?.for).toBe('coordinator');

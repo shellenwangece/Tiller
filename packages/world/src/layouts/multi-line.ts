@@ -184,11 +184,19 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     const r = room as NonNullable<typeof room>;
     return [[r.x0, 0, z], [r.x0, 0, trunkZ], [r.x1, 0, trunkZ], [r.x1, 0, z]];
   };
+  // the test build and the test site are the buildings of the production build and of production, narrower (user, 2026-12-28)
+  const TWIN: Record<string, [NonNullable<StationPlace['big']>['k'], number, number]> = { test_build: ['hangar', 14, 10], test_room: ['hall', 15, 11] };
+  const twin = (id: string, x: number, z: number): { big?: NonNullable<StationPlace['big']> } => {
+    const t = TWIN[id];
+    // set back from its belt, so that what waits there stays in view
+    const road = z - 7;
+    return t ? { big: { k: t[0], road, box: [x - t[1] / 2, road - 3 - t[2] / 2, x + t[1] / 2, road - 2.3] } } : {};
+  };
   const lines: LinePlace[] = rows.map((l, li) => {
     // a line keeps its colour whatever row it stands in
     const c = LINE_COLORS[o.lines.indexOf(l) % LINE_COLORS.length] as (typeof LINE_COLORS)[number];
     const z = zOf(li);
-    const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, 0], model: modelOf(s.kind, `${s.id} ${s.name ?? ''}`), ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}) }));
+    const stations: StationPlace[] = stOf(l).map((s, si) => ({ id: s.id, kind: `${spriteOf(s.kind)}${c.variant}`, at: [xOf(cols[li]?.[si] ?? si), 0, z] as Vec3, slot: [0, 0], model: modelOf(s.kind, `${s.id} ${s.name ?? ''}`), ...(l === main ? { n: mainIds.indexOf(s.id) + 1 } : {}), ...twin(s.id, xOf(cols[li]?.[si] ?? si), z) }));
     const path: (number | Vec3)[] = [[-6, 0, z] as Vec3];
     stations.forEach((st, i) => {
       if (room && st.at[0] > room.x1 && (i === 0 || (stations[i - 1] as StationPlace).at[0] < room.x0)) path.push(...turns(z));
@@ -546,7 +554,8 @@ export function multiLineLayout(o: MultiLineInput): Layout {
     // the entrance sign stands in front of the plant, below its near edge
     legend: [gateX - 40, 0, deep + (campus ? 104 : 88)],
     ...(gatehouse ? { gatehouse } : {}),
-    lineSigns: rows.map((l, li) => [l.id, -10.5, 0, zOf(li)] as [string, number, number, number]),
+    // the name of a line stands at its start, and again after the machines and by the gate, so it is in view wherever one looks
+    lineSigns: rows.flatMap((l, li) => [-10.5, ...(room ? [room.x1 + 4] : []), gateX - 6].map((x, i) => [l.id, x, 0, i ? zOf(li) + 5 : zOf(li)] as [string, number, number, number])),
     lots,
     roads,
     aisleZ: zMax + Math.ceil(south) + 2,

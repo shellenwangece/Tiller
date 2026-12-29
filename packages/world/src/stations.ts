@@ -16,7 +16,10 @@ export const KEEPS_SPRITE: ReadonlySet<Model> = new Set(['intake', 'ready', 'wor
 /** The building of a step: by its kind, and for an acceptance step by what it is called (emulator, store review). */
 export function modelOf(kind: string, words: string): Model {
   if (kind === 'accept') return /review|审核|store/i.test(words) ? 'review' : /local|emul|模拟|本地/i.test(words) ? 'phone' : 'inspect';
-  const by: Record<string, Model> = { intake: 'intake', ready: 'ready', work: 'work', review: 'rig', check: 'probe', merge: 'merge', backmerge: 'merge', build: 'press', cloud: 'kiln', deploy: 'testroom', gate: 'gate', main: 'depot', launch: 'ship', prod: 'servers', done: 'yard' };
+  // the same building for the same step on the test side and in production (user, 2026-12-28); the dev CI looks as the PR check
+  if (/dev_ci/.test(words)) return 'rig';
+  if (kind === 'build' && /test_build/.test(words)) return 'kiln';
+  const by: Record<string, Model> = { intake: 'intake', ready: 'ready', work: 'work', review: 'rig', check: 'probe', merge: 'merge', backmerge: 'merge', build: 'press', cloud: 'kiln', deploy: 'servers', gate: 'gate', main: 'depot', launch: 'ship', prod: 'servers', done: 'yard' };
   return by[kind] ?? 'probe';
 }
 

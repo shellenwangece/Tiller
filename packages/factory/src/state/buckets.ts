@@ -1,6 +1,6 @@
 // Which list a card stands in, and so its one word on every page (`CARD_WORD`). `ai` has a living worker. `queued` (排队): a
-// worker can be started on it as soon as a place is free. `step` (等条件): none can yet, and Tiller or the AI brings what it
-// waits for (other cards, checks, a landing, the test site, a machine that is well again). `machine` has a time that is still
+// worker can be started on it as soon as a place is free. `ci`, `merge`, `deploy`, `ship`: written, and somewhere in the
+// pipeline. `step` (等条件): another card, an event, or a machine that has to be well again first. `machine` has a time that is still
 // to come. What has no next step of the machine stands in `stuck` (待协调), with why: the coordinator has it. A card that
 // waits too long in `step`, `queued` or `stuck` is alerted: alerts/alarms.ts.
 import type { Shown } from '@tiller/protocol';
@@ -10,6 +10,9 @@ import type { Place } from './places.ts';
 
 /** Refusals to start that are tried again by themselves. Any other needs a change to the settings or the worktree. */
 const RETRIED = new Set(['tool_full', 'start_failed', 'not_ready', 'no_browser', 'machine_away']);
+const PIPE: Partial<Record<string, Shown>> = { checks_on_head: 'ci', landing: 'ci', staging_batch: 'deploy', production: 'release', backmerge: 'release', release: 'release' };
+/** Waiting on the machine's side: all of these are looked at when a card waits too long. */
+export const WAITING: readonly Shown[] = ['queued', 'ci', 'merge', 'deploy', 'ship', 'step'];
 export type Bucket = { list: Shown; waits?: Place['waits'] };
 
 /** `refused`: the cards no worker can be started on, as decide.ts says it. */
@@ -27,10 +30,13 @@ export function bucketOf(p: Place, now: string, refused: ReadonlyMap<string, str
     if (why === 'awaits_parked') return as('stuck');
     if (why === 'coordinator') return p.review_failed ? as('stuck', { for: 'review_failed' }) : as('stuck');
     // only an open card holds another: a dropped or missing one is no wait (states.sql, 'after')
-    if (why !== 'worker' && why !== 'verify') return as('step');
+    // only another card is a condition; checks, a landing, the test site and a release come by themselves: 排队 (user, 2026-12-28)
+    if (why === 'cards') return as('step');
+    // the pipeline, one list for each place where a card can be stuck in it (user, 2026-12-28)
+    if (why && why !== 'worker' && why !== 'verify') return as(PIPE[why] ?? 'step');
     const code = refused.get(p.key);
     if (!code) return as('queued');
-    return as(RETRIED.has(code) ? 'step' : 'stuck', { ...p.waits, why: code });
+    return as(code === 'tool_full' || code === 'yields' ? 'queued' : RETRIED.has(code) ? 'step' : 'stuck', { ...p.waits, why: code });
   }
   // a time that has passed is the coordinator's to look at; without any time nobody ever looks
   if (shown === 'machine') return !p.waits?.at ? as('stuck', { for: 'no_time' }) : p.waits.at > now ? as('machine') : as('stuck', { for: 'wait_due', at: p.waits.at });

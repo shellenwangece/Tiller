@@ -24,7 +24,7 @@ const PS =
   '"mem "+$o.TotalVisibleMemorySize+" "+$o.FreePhysicalMemory;"up "+[int]((Get-Date)-$o.LastBootUpTime).TotalSeconds;' +
   'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3"|ForEach-Object{"disk "+$_.DeviceID+" "+$_.Size+" "+$_.FreeSpace}';
 const WINDOWS = `powershell -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(PS, 'utf16le').toString('base64')}`;
-const WSL = 'wsl -d Ubuntu -u root -- sh -c "cat /proc/loadavg; echo @@; LC_ALL=C df -Pk /"';
+const WSL = 'wsl -d Ubuntu -u root -- sh -c "cat /proc/loadavg; echo @@; LC_ALL=C df -Pk /; echo @@; head -1 /proc/stat"';
 
 const memory = (totalKb: number, freeKb: number): Numbers => (totalKb > 0 && freeKb >= 0 ? { mem_total_gb: r2(totalKb / 2 ** 20), mem_avail_gb: r2(freeKb / 2 ** 20), mem_used_pct: r2((100 * (totalKb - freeKb)) / totalKb) } : {});
 const disk = (mount: string, size: number, used_pct: number): Numbers => (size > 0 && used_pct >= 0 && used_pct <= 100 ? { [`disk:${mount}:used_pct`]: r2(used_pct), [`disk:${mount}:size_gb`]: r2(size / GB) } : {});
@@ -76,7 +76,7 @@ export function parseReport(text: string): Numbers | undefined {
   }
   if (typeof b?.mem_used_pct !== 'number') return undefined;
   const r: Numbers = {};
-  for (const k of ['cpu_pct', 'mem_used_pct', 'mem_avail_gb', 'mem_total_gb']) if (Number.isFinite(b[k])) r[k] = b[k] as number;
+  for (const k of ['cpu_pct', 'iowait_pct', 'mem_used_pct', 'mem_avail_gb', 'mem_total_gb']) if (Number.isFinite(b[k])) r[k] = b[k] as number;
   for (const d of Array.isArray(b.disks) ? b.disks : []) {
     if (typeof d.mount !== 'string' || !/^[\w:/. -]{1,40}$/.test(d.mount) || typeof d.used_pct !== 'number' || typeof d.free_gb !== 'number') continue;
     r[`disk:${d.mount}:used_pct`] = d.used_pct;
@@ -326,8 +326,12 @@ export function machineJobs(o: OutsideSettings, self: string, send?: Transport, 
       return async () => {
         const host = parseWindows(await ssh(m, WINDOWS));
         // the runners live in its WSL; when that does not answer the host still counts
-        const [load, disks] = (await ssh(m, WSL).catch(() => '')).split('@@');
-        return event(m.name, { ...host, ...(Number.parseFloat(load ?? '') >= 0 ? { load1: Number.parseFloat(load as string) } : {}), ...df(disks ?? '') });
+        const [load, disks, stat] = (await ssh(m, WSL).catch(() => '')).split('@@');
+        // Windows has no disk wait of its own: the one of its WSL, where the runners work
+        const now = ticks((stat ?? '').trim());
+        const wait = busy(last, now).iowait_pct;
+        last = now;
+        return event(m.name, { ...host, ...(wait === undefined ? {} : { iowait_pct: wait }), ...(Number.parseFloat(load ?? '') >= 0 ? { load1: Number.parseFloat(load as string) } : {}), ...df(disks ?? '') });
       };
     const { check } = m;
     return async () => {

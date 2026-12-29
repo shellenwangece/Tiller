@@ -51,9 +51,9 @@ export type AlertLamp = 'red' | 'yellow' | 'blue';
 export const ALERT_COLOR: Record<AlertLamp, string> = { red: '#e5484d', yellow: '#f2b400', blue: '#3b82f6' };
 
 /** Who holds a parcel: its lamp. */
-export type HolderLamp = 'ai' | 'machine' | 'queued' | 'step' | 'stuck' | 'parked' | 'you' | 'outside' | 'none' | 'backlog' | 'release' | 'done';
+export type HolderLamp = 'ai' | 'machine' | 'queued' | 'ci' | 'merge' | 'deploy' | 'ship' | 'step' | 'stuck' | 'parked' | 'you' | 'outside' | 'none' | 'backlog' | 'release' | 'done';
 /** Lamp colour per holder (the page's legend uses the same). `none` = an open, started item nobody holds. */
-export const HOLDER_COLOR: Record<HolderLamp, string> = { ai: '#2f62e0', machine: '#17b3c9', queued: '#8a63e6', step: '#6f8f7a', parked: '#9aa3b5', you: '#f59a23', outside: '#d0508f', none: '#e5484d', stuck: '#e5484d', backlog: '#8d96b0', release: '#a487ff', done: '#35d0a2' };
+export const HOLDER_COLOR: Record<HolderLamp, string> = { ai: '#2f62e0', machine: '#17b3c9', queued: '#8a63e6', ci: '#e0b23a', merge: '#c98a2b', deploy: '#3aa6a0', ship: '#b07cf0', step: '#6f8f7a', parked: '#9aa3b5', you: '#f59a23', outside: '#d0508f', none: '#e5484d', stuck: '#e5484d', backlog: '#8d96b0', release: '#a487ff', done: '#35d0a2' };
 
 /** One AI: who it is (`role`, translated), what it holds, and where that card stands. */
 export type WorkerInput = Omit<FigureLook, 'seed'> & { id: string; role: string; card?: string; /** Said in place of the card when it holds none. */ nocard: string; station?: string; /** Its tests run (the word for that): it takes the parcel to the test room. */ testing?: string; /** It waits for CI (the word for that): it stands in the waiting plot beside its parcel. */ waiting?: string; /** It is in a meeting: it sits in a meeting room. */ meeting?: boolean; /** The coordinator: the card whose parcel it stands beside for now. */ visits?: string;/** The whole identity in words (hover, screen readers). */ title: string };
@@ -390,7 +390,7 @@ export class World {
     // a person says who it is and what it does, over the figure as over its tag
     const under = (ev.target as HTMLElement).closest<HTMLElement>('.tw-labels > *');
     const who = under ? this.figures.get(under.dataset.worker ?? '') : this.figureAt(ev.clientX, ev.clientY);
-    const text = this.drag ? undefined : (who?.w.title ?? (under ? undefined : (this.crateAt(x, y)?.tip ?? this.room.tipAt(x, y))));
+    const text = this.drag ? undefined : (who?.w.title ?? (under ? undefined : (this.crateAt(x, y)?.tip ?? this.room.tipAt(x, y) ?? this.stationTipAt(x, y))));
     this.tip.hidden = !text;
     if (!text) return;
     this.tip.textContent = text;
@@ -523,12 +523,12 @@ export class World {
         if (big) this.bigBoxes.add(big.box.join(','));
         if (big) {
           // body and front grow about one point of the road, so the doorway stays on it and the two halves meet
-          const foot: [number, number] = [(big.box[0] + big.box[2]) / 2, s.at[2]];
+          const foot: [number, number] = [(big.box[0] + big.box[2]) / 2, big.road ?? s.at[2]];
           const e = this.ent('', foot[0], 0, (big.box[1] + big.box[3]) / 2, 1, { foot });
           e.fn = big.k === 'pad' ? () => this.campus.pad(big.box, this.stepState.get(key), this.carried.get(key) ?? 0) : () => this.campus.house(big.k, big.box, this.stepState.get(key), { css: L.css, glass: this.prodSite ? (STATE_COL[this.prodSite] ?? (STATE_COL.idle as string)) : '#c9d3e6', landed: this.landed, done: this.finished, carried: this.carried.get(key) ?? 0 });
-          const road = s.at[2];
-          const front = this.ent('', p[0], 0, road + 3.5, 1, { bias: (big.box[2] - big.box[0]) * 0.25, foot });
-          front.fn = () => this.campus.through(big.k, big.box, road, this.stepState.get(key), L.css);
+          const road = big.road ?? s.at[2];
+          const front = this.ent('', p[0], 0, road + 3.5, 1, { bias: big.road === undefined ? (big.box[2] - big.box[0]) * 0.25 : 0, foot });
+          front.fn = () => this.campus.through(big.k, big.box, road, this.stepState.get(key), L.css, this.carried.get(key) ?? 0);
         } else if (s.model) {
           const look = (e: Ent): Look => ({ col: L.css, live: !e.still, ...(this.o.layout.auto ? { hot: false } : {}) });
           this.stationEnts.set(`${li}:${si}`, this.standing(p[0], p[2], s.model, look, !!s.ghost));
@@ -607,7 +607,7 @@ export class World {
       p.d.style.display = 'none';
       p.d.dataset.line = line;
       this.press(p.d, () => this.o.onLine?.(line));
-      this.signPins.set(line, p);
+      this.signPins.set(`${line}@${x}`, p);
     }
     for (const at of o.layout.heavySlots ?? []) {
       // a mark on the floor: under everything that stands, and as large as its cell of the grid
@@ -1040,6 +1040,7 @@ export class World {
       .forEach((p) => {
         // the legend is no label of a place: it stands in the lower left corner of the free stage, under the plant (REQ-660)
         if (p.k === 'legend' && fr && !this.o.touch) {
+          p.d.style.setProperty('--ls', (this.stageFit() * TAG_SCALE).toFixed(3));
           p.cx = fr.x + p.w / 2;
           p.ty = fr.y + fr.h;
           p.gone = false;
@@ -1136,6 +1137,7 @@ export class World {
 
   /** New views arrived. Only what changed moves; a parcel that changed station rides the belt there. */
   update(input: WorldInput): void {
+    this.says = input.stations;
     // stations that wait for a decision: their chip gets the amber outline
     const act = new Set<string>();
     for (const b of input.beacons) {
@@ -1549,7 +1551,8 @@ export class World {
           : '',
       );
     }
-    for (const [id, p] of this.signPins) {
+    for (const p of this.signPins.values()) {
+      const id = p.d.dataset.line as string;
       const L = this.lines.find((x) => x.id === id);
       const sg = input.lineSigns?.[id];
       this.setPin(p, sg ? `<i style="background:${L?.css ?? '#8892a8'}"></i>${esc(sg.label)}${sg.sub ? `<b>${esc(sg.sub)}</b>` : ''}` : '');
@@ -2925,6 +2928,23 @@ export class World {
 
   /** The figure at a point of the screen (the nearest to the viewer), for a press on the person itself. */
   /** The parcel under a point of the stage, the front one first. */
+  /** The words of the building under the pointer: the one drawn nearest the viewer, where two overlap. */
+  private stationTipAt(x: number, y: number): string | undefined {
+    let best: { text: string; z: number } | undefined;
+    for (const L of this.o.layout.lines) for (const s of L.stations) {
+      const text = this.says[`${L.id}/${s.id}`]?.title;
+      if (!text) continue;
+      const [x0, z0, x1, z1] = s.big ? [s.big.box[0], s.big.box[1], s.big.box[2], s.at[2] + 5] : [s.at[0] - 4.5, s.at[2] - 3.5, s.at[0] + 4.5, s.at[2] + 3];
+      const corners = [x0, x1].flatMap((cx) => [z0, z1].flatMap((cz) => [0, 7].map((cy) => [this.SX(cx, cy, cz), this.SY(cx, cy, cz)] as const)));
+      const xs = corners.map((c) => c[0]);
+      const ys = corners.map((c) => c[1]);
+      if (x >= Math.min(...xs) && x <= Math.max(...xs) && y >= Math.min(...ys) && y <= Math.max(...ys) && (!best || z1 > best.z)) best = { text, z: z1 };
+    }
+    return best?.text;
+  }
+
+  private says: Record<string, StationInput> = {};
+
   private crateAt(x: number, y: number): Crate | undefined {
     const K = this.K;
     return [...this.crates.values()]

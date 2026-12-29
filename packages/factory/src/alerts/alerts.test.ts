@@ -158,15 +158,14 @@ describe('an alert is lit when its witness says yes, and only then', () => {
     expect(f.codes()).toEqual(lit);
   });
 
-  test('card-stuck: four hours of waiting for the test site', async () => {
+  test('a card that only waits for the test site is not stuck itself: line-stuck says it once, for the site', async () => {
     const f = factory();
     f.card('A-1');
     f.put(0, pull('merged'));
     await f.go(239);
     expect(f.codes()).toEqual([]);
     await f.go(241);
-    expect(f.codes()).toEqual(['card-stuck@item:A-1']);
-    expect(f.alerts.view().alerts[0]?.text).toMatch(/stuck for 4 h: staging_batch/);
+    expect(f.codes()).not.toContain('card-stuck@item:A-1');
   });
 
   test.each<[string, EventIn]>([

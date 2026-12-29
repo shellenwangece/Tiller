@@ -79,7 +79,7 @@ export class Files {
       v: 1, seq: this.seq(), at: this.d.now(), running: of('ai').sort(byKey),
       you: (look('cockpit.needs_you') ?? []).map((q) => ({ ...(rows.find((r) => r.c.card === q.item)?.row ?? { station: '' }), key: q.item ?? q.id.slice(0, q.id.indexOf(':')), title: q.title, since: q.since, ...(asked.get(q.id) ? { waits_for: asked.get(q.id) as string } : {}) })),
       machine: of('machine').sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9', 'en') || byKey(a, b)),
-      queued: of('queued').length, step: of('step').length, stuck: of('stuck').length, parked: of('parked').length,...(accepted[0] ? { release: { waiting: accepted.length, since: accepted[0] } } : {}),
+      queued: of('queued').length, ci: of('ci').length, merge: of('merge').length, deploy: of('deploy').length, ship: of('ship').length, step: of('step').length, stuck: of('stuck').length, parked: of('parked').length,...(accepted[0] ? { release: { waiting: accepted.length, since: accepted[0] } } : {}),
       alerts: alerts.map((a) => ({ id: String(a.ref), sev: 'err', text: String(a.text), owner: String(a.owner ?? 'coordinator'), state: a.phase === 'given' ? 'acked' : 'lit', due: String(a.until ?? a.at) })),
     };
   }

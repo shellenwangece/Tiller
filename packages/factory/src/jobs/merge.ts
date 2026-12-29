@@ -1,5 +1,5 @@
 // Tiller merges the finished pull requests into the base that the settings name (`outside.github.automerge`). Whether one is
-// free is the reader's to say (`ready`); here: an open P0 card goes first, one at a time, and a look right before the merge.
+// free is the reader's to say (`ready`); here: what is P0 goes first and holds nothing else back, one at a time, and a look right before the merge.
 import type { Doer, Env, Log, Observer, Settings } from '../contract/ports.ts';
 import type { GithubWrites } from '../effects/github.ts';
 import { OtherMerges } from './merge-others.ts';
@@ -17,15 +17,11 @@ const readyOf = (log: Log, a: Auto): Ready[] => log.all(`SELECT p.ref, p.head, e
     WHERE p.repo = ? AND p.state = 'open' AND e.data ->> 'base' = ? AND e.data ->> 'ready' ORDER BY cast(substr(p.ref, length(p.repo) + 2) AS INTEGER)`, a.repo, a.base)
   .map((r) => ({ ref: String(r.ref), head: String(r.head), branch: String(r.branch), p0: !!r.p0 }));
 
-/** Open P0 cards of this repository (or of none named) that the factory works on: not one that waits for the person or has no Verify line yet. */
-function p0Open(log: Log, settings: Settings, repo: string): Set<string> {
-  const names = new Set([repo, ...(settings.repos.find((r) => r.id === repo)?.aliases ?? [])]);
-  return new Set(log.all(`SELECT c.card, (SELECT value FROM field r WHERE r.card = c.card AND r.name = 'repo') AS repo FROM card c JOIN field f ON f.card = c.card AND f.name = 'priority' AND f.value = 'P0'
-      -- nor a hotfix that waits for the person at its gate, or for its way back: that way is a merge of its own
-      WHERE c.state NOT IN ('done', 'to_release', 'dropped') AND NOT EXISTS (SELECT 1 FROM label l WHERE l.card = c.card AND l.label IN ('on_hold', 'waits_for_person', 'asked_you', 'no_verify', 'at_gate', 'needs_backmerge', 'facts_conflict'))`)
-    .filter((r) => !r.repo || names.has(String(r.repo))).map((r) => String(r.card)));
+/** The ready ones in the order they are merged: those of a P0 card (or labelled P0) before the rest. */
+function inOrder(log: Log, a: Auto): Ready[] {
+  const p0 = (p: Ready) => p.p0 || !!log.one(`SELECT 1 AS x FROM card_pull c JOIN field f ON f.card = c.card AND f.name = 'priority' AND f.value = 'P0' WHERE c.ref = ?`, p.ref);
+  return readyOf(log, a).map((p) => ({ p, first: p0(p) })).sort((x, y) => Number(y.first) - Number(x.first)).map(({ p }) => p);
 }
-const goesFirst = (log: Log, p: Ready, p0: Set<string>): boolean => !p0.size || p.p0 || log.all('SELECT card FROM card_pull WHERE ref = ?', p.ref).some((r) => p0.has(String(r.card)));
 
 /** The last try to merge this very commit. */
 function tried(log: Log, p: Pick<Ready, 'ref' | 'head'>): Tried {
@@ -36,14 +32,10 @@ function tried(log: Log, p: Pick<Ready, 'ref' | 'head'>): Tried {
 const failed = (t: Tried): boolean => t?.phase === 'failed';
 
 /** Why a pull request that GitHub would take is not merged: what only Tiller knows, for the page. */
-export function mergeBlocks(log: Log, settings: Settings, a: Auto | undefined): Map<string, 'p0_first' | 'merge_failed'> {
-  const out = new Map<string, 'p0_first' | 'merge_failed'>();
+export function mergeBlocks(log: Log, _settings: Settings, a: Auto | undefined): Map<string, 'merge_failed'> {
+  const out = new Map<string, 'merge_failed'>();
   if (!a) return out;
-  const p0 = p0Open(log, settings, a.repo);
-  for (const p of readyOf(log, a)) {
-    if (!goesFirst(log, p, p0)) out.set(p.ref, 'p0_first');
-    else if (failed(tried(log, p))) out.set(p.ref, 'merge_failed');
-  }
+  for (const p of readyOf(log, a)) if (failed(tried(log, p))) out.set(p.ref, 'merge_failed');
   return out;
 }
 
@@ -73,13 +65,13 @@ export class Merges {
 
   async round(): Promise<void> {
     await this.others.round();
-    const { log, effects, settings } = this.d;
+    const { log, effects } = this.d;
     const a = this.d.jobs().github.automerge;
     if (!a || (effects.mode === 'live' && !a.merge)) return;
-    for (const { ref } of readyOf(log, a)) {
+    for (const { ref } of inOrder(log, a)) {
       // the merges before this one took their time
       const p = readyOf(log, a).find((x) => x.ref === ref);
-      if (p && goesFirst(log, p, p0Open(log, settings, a.repo))) await attempt(this.d, p);
+      if (p) await attempt(this.d, p);
     }
   }
 
@@ -107,7 +99,7 @@ export class Merges {
       const seen = await this.d.outside.ask(`pull:${String(ref)}`, LOOK_MS);
       if (!seen.ok) throw new Error(`GitHub did not answer: ${seen.error ?? 'no answer'}`);
       const p = readyOf(this.d.log, a).find((x) => x.ref === ref && x.head === head);
-      if (!p || !goesFirst(this.d.log, p, p0Open(this.d.log, this.d.settings, a.repo))) return { held: 'changed' };
+      if (!p) return { held: 'changed' };
       const sha = await this.d.github.squash(a.repo, Number(/#(\d+)$/.exec(p.ref)?.[1]), p.head);
       // merged is merged: a branch that stays is the cleaning's
       await this.d.github.dropBranch(a.repo, p.branch, p.head).catch(() => {});

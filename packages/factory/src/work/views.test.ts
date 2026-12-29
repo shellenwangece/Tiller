@@ -201,7 +201,7 @@ describe('the page and the command line', () => {
       { kind: 'setting', ref: 'repo:acme/web', data: { by: 'tiller', value: { local: false, production: 'production', test_site: null } } },
       { kind: 'pull', ref: 'acme/web#1', data: { repo: 'acme/web', state: 'merged', head: 'a'.repeat(40), base: 'main', branch: 'a-1-1', cards: ['A-1'], merge } },
       { kind: 'verdict', card: 'A-1', ref: 'v', data: { merges: [merge], verify: 'work.txt holds a line', pass: true, runner: 'agent', clauses: [] } });
-    expect(await page()).toMatchObject({ stage: '待放行', track: { done: true, at: 4 }, why: { code: 'release' } });
+    expect(await page()).toMatchObject({ stage: '待上线', track: { done: true, at: 4 }, why: { code: 'release' } });
     // a person accepts on the page: the record of the verifier stays, and who accepted shows beside it
     s.log.append(
       { kind: 'answer', ref: 'q-1', data: { by: 'sam', outcome: 'approve', text: '' } },

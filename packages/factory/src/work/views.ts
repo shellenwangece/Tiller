@@ -172,7 +172,7 @@ const HELD: Record<string, { class: string; reason?: string }> = {
 };
 const BY_STATE: Record<string, { class: string; reason?: string }> = { working: { class: 'running' }, to_merge: { class: 'blocked', reason: 'checks_on_head' }, to_verify: { class: 'blocked', reason: 'verify' }, to_release: { class: 'blocked', reason: 'release' } };
 /** Why a ready card did not start, as a cause the page has words for. */
-const CAUSES: Record<string, { code: string; setting?: string }> = { not_in_only: { code: 'only', setting: 'drive.only' }, tool_full: { code: 'tool_full', setting: 'tools[].at_once' }, branch_taken: { code: 'area_busy' }, start_failed: { code: 'start_failed' }, not_ready: { code: 'not_ready' }, withheld: { code: 'shadow' }, rests: { code: 'settling' }, not_known: { code: 'waiting' }, not_queued: { code: 'settling' }, no_merge: { code: 'waiting' }, machine_away: { code: 'waiting' }, log_behind: { code: 'waiting' } };
+const CAUSES: Record<string, { code: string; setting?: string }> = { not_in_only: { code: 'only', setting: 'drive.only' }, tool_full: { code: 'tool_full', setting: 'tools[].at_once' }, yields: { code: 'yields' }, branch_taken: { code: 'area_busy' }, start_failed: { code: 'start_failed' }, not_ready: { code: 'not_ready' }, withheld: { code: 'shadow' }, rests: { code: 'settling' }, not_known: { code: 'waiting' }, not_queued: { code: 'settling' }, no_merge: { code: 'waiting' }, machine_away: { code: 'waiting' }, log_behind: { code: 'waiting' } };
 const causeOf = (code: string): { code: string; setting?: string } => CAUSES[code] ?? { code: 'not_set_up', setting: 'settings.json' };
 
 /** Why a card with nothing of its own in the way is not one that can start: decide.ts says which can. */

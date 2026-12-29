@@ -97,7 +97,7 @@ function groupsOf(goals: Goal[]): Group[] {
     x.done += g.done;
     x.working += n(g, 'ai');
     x.waiting += n(g, 'you', 'outside');
-    x.other += n(g, 'machine', 'queued', 'step', 'stuck', 'parked', 'none', 'backlog');
+    x.other += n(g, 'machine', 'queued', 'ci', 'merge', 'deploy', 'ship', 'step', 'stuck', 'parked', 'none', 'backlog');
     x.pct = pctDone(x.done, x.total);
     if (status === 'done') x.goals_done++;
     out.set(g.group, x);

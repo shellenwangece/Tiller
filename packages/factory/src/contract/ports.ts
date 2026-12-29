@@ -34,7 +34,7 @@ export interface Log {
   /** The last of `events`, without reading those before it. */
   latest<K extends Kind>(kind: K, where?: { card?: string; ref?: string }): Stored<K> | undefined;
   seen(s: Seen): void;
-  alone<T>(work: () => T): T;
+  alone<T>(work: () => T, reread?: boolean): T;
   /** Why the disk takes nothing, in words; undefined: it does. While there is one nobody is started. */
   trouble(): string | undefined;
   /** Called after the events are stored, with their kinds. */

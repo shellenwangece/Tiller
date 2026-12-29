@@ -7,7 +7,7 @@ import type { BenchCause, CockpitView, WhyNotMore } from '../views.ts';
 
 type T = (zh: string) => string;
 
-const CAUSE: Record<string, string> = { only: '只派名单上的卡', ceiling: '同时干活上限已满', observe: '没开派工', shadow: '影子模式不派工', not_set_up: '缺设置', no_tool: '没有能做它的工具', tool_full: '工具同时会话数已满', unexplained: '派工器没给原因，是 Tiller 的错', area_busy: '同一处代码有人在改', linked: '和正在派的卡相关', frozen: '上一个工人没收干净', attempt_open: '上一个工人还没结束', start_failed: '工人起不来', not_ready: '备料失败', retry_settling: '等重派', settling: '等重派', probe_pending: '在测工具能力', no_send_back_reason: '打回没写原因，等协调者', question: '有问题没答', waiting: '在等条件', script: '脚本在验收' };
+const CAUSE: Record<string, string> = { only: '只派名单上的卡', ceiling: '同时干活上限已满', observe: '没开派工', shadow: '影子模式不派工', not_set_up: '缺设置', no_tool: '没有能做它的工具', tool_full: '工具同时会话数已满', yields: '有 P0 在办，夜间测试卡让路', unexplained: '派工器没给原因，是 Tiller 的错', area_busy: '同一处代码有人在改', linked: '和正在派的卡相关', frozen: '上一个工人没收干净', attempt_open: '上一个工人还没结束', start_failed: '工人起不来', not_ready: '备料失败', retry_settling: '等重派', settling: '等重派', probe_pending: '在测工具能力', no_send_back_reason: '打回没写原因，等协调者', question: '有问题没答', waiting: '在等条件', script: '脚本在验收' };
 const LEVER: Record<string, string> = { only: '改名单', ceiling: '提高同时干活上限', observe: '打开派工', shadow: '接管后才派工', not_set_up: '补设置', no_tool: '加工具', tool_full: '提高工具的会话数', disk_low: '清理磁盘空间', machine_busy: '等机器空下来，或关掉空闲的开发服务', usage_floor: '等用量窗口恢复', rate_limited: '等限速解除', unexplained: '看派工记录' };
 const BLOCKS = new Set(['disk_low', 'machine_busy', 'usage_floor', 'rate_limited']);
 
@@ -23,7 +23,9 @@ export function whyWords(w: WhyNotMore, t: T): { text: string; lever?: string } 
   // an empty bench is not always one a card can start in (memory, disk, quota, the tools' sessions): both are said
   const benches = `${w.empty} ${t('个工位空着')}${w.free < w.empty ? `${t('，')}${t('现在能派')} ${w.free}` : ''}`;
   if (w.code === 'starting') return { text: `${benches}${t('，')}${w.startable} ${t('张能开工')}${t('，')}${t('正在派')}` };
-  const why = w.causes.map((c) => causeText(c, t, w.causes.length === 1 && c.n === w.startable)).join(t('；')) || t('没有打开的卡');
+  // a finished card that waits to go live holds no bench empty
+  const causes = w.causes.filter((c) => !c.code.endsWith(':release'));
+  const why = causes.map((c) => causeText(c, t, causes.length === 1 && c.n === w.startable)).join(t('；')) || t('没有打开的卡');
   if (w.code === 'nocard') return { text: `${benches}${t('，')}${t('没有能开工的卡')}${t('，')}${t('原因：')}${why}`, lever: t('拍板或补说明，让卡能开工') };
   const lever = LEVER[w.causes[0]?.code ?? ''];
   // none can start: the causes say why, each with its number

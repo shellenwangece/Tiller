@@ -175,7 +175,7 @@ function Health({ room }: { room: Room }) {
       <div key={label} className={`lamp ${!run ? 'unk' : ok ? '' : 'warn'}${open ? ' click' : ''}`} {...(open ? { role: 'button', tabIndex: 0, 'data-testid': 'e2e-lamp', onClick: open, onKeyDown: (e: React.KeyboardEvent) => e.key === 'Enter' && open() } : {})} title={run && `${run.workflow} · ${run.branch} · ${since(run.at, now, t)}`}>
         <i />
         <span>{t(label)}</span>
-        <b>{run ? t(ok ? '成功' : run.conclusion === 'failure' ? '失败' : run.conclusion) : ro({ unknown: 'no_data_yet' }, String)}</b>
+        <b>{run ? t(ok ? '成功' : run.conclusion === 'failure' ? '失败' : run.conclusion === 'cancelled' ? '已取消' : run.conclusion) : ro({ unknown: 'no_data_yet' }, String)}</b>
       </div>
     );
   };

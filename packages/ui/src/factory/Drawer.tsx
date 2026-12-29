@@ -24,7 +24,7 @@ export type DrawerOf = { k: 'station'; line: string; id: string; also?: string[]
 /** A card's words (legend, drawers, lists): the one table, `CARD_WORD`. */
 export const HOLDER_WORD = Object.fromEntries(Object.entries(CARD_WORD).map(([k, w]) => [k, w.zh])) as Record<Holder, string>;
 /** The lamps of an open card that has been begun. */
-export const HOLDERS: Holder[] = ['ai', 'machine', 'queued', 'step', 'stuck', 'parked', 'you', 'outside', 'none'];
+export const HOLDERS: Holder[] = ['ai', 'machine', 'queued', 'ci', 'deploy', 'step', 'stuck', 'parked', 'you', 'outside', 'none'];
 
 const mins = (m: number | null, t: T) => (m === null ? '–' : m >= 1440 ? `${(m / 1440).toFixed(1)} ${t('天')}` : m >= 90 ? `${(m / 60).toFixed(1)} ${t('小时')}` : `${m} ${t('分')}`);
 

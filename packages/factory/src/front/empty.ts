@@ -30,7 +30,7 @@ export const EMPTY: Shapes = {
     runners: { online: null, busy: null, total: 0, rows: [] },
   },
   'cockpit.items': {}, 'cockpit.lines': [], 'cockpit.stations': {}, 'cockpit.line_signs': [], 'cockpit.group_counts': {}, 'cockpit.line_station_counts': {}, 'cockpit.step_sources': {},
-  'cockpit.lists': { ...holders, stuck: [], backlog: [], release: [], done: [], all: [], p0: [] },
+  'cockpit.lists': { ...holders, ci: [], merge: [], deploy: [], ship: [], stuck: [], backlog: [], release: [], done: [], all: [], p0: [] },
   'cockpit.goals': { rows: [], active: no, unassigned: { total: 0, open: 0, items: [] } },
   'cockpit.alerts': { alerts: [], unacked: 0, acked: 0, assigned: 0, asked: 0, lamps: {}, patrol: { stopped: false } },
   'cockpit.waits': { count: 0, dots: [], later: [], parked: [], ci_running: [], outside: [], can_start: [] },

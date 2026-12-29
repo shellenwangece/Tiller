@@ -74,6 +74,8 @@ test('the desk: top bar, list tabs, left strip, queue', () => {
   const nav = d.nav();
   for (const list of [...(Object.keys(CARD_WORD) as (keyof typeof CARD_WORD)[]), 'all', 'p0'] as const) {
     const rows = list === 'you' ? waiting : listRows(d.list(list));
+    // no tab for the waits at a merge and at the app store (user, 2026-12-28): nothing may stand in them
+    if (list === 'merge' || list === 'ship') { expect([list, rows]).toEqual([list, 0]); continue; }
     expect([list, numberAt(tabs, new RegExp(`data-testid="count-${list}">(\\d+)<`))]).toEqual([list, rows]);
     if (nav.includes(`data-nav="${list}"`)) expect([list, numberAt(nav, new RegExp(`data-nav="${list}".*?<b>(\\d+)<`))]).toEqual([list, rows]);
   }

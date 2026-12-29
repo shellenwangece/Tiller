@@ -73,7 +73,7 @@ export type Footprint = { id: string; box: Box };
 /** Everything that stands on the floor of a plant drawn as vectors. */
 export function footprints(L: Layout): Footprint[] {
   const out: Footprint[] = [];
-  for (const l of L.lines) for (const s of l.stations) out.push({ id: `station ${l.id}/${s.id}`, box: s.big ? bigFoot(s.big.k, s.big.box, s.at[2]) : stationBox(s.model, s.at[0] + s.slot[0], s.at[2] + s.slot[1]) });
+  for (const l of L.lines) for (const s of l.stations) out.push({ id: `station ${l.id}/${s.id}`, box: s.big ? bigFoot(s.big.k, s.big.box, s.big.road ?? s.at[2]) : stationBox(s.model, s.at[0] + s.slot[0], s.at[2] + s.slot[1]) });
   const big = new Set(L.lines.flatMap((l) => l.stations.flatMap((s) => (s.big ? [s.big.box.join()] : []))));
   (L.lots ?? []).forEach((l, i) => big.has(l.box.join()) || out.push({ id: `lot ${l.id} ${i}`, box: houseFoot(l.box) }));
   if (L.cage) out.push({ id: 'cage', box: houseFoot(L.cage) });

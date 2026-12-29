@@ -1,4 +1,4 @@
-// Slim left strip (REQ-291, card 12): the eight lists people reach for most, each with its count; one click opens the
+// Slim left strip (REQ-291, card 12): the lists people reach for most, each with its count; one click opens the
 // matching work list from any page. Counts are the daemon's (`ck.lists`).
 import { HOLDER_COLOR } from '@tiller/world';
 import { HOLDER_WORD } from '../factory/Drawer.tsx';
@@ -10,6 +10,7 @@ const NAV: [ListId, string, string][] = [
   ['you', HOLDER_WORD.you, HOLDER_COLOR.you],
   ['ai', HOLDER_WORD.ai, HOLDER_COLOR.ai],
   ['queued', HOLDER_WORD.queued, HOLDER_COLOR.queued],
+  ...(['ci', 'deploy'] as const).map((k): [ListId, string, string] => [k, HOLDER_WORD[k], HOLDER_COLOR[k]]),
   ['step', HOLDER_WORD.step, HOLDER_COLOR.step],
   ['machine', HOLDER_WORD.machine, HOLDER_COLOR.machine],
   ['stuck', HOLDER_WORD.stuck, HOLDER_COLOR.stuck],

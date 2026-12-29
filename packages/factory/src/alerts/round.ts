@@ -180,7 +180,8 @@ export class Alerts {
   }
 
   private question(l: Lit): string {
-    return `alert:${l.ref}:${l.lit_at}`;
+    // asked anew when somebody who took it ran over his time
+    return `alert:${l.ref}:${l.lit_at}${l.phase === 'given' && l.until ? `:${l.until}` : ''}`;
   }
   private clear(l: Lit): void {
     this.heard.delete(l.ref);
@@ -218,6 +219,8 @@ export class Alerts {
     const l = this.lit().find((x) => x.ref === b.id);
     if (!l) return no(404, 'no such open alert');
     log.append({ kind: 'alert', ref: l.ref, data: { code: l.code as Alarm['code'], on: l.on, phase: 'given', text: b.note.trim().slice(0, 2000), to: who.by, until } });
+    // somebody has it now: it is no longer the person's (user, 2026-12-28)
+    for (const id of new Set([`alert:${l.ref}:${l.lit_at}`, this.question(l)])) this.env.questions.answer(id, { by: 'tiller', outcome: 'withdrawn', text: '' });
     return { status: 200, body: { ok: true, id: l.ref, eta: until } };
   }
 

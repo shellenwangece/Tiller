@@ -34,7 +34,7 @@ export function stopGate(s: GateFile, now: number, ceiling = 10): Verdict {
 
 export type StatusRow = { key: string; title: string; station: string; since?: string; waits_for?: string; due?: string };
 export type StatusFile = {
-  v: 1; seq: number; at: string; running: StatusRow[]; you: StatusRow[]; machine: StatusRow[]; queued: number; step?: number; stuck?: number; parked: number;
+  v: 1; seq: number; at: string; running: StatusRow[]; you: StatusRow[]; machine: StatusRow[]; queued: number; ci?: number; merge?: number; deploy?: number; ship?: number; step?: number; stuck?: number; parked: number;
   release?: { waiting: number; since: string };
   alerts: { id: string; sev: string; text: string; owner: string; state: string; due: string }[];
 };
@@ -84,6 +84,6 @@ export function statusText(s: StatusFile, up: boolean, lang: 'zh' | 'en', now: n
     ...part(word('machine'), s.machine.map((r) => row(r, true))),
     ...part(say('告警', 'Alerts'), s.alerts.map((a) => `  ${short(a.text, 90)} · ${say('负责', 'owner')} ${owner(a.owner)}${a.state === 'acked' ? ` · ${say('期限', 'by')} ${clockText(a.due, now)}` : ''}`)),
     ...(s.release ? [`${word('release')} ${s.release.waiting} · ${say('最久', 'longest')} ${span(now - Date.parse(s.release.since), zh)}`] : []),
-    ...((['queued', 'step', 'stuck', 'parked'] as const).flatMap((k) => (s[k] ? [`${word(k)} ${s[k]}`] : []))),
+    ...((['queued', 'ci', 'merge', 'deploy', 'ship', 'step', 'stuck', 'parked'] as const).flatMap((k) => (s[k] ? [`${word(k)} ${s[k]}`] : []))),
   ].join('\n');
 }

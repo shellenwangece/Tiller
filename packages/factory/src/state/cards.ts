@@ -155,7 +155,7 @@ function stationsOf(c: Cards): NonNullable<Shapes['cockpit.stations']> {
     if (list === 'ai') s.ai++;
     if (list === 'you') s.you++;
     // only what the factory itself lets wait: not a person, not another card, not what nobody has begun or what is over
-    if (list === 'machine' || list === 'queued' || list === 'step' || list === 'stuck' || list === 'none') s.wait_min += age;
+    if (list === 'machine' || list === 'queued' || list === 'ci' || list === 'merge' || list === 'deploy' || list === 'ship' || list === 'step' || list === 'stuck' || list === 'none') s.wait_min += age;
     s.items.push({ key: p.key, title: p.title, holder: list, age_min: age, ...(w ? { wait: { check_at: w.at, status: w.status, unmet: 0 } } : {}), ...(on && !p.done_at ? { waits: on } : {}) });
   }
   for (const row of Object.values(out)) {
@@ -167,7 +167,7 @@ function stationsOf(c: Cards): NonNullable<Shapes['cockpit.stations']> {
 }
 
 function listsOf(c: Cards): Shapes['cockpit.lists'] {
-  const lists: Shapes['cockpit.lists'] = { you: [], outside: [], ai: [], machine: [], queued: [], step: [], stuck: [], parked: [], none: [], backlog: [], release: [], done: [], all: [], p0: [] };
+  const lists: Shapes['cockpit.lists'] = { you: [], outside: [], ai: [], machine: [], queued: [], ci: [], merge: [], deploy: [], ship: [], step: [], stuck: [], parked: [], none: [], backlog: [], release: [], done: [], all: [], p0: [] };
   const stands = standsOf(c);
   const row = (p: Place): Row => {
     const s = stands.get(p.key) as Bucket;

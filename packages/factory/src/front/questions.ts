@@ -205,6 +205,8 @@ export function questionPart({ log, clock, effects, asked, factory, releasable }
     const { text, request, go_on } = { text: scrub(b.text.trim()).text, request: b.request, go_on: b.go_on === true };
     log.alone(() => {
       asked.answer(ref, { by: 'chat', outcome: 'answer', text, key: request });
+      // what a worker stopped for is answered: the card no longer waits for the coordinator
+      if (go_on && log.one(`SELECT 1 AS n FROM wait WHERE card = ? AND kind = 'wait' AND person = 'coordinator'`, c.card)) log.append({ kind: 'wait_end', card: c.card, data: { by: who.by } });
       if (go_on) log.append({ kind: 'message', card: c.card, ref: `done-${ANSWER_ROW}${ref}`, data: { by: who.by, kind: 'done', text: 'goes on, as the user said in chat', answers: `${ANSWER_ROW}${ref}` }, src: `settled:${ANSWER_ROW}${ref}` });
     });
     return ok({ item: c.card, row: `${ANSWER_ROW}${ref}`, settled: go_on });

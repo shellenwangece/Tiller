@@ -9,7 +9,7 @@ export LC_ALL=C
 disks=$(df -Pk / | awk 'NR==2 {printf "{\"mount\":\"/\",\"used_pct\":%.1f,\"free_gb\":%.1f}", 100*$3/($3+$4), $4/1048576}')
 mem=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {printf "\"mem_used_pct\":%.1f,\"mem_avail_gb\":%.1f,\"mem_total_gb\":%.1f", 100*(1-a/t), a/1048576, t/1048576}' /proc/meminfo)
 # CPU busy share over one second (iowait counts as idle)
-cpu=$( { head -1 /proc/stat; sleep 1; head -1 /proc/stat; } | awk '{i=$5+$6; t=0; for(k=2;k<=NF;k++) t+=$k} NR==1 {i0=i; t0=t} NR==2 {printf "\"cpu_pct\":%.1f", (t>t0) ? 100*(1-(i-i0)/(t-t0)) : 0}')
+cpu=$( { head -1 /proc/stat; sleep 1; head -1 /proc/stat; } | awk '{i=$5+$6; t=0; for(k=2;k<=NF;k++) t+=$k} NR==1 {i0=i; t0=t} NR==1 {w0=$6} NR==2 {printf "\"cpu_pct\":%.1f,\"iowait_pct\":%.1f", (t>t0) ? 100*(1-(i-i0)/(t-t0)) : 0, (t>t0) ? 100*($6-w0)/(t-t0) : 0}')
 containers=
 if command -v docker >/dev/null 2>&1; then
   # name <TAB> status text <TAB> compose project; the status text reads "Up 3 hours (healthy)", "Exited (1) 2 days ago", ...

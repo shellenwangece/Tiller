@@ -81,14 +81,10 @@ describe('the merging', () => {
     expect(s.hub.calls.at(-1)).toBe('drop a-1');
   });
 
-  test('an open P0 card goes first; one that waits for the person holds nothing', async () => {
+  test('a P0 pull request goes first and holds nothing else back', async () => {
     const s = stand();
     s.p0('P-9', { repo: 'web' });
     s.put(s.pull(1), s.pull(2, { p0: true }));
-    await s.merges.round();
-    expect(s.hub.calls.filter((c) => c.startsWith('squash'))).toEqual(['squash #2']);
-    expect(mergeBlocks(s.log, settings, s.jobs.github.automerge).get('me/web#1')).toBe('p0_first');
-    s.put({ kind: 'field', card: 'P-9', ref: 'hold', data: { value: 'for you', by: 'person' } });
     await s.merges.round();
     expect(s.hub.calls.filter((c) => c.startsWith('squash'))).toEqual(['squash #2', 'squash #1']);
   });

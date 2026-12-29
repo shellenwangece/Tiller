@@ -25,7 +25,7 @@ const merged = (id: string): At[] => [...card(id), [-90, pull(id, 'merged')], [-
 const wait = (id: string, data: Record<string, unknown>): At => [-30, { kind: 'wait', card: id, data: { by: 'coordinator', ...data } } as EventIn];
 
 /** One card for every word. */
-export const WANT: Record<string, Shown> = { 'A-1': 'backlog', 'A-2': 'ai', 'A-3': 'step', 'A-4': 'stuck', 'A-5': 'parked', 'A-6': 'you', 'A-7': 'outside', 'A-8': 'machine', 'A-9': 'release', 'A-10': 'done', 'A-11': 'queued' };
+export const WANT: Record<string, Shown> = { 'A-1': 'backlog', 'A-2': 'ai', 'A-3': 'ci', 'A-4': 'stuck', 'A-5': 'parked', 'A-6': 'you', 'A-7': 'outside', 'A-8': 'machine', 'A-9': 'release', 'A-10': 'done', 'A-11': 'queued' };
 export const events: At[] = [
   [-700, { kind: 'card', card: 'G-1', data: { by: 'person', kind: 'goal' } }], [-700, { kind: 'field', card: 'G-1', ref: 'title', data: { value: 'ship', by: 'person' } }],
   [-9999, { kind: 'setting', ref: `repo:${WEB}`, data: { by: 'tiller', value: { local: false, production: 'production', test_site: null } } }],

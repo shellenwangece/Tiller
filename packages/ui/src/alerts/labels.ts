@@ -2,7 +2,7 @@
 export const LABEL: Record<string, [label: string, fix: string]> = {
   'production-down': ['生产打不开', '看生产服务器和最近一次发版'],
   'line-stuck': ['做完的东西送不出去', '看它停在合并还是测试站部署'],
-  'base-red': ['主干检查红了', '先修好它，别的合并都在等'],
+  'base-red': ['主干检查红了', 'P0：马上修，测试站停在上一个绿版本'],
   'card-stuck': ['卡做不下去', '看最后一次为什么停；被占着就看那个 AI 还在不在'],
   'your-word-waiting': ['你的话半小时没人用', '按回答继续，或回一句'],
   'disk-low': ['磁盘低于下限', '清理之后还不够：腾出空间'],

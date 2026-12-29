@@ -188,7 +188,6 @@ export class Campus {
     else if (k === 'hangar') this.hangar(b, st);
     else if (k === 'hall') this.hall(b, st, o.glass, o.landed);
     else if (k === 'yard') this.yard(b, o.done);
-    if (k !== 'yard' && k !== 'hall') this.cargo(b[0] + 0.6, b[3] + 9.4, o.carried, st);
     this.faint(false);
   }
 
@@ -196,7 +195,7 @@ export class Campus {
    * The near half of a building of the release, drawn after what drives on the road: the road goes in at a doorway in
    * one end wall, is seen through the front openings and comes out of the other.
    */
-  through(k: BigKind, b: Box4, road: number, st: StepState | undefined, css: string): void {
+  through(k: BigKind, b: Box4, road: number, st: StepState | undefined, css: string, carried = 0): void {
     const [x0, , x1] = b;
     const col = stepColor(st);
     const [near, far] = [road + 2.2, road - 2.3];
@@ -220,6 +219,8 @@ export class Campus {
     } else {
       this.wing(k, b, road, st, css);
     }
+    // after the near wing, which would hide it
+    if (k !== 'yard' && k !== 'hall' && k !== 'pad') this.cargo(x0 + 0.6, b[3] + 9.4, carried, st);
     this.faint(false);
   }
 

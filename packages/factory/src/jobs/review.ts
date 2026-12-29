@@ -51,9 +51,22 @@ The first line of your answer is exactly \`blank-shop: PASS ${d.head}\` or \`bla
   },
 };
 
+/** Codex first (its arguments follow the two files); no answer from it (its quota, 2026-12-28): Claude reads the same brief. */
+const OR_CLAUDE = `md=$1; brief=$2; shift 2
+"$@"; code=$?
+[ -s "$md" ] && exit $code
+echo "codex gave no answer (exit $code): Claude reads it" >&2
+tools=(Read Grep Glob 'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(npx vitest:*)' 'Bash(heavy npx vitest:*)')
+[ "$KIND" = shop ] && tools+=(Bash)
+exec "$HOME/.local/bin/claude" -p --model claude-sonnet-5-6 --permission-mode dontAsk --setting-sources project --allowedTools "\${tools[@]}" < "$brief" > "$md"`;
+
 const readingOf = (kind: Kind, pull: string, head: string): string => `${kind}:${pull}@${head}`;
 /** The effect of a kind and head; the review's is as it was before there were two. */
 const effectOf = (effect: 'pr.review' | 'pr.comment', kind: Kind, pull: string, head: string): string => `${effect}:${pull}:${head}${kind === 'review' ? '' : `:${kind}`}`;
+/** A review that failed is run again, after a while, this many times in all. */
+const TRIES = 3;
+const AGAIN_AFTER_MS = 10 * 60_000;
+const TRIES_WITHIN_MS = 30 * 60_000;
 
 export class Reviews {
   constructor(private readonly d: ReviewDeps) {}
@@ -61,6 +74,9 @@ export class Reviews {
   private get auto(): NonNullable<JobSettings['github']['automerge']> | undefined {
     const a = this.d.jobs().github.automerge;
     return a?.review && a.merge ? a : undefined;
+  }
+  private ago(ms: number): string {
+    return new Date(Date.parse(this.d.clock.now()) - ms).toISOString();
   }
   private repoOf(name: string): RepoSettings {
     const r = this.d.settings.repos.find((x) => x.id === name || x.aliases.includes(name));
@@ -94,19 +110,34 @@ export class Reviews {
       if (going.length >= a.review.at_once) return;
       if (going.some((r) => r.pull === p.ref && r.kind === p.kind)) continue;
       // stored first: a Tiller that ends now finds it and says that it failed
-      if (live) this.note(p.kind, p.ref, p.head, 'running');
-      const r = await this.d.effects.ask('pr.review', effectOf('pr.review', p.kind, p.ref, p.head), { ...p });
+      const tried = this.failures(p.kind, p.ref, p.head);
+      if (live) {
+        // the files of the try before would pass for this one's
+        for (const end of ['exit', 'md']) rmSync(this.at(p.kind, p.ref, p.head).file(end), { force: true });
+        this.note(p.kind, p.ref, p.head, 'running', tried ? { why: `try ${tried + 1}` } : {});
+      }
+      const r = await this.d.effects.ask('pr.review', this.runId(p.kind, p.ref, p.head), { ...p });
       if (r.phase === 'failed') this.note(p.kind, p.ref, p.head, 'failed', { why: String(r.result.error) });
     }
   }
 
-  /** Needs a run by the newest reading of it, and was never tried for this head, or dropped. P0 first. */
+  private failures(kind: Kind, pull: string, head: string): number {
+    return Number(this.d.log.one(`SELECT count(*) AS n FROM event WHERE kind = 'reading' AND ref = ? AND data ->> '$.value.state' = 'failed'`, readingOf(kind, pull, head))?.n ?? 0);
+  }
+  private runId(kind: Kind, pull: string, head: string): string {
+    const n = this.failures(kind, pull, head);
+    return `${effectOf('pr.review', kind, pull, head)}${n ? `:again:${n}` : ''}`;
+  }
+
+  /** Needs a run by the newest reading of it, and was never tried for this head, or dropped, or failed a while ago. P0 first. */
   private due(repo: string, base: string): (Due & { kind: Kind })[] {
     const { log } = this.d;
     return log.all(`SELECT p.ref, p.head, p.cards, e.data ->> 'branch' AS branch, iif(n.value = 'blank_shop', 'shop', 'review') AS kind FROM pull p JOIN event e ON e.pos = p.pos, json_each(e.data, '$.needs') n
         WHERE p.repo = ? AND p.state = 'open' AND e.data ->> 'base' = ?
-          AND coalesce((SELECT t.data ->> '$.value.state' FROM event t WHERE t.kind = 'reading' AND t.ref = iif(n.value = 'blank_shop', 'shop', 'review') || ':' || p.ref || '@' || p.head ORDER BY t.pos DESC LIMIT 1), 'dropped') = 'dropped'
-        ORDER BY coalesce(e.data ->> 'p0', 0) DESC, p.pos, kind`, repo, base)
+          AND coalesce(e.data ->> 'branch', '') NOT LIKE 'batch/%'
+          AND coalesce((SELECT iif(t.data ->> '$.value.state' = 'failed' AND t.at < ? AND (SELECT count(*) FROM event f WHERE f.kind = 'reading' AND f.ref = t.ref AND f.data ->> '$.value.state' = 'failed' AND f.at > ?) < ${TRIES}, 'dropped', t.data ->> '$.value.state')
+            FROM event t WHERE t.kind = 'reading' AND t.ref = iif(n.value = 'blank_shop', 'shop', 'review') || ':' || p.ref || '@' || p.head ORDER BY t.pos DESC LIMIT 1), 'dropped') = 'dropped'
+        ORDER BY coalesce(e.data ->> 'p0', 0) DESC, p.pos, kind`, repo, base, this.ago(AGAIN_AFTER_MS), this.ago(TRIES_WITHIN_MS))
       .map((r) => ({ kind: r.kind as Kind, ref: String(r.ref), head: String(r.head), branch: String(r.branch), base, cards: JSON.parse(String(r.cards)) as string[] }));
   }
 
@@ -114,7 +145,7 @@ export class Reviews {
   private async look({ kind, pull, head, at }: Running): Promise<void> {
     const { log, effects, clock, units } = this.d;
     const files = this.at(kind, pull, head);
-    const id = effectOf('pr.review', kind, pull, head);
+    const id = this.runId(kind, pull, head);
     const asked = log.latest('effect', { ref: id });
     // no end of the start: a Tiller ended while it was being done
     if (asked?.data.phase !== 'done') {
@@ -213,7 +244,9 @@ export class Reviews {
         if (repo.prepare) await must(this.d.run, 'bash', ['-c', repo.prepare], { cwd: files.path, env: { ...(process.env as Record<string, string>), ...env }, limit_ms: PREPARE_MS });
         writeFileSync(files.file('in'), KINDS[kind].brief(p), { mode: 0o600 });
         const argv = [review.command, 'exec', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', ...(review.model ? ['-m', review.model] : []), '-C', files.path, '-o', files.file('md'), '-'];
-        await asWork(() => this.d.units.start({ unit: files.unit, cwd: files.path, argv, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') }));
+        // every Codex run has Claude behind it (user, 2026-12-28); the empty shop needs a whole shell to set its shop up
+        const run = ['bash', '-c', `KIND=${kind}\n${OR_CLAUDE}`, 'review', files.file('md'), files.file('in'), ...argv];
+        await asWork(() => this.d.units.start({ unit: files.unit, cwd: files.path, argv: run, env, env_file: files.file('env'), stdin: files.file('in'), out: files.file('out'), err: files.file('err'), exit: files.file('exit') }));
       } catch (e) {
         await this.clear(name, files.path);
         throw e;

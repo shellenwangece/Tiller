@@ -35,7 +35,7 @@ export function stationRows(v: RoView, line: string, station: string | undefined
 
 /** The cards of a goal's sheet: what is still to do, the person's first, and what is done. */
 export function goalRows(v: RoView, g: RoGoal): { open: string[]; done: string[] } {
-  const order: RoCard['h'][] = ['you', 'outside', 'ai', 'machine', 'queued', 'step', 'stuck', 'none', 'parked', 'backlog'];
+  const order: RoCard['h'][] = ['you', 'outside', 'ai', 'machine', 'queued', 'ci', 'deploy', 'step', 'stuck', 'none', 'parked', 'backlog'];
   const rank = (k: string) => order.indexOf(held(v, k));
   return { open: g.cards.filter((k) => !isOver(v, k)).sort((a, b) => rank(a) - rank(b)), done: accepted(v).filter((k) => v.cards[k]?.g === g.key) };
 }

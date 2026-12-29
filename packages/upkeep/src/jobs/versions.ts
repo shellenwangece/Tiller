@@ -40,7 +40,8 @@ export function versionsOf(log: Log, t: Target, branch: string, j: Journey, /** 
     names: { main: branch, dev: t.repo.base },
     ...Object.fromEntries(Object.entries(points).filter(([, v]) => v)),
     tonight: cardsOf(log, j.batch.filter((b) => b.verified && inMain(b))),
-    ready: cardsOf(log, j.batch.filter((b) => b.verified && !inMain(b))),
+    // what only the phone app still waits for goes to its store, not into {main}: the floor counts it in its own frame
+    ready: cardsOf(log, j.batch.filter((b) => b.verified && !inMain(b) && b.phone !== 'only')),
     verifying: cardsOf(log, j.batch.filter((b) => !b.verified)),
     queued: cardsOf(log, j.outside),
   };

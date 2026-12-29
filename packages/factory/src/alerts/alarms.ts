@@ -3,11 +3,11 @@
 // here lights anything: round.ts does, and only when the witness says yes. An answer that did not come is "not known".
 import { hostname } from 'node:os';
 import { LATE_MS, type Alarm, type Env, type Evidence, type Log, type Outside, type Reading, type Witness } from '../contract/ports.ts';
-import { bucketsOf } from '../state/buckets.ts';
+import { bucketsOf, WAITING } from '../state/buckets.ts';
 import { Cards } from '../state/cards.ts';
 import { STATES_REF } from '../state/check.ts';
 import { boardOf, idleNow, refusedBy, startable } from '../state/decide.ts';
-import type { WaitFor } from '../state/places.ts';
+import { storeWaits, type WaitFor } from '../state/places.ts';
 import { straysOf } from '../state/strays.ts';
 import { diskFloor } from '../state/disk-floor.ts';
 import { agentHeld, coordinatorWaits, movedAt, parked } from './coordinator.ts';
@@ -152,7 +152,9 @@ export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)):
       // accepted work that does not go out (REQ-582): only where the release by itself has ever run
       const site = l.events('auto').length ? l.one('SELECT production AS env FROM repo WHERE production IS NOT NULL AND test_site IS NOT NULL')?.env : undefined;
       if (site) {
-        const old = l.all(`SELECT c.card, max(v.at) AS at FROM card c JOIN event v ON v.kind = 'verdict' AND v.card = c.card WHERE c.state = 'to_release' GROUP BY c.card HAVING max(v.at) < ? ORDER BY 2`, ago(now, 48 * HOUR));
+        // what only the app store still lacks is not held by this line (user, 2026-12-28)
+        const stores = storeWaits(log, settings);
+        const old = l.all(`SELECT c.card, max(v.at) AS at FROM card c JOIN event v ON v.kind = 'verdict' AND v.card = c.card WHERE c.state = 'to_release' GROUP BY c.card HAVING max(v.at) < ? ORDER BY 2`, ago(now, 48 * HOUR)).filter((r) => stores.get(String(r.card)) !== 'only');
         const oldest = old[0];
         if (oldest) out.push({ on: `env:${site}`, since: String(oldest.at), text: `${old.length} accepted cards wait for ${site}, ${oldest.card} for ${span(String(oldest.at), now)}`, facts: old.slice(0, 10).map((r) => String(r.card)) });
       }
@@ -228,12 +230,14 @@ export function alarms(env: Env, machine_ = hostname(), cards = new Cards(env)):
       if (b.list === 'ai' && attempt) row(p.key, p.since, `shows as worked on, and ${attempt} has no living process`, attempt, 'gone');
       else if (loose.has(p.key)) row(p.key, p.since, 'shows as worked on, and nobody holds it', '', 'unheld');
       // `none` holds what Tiller itself could not place (no_rule); a parked card is left to what it waits for
-      if ((b.list !== 'stuck' && b.list !== 'queued' && b.list !== 'step' && why !== 'no_rule') || !why || waiting.has(p.key) || parked(log, p.key)) continue;
+      if ((b.list !== 'stuck' && !WAITING.includes(b.list) && why !== 'no_rule') || !why || waiting.has(p.key) || parked(log, p.key)) continue;
       if (b.waits?.why && !refused.has(p.key)) refused.set(p.key, now);
       // what waits on an answer or on more commits has its own alert
       const limit = b.waits?.why ? REFUSED_MS : limitOf(why);
       // what stands behind a card that the user or an outside person has is already with them
       if (why === 'cards' && b.waits?.on?.some((k) => ['you', 'outside'].includes(lists.get(k) as string))) continue;
+      // a card that only waits for the test site or a release is not stuck itself: line-stuck says it once, for the site
+      if (why === 'staging_batch' || why === 'production' || why === 'backmerge' || why === 'release') continue;
       // a finished pull request that waits for its merge has its own alert too: line-stuck says it
       if ((why === 'landing' || why === 'checks_on_head') && l.all('SELECT ref FROM now_pull WHERE card = ?', p.key).some((r) => unmergedPulls.has(`pr:${r.ref}`))) continue;
       const since = b.waits?.why ? (refused.get(p.key) as string) : why === 'wait_due' ? String(b.waits?.at) : why === 'no_time' ? String(l.one(`SELECT at FROM wait WHERE card = ? AND kind = 'wait'`, p.key)?.at ?? p.since) :movedAt(log, p.key, why === 'cards' ? namedAt(l, p.key, p.since) : p.since);

@@ -19,7 +19,7 @@ export type StationPlace = {
   /** Its number on the route (the chip shows it); default: its index on the longest line plus one. */
   n?: number;
   /** A release step drawn big: a building in the place of its sprite (depot = main, hangar = cloud build, hall = production, yard = done) or a launch pad. `box` = [x0, z0, x1, z1]. */
-  big?: { k: 'depot' | 'hangar' | 'pad' | 'hall' | 'yard'; box: [number, number, number, number] };
+  big?: { k: 'depot' | 'hangar' | 'pad' | 'hall' | 'yard'; road?: number; box: [number, number, number, number] };
 };
 
 export type LinePlace = {

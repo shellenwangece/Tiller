@@ -15,7 +15,7 @@ import { makeTree, removeTree, treeSeen, type TreeOrder } from '../effects/tree.
 import { scrub } from '../effects/scrub.ts';
 import { endOf, pathOf, writeCli, type Units, type UnitSpec } from '../effects/units.ts';
 import { brief, commandsOf, untold } from './brief.ts';
-import { blocked, claudeArgv, fullModel, noCode, outOfPlan, permissionProblem, RunOutput, sameModel, SESSION_ENV, type Role } from './claude.ts';
+import { blocked, claudeArgv, fullModel, noCode, outOfPlan, permissionProblem, RunOutput, sameModel, SESSION_ENV, type Role, PROD_FAULT } from './claude.ts';
 import { Fleet, sentTo } from './fleet.ts';
 import { ASK_MS, handedOver } from './hand-over.ts';
 import { folders, leftBy, passed, placeOf, repoOf, reposOf, siteOfBrief, type Place, type Refusal } from './place.ts';
@@ -70,6 +70,11 @@ export class Workers implements Attempts {
     const file = join(d.home, 'attempts', 'key');
     if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('hex'), { mode: 0o600 });
     this.secret = readFileSync(file, 'utf8');
+  }
+
+  private labelled(card: string, label: string): boolean {
+    const v = this.d.log.one(`SELECT value FROM field WHERE card = ? AND name = 'labels'`, card)?.value;
+    return String(v ?? '').includes(`"${label}"`);
   }
 
   // ---- what there is ----
@@ -378,7 +383,7 @@ export class Workers implements Attempts {
     const own = { TMPDIR: there ? f.temp : shortOf(f.temp), TILLER_ATTEMPT: l.attempt, TILLER_CARD: l.card, ...(there ? {} : { TILLER_ATTEMPT_TOKEN: this.token(l.attempt), TILLER_URL: this.d.url }) };
     const bin = host?.claude ?? (typeof settings.work.claude === 'string' ? settings.work.claude : join(homedir(), '.local/bin/claude'));
     const fill: Record<string, string> = { '{brief}': f.brief, '{role}': l.role, '{worktree}': l.worktree };
-    const argv = tool.driver === 'claude-code' ? claudeArgv({ bin, repo: there?.repo ?? repo, role: l.role, model: l.model, dirs: [f.temp], worktree: l.worktree, ...(session ? { session } : {}) }) : (tool.argv ?? []).map((a) => fill[a] ?? a);
+    const argv = tool.driver === 'claude-code' ? claudeArgv({ bin, repo: there?.repo ?? repo, role: l.role, model: l.model, dirs: [f.temp], worktree: l.worktree, prodFault: this.labelled(l.card, PROD_FAULT), ...(session ? { session } : {}) }) : (tool.argv ?? []).map((a) => fill[a] ?? a);
     if (!argv.length) throw new Error(`tools[${tool.id}] has no argv`);
     // not in env(): that one is stored with the order for the worktree
     const all = script ? { env: {}, missing: [] } : passed(settings);

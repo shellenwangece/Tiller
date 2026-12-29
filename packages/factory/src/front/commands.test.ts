@@ -401,7 +401,7 @@ test('the files for scripts keep their place and shape', async () => {
   expect(list).toMatchObject({ v: 1, factory: 'demo' });
   expect(list.cards).toEqual([
     { key: waiting, title: 'Print the quote', repo: 'me/web', priority: 'P0', state: 'ready', holder: 'backlog', prs: [], merges: [], accepted: false, accepted_by: null, old_board_closed: false, needs_test_deploy: true, waits_test_deploy: null, verifier: null },
-    { key: merged, title: 'Print the quote', repo: 'me/web', priority: null, state: 'merge', holder: 'step', prs: ['me/web#7'], merges: [{ sha: SHA(7), at: expect.any(String) as string, accepted: false }], accepted: false, accepted_by: null, old_board_closed: false, needs_test_deploy: true, waits_test_deploy: SHA(7), verifier: null },
+    { key: merged, title: 'Print the quote', repo: 'me/web', priority: null, state: 'merge', holder: 'deploy', prs: ['me/web#7'], merges: [{ sha: SHA(7), at: expect.any(String) as string, accepted: false }], accepted: false, accepted_by: null, old_board_closed: false, needs_test_deploy: true, waits_test_deploy: SHA(7), verifier: null },
   ]);
   const gate = JSON.parse(readFileSync(join(t.factory.dir, 'stop-gate.json'), 'utf8')) as Record<string, unknown>;
   expect(gate).toMatchObject({ v: 1, slots: { held: true, running: 0, ceiling: 3 }, alerts: [] });

@@ -64,7 +64,7 @@ export function recorded(file: string): EventRow[] {
 
 /**
  * The event log. It appends and reads; every state is a view (states.sql). This is the file itself: one thread of one process
- * writes to it, and there is no copy of it anywhere. An `append` that returns is on the disk (WAL, synchronous = FULL), also after
+ * writes to it, and there is no copy of it anywhere. An `append` that returns is on the disk (WAL, synchronous = FULL; not what a source told and can tell again), also after
  * a power cut; one that cannot get there throws and nothing of it is stored. The service runs it on the core thread; the port, the
  * pages and the phone's alarm for a disk that fails or stands still live on the HTTP thread (front/thread.ts).
  */
@@ -304,10 +304,13 @@ export class EventLog implements Log {
   }
 
   /** Nobody else writes between the reads and the writes of `work`; an error undoes them all. */
-  alone<T>(work: () => T): T {
+  /** `reread`: what `work` writes can be read from its source again, so it is worth no wait for the disk (only a power cut loses it). */
+  alone<T>(work: () => T, reread = false): T {
     if (this.depth > 0) return work();
     let result: T;
     try {
+      // set outside the transaction, and put back before anybody else hears of it
+      if (reread) this.db.exec('PRAGMA synchronous = NORMAL');
       this.db.exec('BEGIN IMMEDIATE');
       this.depth++;
       result = work();
@@ -324,6 +327,8 @@ export class EventLog implements Log {
         if (this.db.isTransaction) this.db.exec('ROLLBACK');
       }
       throw ofTheDisk(error) ? new Error(`not stored: ${error.message}`, { cause: error }) : error;
+    } finally {
+      if (reread) this.db.exec('PRAGMA synchronous = FULL');
     }
     if (this.fresh.size > 0) this.failed = undefined;
     this.tell();

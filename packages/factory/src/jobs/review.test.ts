@@ -69,7 +69,8 @@ describe('the review Tiller starts itself', () => {
     s.put(s.pull(1, { checks: 'running', held: [] }), s.pull(2, { held: ['hold_label'], needs: [] }));
     await s.reviews.round();
     await s.reviews.round();
-    expect(s.hub.units.map((u) => u.argv.slice(0, 2))).toEqual([['codex', 'exec']]);
+    // codex, with Claude behind it in one shell
+    expect(s.hub.units.map((u) => [u.argv[0], u.argv.slice(6, 8)])).toEqual([['bash', ['codex', 'exec']]]);
     expect(s.hub.git.slice(0, 2)).toEqual([`fetch --quiet origin dev refs/heads/a-1`, expect.stringContaining(`worktree add --detach`)]);
     expect(s.rows().filter((t) => t.startsWith('me/web#1'))).toEqual([]);
   });
